@@ -572,6 +572,27 @@ describe('store: create and edit actions', () => {
     expect(s().tool).toBeNull();
     expect(s().measurePoints).toEqual([]);
   });
+
+  test('tool settings are kept in the store and clamp to valid values', () => {
+    s().setSketchHeight(25);
+    expect(s().sketchHeight).toBe(25);
+    s().setSketchHeight(5000);
+    expect(s().sketchHeight).toBe(1000);
+    s().setSketchHeight(0);
+    expect(s().sketchHeight).toBe(0.2);
+    s().setSketchHeight(Number.NaN);
+    expect(s().sketchHeight).toBe(0.2);
+    s().setDirectDist(-4);
+    expect(s().directDist).toBe(-4);
+    s().setDirectDist(Number.NaN);
+    expect(s().directDist).toBe(-4);
+    s().setDirectSize(3.5);
+    expect(s().directSize).toBe(3.5);
+    s().setDirectSize(0);
+    expect(s().directSize).toBe(0.2);
+    s().setDirectSize(Number.NaN);
+    expect(s().directSize).toBe(0.2);
+  });
 });
 
 describe('store: align, space and plates', () => {

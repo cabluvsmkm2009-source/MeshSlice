@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type ShapeKind } from '../store';
 import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
+import { PAINT_SWATCHES, measureText } from '../tool-options';
 import type { InfillPattern, Vec3 } from '../../core/types';
 
 type RailIconName = 'import' | 'scene' | 'add' | 'edit' | 'export';
@@ -66,6 +67,17 @@ const EDIT_TABS: { id: EditTab; label: string; title: string }[] = [
   { id: 'transform', label: 'Transform', title: 'Position, rotation, size, align and space evenly' },
   { id: 'edit', label: 'Edit', title: 'Edit model, features, cut, combine shapes, support blocker and object settings' },
   { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint, face and edge' },
+];
+
+type ToolKind = 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct';
+
+/** Buttons in the Tools tab: one for each tool. Click a tool to show its settings. */
+const RAIL_TOOLS: { id: ToolKind; label: string; title: string; start: string }[] = [
+  { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', start: 'Start lay flat' },
+  { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', start: 'Start measuring' },
+  { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', start: 'Start sketch' },
+  { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', start: 'Start paint' },
+  { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', start: 'Start face & edge' },
 ];
 
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -325,6 +337,17 @@ export function LeftPanel() {
   const clearPaint = useStore((s) => s.clearPaint);
   const startTool = useStore((s) => s.startTool);
   const cancelTool = useStore((s) => s.cancelTool);
+  const paintColor = useStore((s) => s.paintColor);
+  const setPaintColor = useStore((s) => s.setPaintColor);
+  const paintErase = useStore((s) => s.paintErase);
+  const setPaintErase = useStore((s) => s.setPaintErase);
+  const sketchHeight = useStore((s) => s.sketchHeight);
+  const setSketchHeight = useStore((s) => s.setSketchHeight);
+  const directDist = useStore((s) => s.directDist);
+  const setDirectDist = useStore((s) => s.setDirectDist);
+  const directSize = useStore((s) => s.directSize);
+  const setDirectSize = useStore((s) => s.setDirectSize);
+  const measurePoints = useStore((s) => s.measurePoints);
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
   const toggleObjectCustom = useStore((s) => s.toggleObjectCustom);
   const patchObjectSettings = useStore((s) => s.patchObjectSettings);
@@ -359,6 +382,7 @@ export function LeftPanel() {
 
   const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
   const [editTab, setEditTab] = useState<EditTab>('edit');
+  const [selTool, setSelTool] = useState<ToolKind | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
   const [wall, setWall] = useState(2);
@@ -383,6 +407,25 @@ export function LeftPanel() {
 
   // The Transform, Edit and Tools groups share one rail button; editTab picks which one shows.
   const editPage = openGroup === 'edit' ? editTab : null;
+  // A Tools button picked in the menu, or the tool that runs now when none was picked.
+  const activeToolKind: ToolKind | null =
+    tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct'
+      ? tool.kind
+      : null;
+  const shownTool = selTool ?? activeToolKind;
+  const toolDef = shownTool ? RAIL_TOOLS.find((t) => t.id === shownTool) ?? null : null;
+  const toolRunning = shownTool !== null && activeToolKind === shownTool;
+  const startRailTool = (id: ToolKind) => {
+    if (id === 'paint') startTool({ kind: 'paint', erase: paintErase });
+    else if (id === 'layflat') startTool({ kind: 'layflat' });
+    else if (id === 'measure') startTool({ kind: 'measure' });
+    else if (id === 'sketch') startTool({ kind: 'sketch' });
+    else startTool({ kind: 'direct' });
+  };
+  const measureHelp = measureText(measurePoints, 'Click two points on a model or on the bed to measure the distance.');
+  const hasVisibleModel = objects.some((o) => !o.blocker && o.visible);
+  const needsModel = shownTool === 'layflat' || shownTool === 'paint' || shownTool === 'direct';
+  const canStartTool = !needsModel || hasVisibleModel;
   const selectedBlocker = selected?.blocker === true;
   // Model edit tools work on exactly one selected model. A support blocker can be moved,
   // turned, resized and deleted, but not edited as a model.
@@ -932,58 +975,141 @@ export function LeftPanel() {
           <h3>Tools</h3>
         </div>
         <div className="btn-grid">
-          <button
-            className="btn"
-            disabled={toolActive || objects.length === 0}
-            onClick={() => startTool({ kind: 'layflat' })}
-            title="Click a face on a model to set that face on the bed"
-          >
-            Lay flat
-          </button>
-          <button
-            className="btn"
-            disabled={toolActive}
-            onClick={() => startTool({ kind: 'measure' })}
-            title="Click two points to measure the distance between them"
-          >
-            Measure
-          </button>
-          <button
-            className="btn"
-            disabled={toolActive}
-            onClick={() => startTool({ kind: 'sketch' })}
-            title="Click corners on the bed, then extrude a solid"
-          >
-            Sketch &amp; extrude
-          </button>
-          <button
-            className="btn"
-            disabled={toolActive || !objects.some((o) => !o.blocker && o.visible)}
-            onClick={() => startTool({ kind: 'paint', erase: false })}
-            title="Click or drag on a model to paint it"
-          >
-            Paint
-          </button>
-          <button
-            className="btn"
-            disabled={toolActive || !objects.some((o) => !o.blocker && o.visible)}
-            onClick={() => startTool({ kind: 'direct' })}
-            title="Click a face to extrude it, or an edge to chamfer or round it"
-          >
-            Face &amp; edge
-          </button>
+          {RAIL_TOOLS.map((t) => {
+            const isActive = activeToolKind === t.id;
+            const isSelected = shownTool === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`btn tool-btn ${isSelected ? 'selected' : ''} ${isActive ? 'active' : ''}`}
+                aria-pressed={isSelected}
+                aria-controls={isSelected ? 'tool-settings' : undefined}
+                aria-label={isActive ? `${t.label} (tool is on)` : undefined}
+                onClick={() => setSelTool(t.id)}
+                title={t.title}
+              >
+                {t.label}
+              </button>
+            );
+          })}
         </div>
-        <button
-          className="btn wide subtle"
-          disabled={!canEdit || !selected?.paint?.length}
-          onClick={() => selectedId && clearPaint(selectedId)}
-          title="Remove all paint from the selected model"
-        >
-          Clear paint
-        </button>
-        <p className="muted small">
-          Lay flat: click a face on a model. Measure: click two points on a model or the bed. Sketch: click corners on the bed, then extrude. Paint: click or drag on a model. A click colors the whole flat face. Pick the color and Erase in the bar above the plate. Face & edge: click a face to extrude it, or an edge to chamfer or round it. A curved rim or linked edge picks the whole edge chain.
-        </p>
+        {!toolDef && <p className="muted small">Click a tool to see its settings.</p>}
+        {toolDef && shownTool && (
+          <div className="tool-settings" id="tool-settings" role="region" aria-label={`${toolDef.label} settings`}>
+            <div className="tool-settings-head">
+              <span className="tool-settings-title">{toolDef.label}</span>
+              {toolRunning && <span className="tool-running">Running</span>}
+            </div>
+            {shownTool === 'layflat' && (
+              <p className="muted small tool-help">
+                Click a face on a model to lay it flat on the bed. The clicked face goes down.
+              </p>
+            )}
+            {shownTool === 'measure' && <p className="muted small tool-help">{measureHelp}</p>}
+            {shownTool === 'sketch' && (
+              <>
+                <NumField
+                  label="Height (mm)"
+                  value={sketchHeight}
+                  min={0.2}
+                  max={1000}
+                  step={1}
+                  title="Height of the extruded sketch in mm"
+                  onChange={setSketchHeight}
+                />
+                <p className="muted small tool-help">
+                  Click corners on the bed to draw the outline, then click Extrude in the bar at the bottom of the view. The bar also has Undo point.
+                </p>
+              </>
+            )}
+            {shownTool === 'paint' && (
+              <>
+                <div className="row-label">Color</div>
+                <div className="swatches tool-swatches">
+                  {PAINT_SWATCHES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`swatch ${!paintErase && paintColor === c ? 'active' : ''}`}
+                      style={{ background: c }}
+                      title={c}
+                      onClick={() => {
+                        setPaintColor(c);
+                        setPaintErase(false);
+                      }}
+                    />
+                  ))}
+                </div>
+                <label className="field">
+                  <span className="field-label">Custom color</span>
+                  <input
+                    type="color"
+                    value={paintColor}
+                    title="Paint color"
+                    onChange={(e) => setPaintColor(e.target.value)}
+                  />
+                </label>
+                <div className="seg compact tool-seg">
+                  <button type="button" className={`seg-btn ${!paintErase ? 'active' : ''}`} onClick={() => setPaintErase(false)}>
+                    Paint
+                  </button>
+                  <button type="button" className={`seg-btn ${paintErase ? 'active' : ''}`} onClick={() => setPaintErase(true)}>
+                    Erase
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn wide subtle"
+                  disabled={!hasSelection || !selected?.paint?.length}
+                  onClick={() => selectedId && clearPaint(selectedId)}
+                  title="Remove all paint from the selected model"
+                >
+                  Clear paint
+                </button>
+                <p className="muted small tool-help">
+                  {paintErase
+                    ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
+                    : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
+                </p>
+              </>
+            )}
+            {shownTool === 'direct' && (
+              <>
+                <NumField
+                  label="Extrude distance (mm)"
+                  value={directDist}
+                  step={1}
+                  title="Distance to push or pull a face along its normal. Positive goes out, negative goes in."
+                  onChange={setDirectDist}
+                />
+                <NumField
+                  label="Edge size (mm)"
+                  value={directSize}
+                  min={0.2}
+                  step={0.5}
+                  title="Chamfer size or round radius for an edge in mm"
+                  onChange={setDirectSize}
+                />
+                <p className="muted small tool-help">
+                  Click a flat face to extrude it, or an edge to chamfer or round it. Curved rims and linked edges pick the whole edge chain.
+                </p>
+              </>
+            )}
+            {!toolRunning && !canStartTool && (
+              <p className="muted small tool-help">Add or show a model on the plate first.</p>
+            )}
+            <button
+              type="button"
+              className={`btn wide ${toolRunning ? '' : 'primary'}`}
+              disabled={!toolRunning && !canStartTool}
+              onClick={() => (toolRunning ? cancelTool() : startRailTool(shownTool))}
+              title={toolRunning ? 'Stop this tool' : undefined}
+            >
+              {toolRunning ? 'Done' : toolDef.start}
+            </button>
+          </div>
+        )}
       </section>
       )}
 

@@ -105,6 +105,10 @@ export const useStore = create<AppState>((set, get) => {
     measurePoints: [],
     sketchPoints: [],
     paintColor: '#e5484d',
+    paintErase: false,
+    sketchHeight: 10,
+    directDist: 5,
+    directSize: 2,
     directSelection: null,
 
     ...createSettingsActions(core),

@@ -45,6 +45,7 @@ beforeEach(() => {
     measurePoints: [],
     sketchPoints: [],
     paintColor: '#e5484d',
+    paintErase: false,
   });
 });
 
@@ -61,6 +62,23 @@ describe('paint tool', () => {
     expect(s().paintColor).toBe('#00ff88');
     s().setPaintColor('red');
     expect(s().paintColor).toBe('#00ff88');
+  });
+
+  test('paint mode is kept while the tool is off and updates a running paint tool', () => {
+    const s = () => useStore.getState();
+    s().setPaintErase(true);
+    expect(s().paintErase).toBe(true);
+    expect(s().tool).toBeNull();
+    s().addShape('box');
+    s().startTool({ kind: 'paint', erase: true });
+    s().setPaintErase(false);
+    expect(s().paintErase).toBe(false);
+    expect(s().tool).toEqual({ kind: 'paint', erase: false });
+    // A new start uses the saved mode.
+    s().setPaintErase(true);
+    s().startTool({ kind: 'paint', erase: true });
+    expect(s().paintErase).toBe(true);
+    expect(s().tool).toEqual({ kind: 'paint', erase: true });
   });
 
   test('the paint tool needs a visible model', () => {

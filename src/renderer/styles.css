@@ -559,6 +559,66 @@ select {
   gap: 6px;
 }
 
+/* Tools tab: each tool is a button that shows its settings below the grid. */
+.tool-btn.selected {
+  background: rgba(79, 140, 255, 0.16);
+  border-color: rgba(79, 140, 255, 0.65);
+  color: #ffffff;
+}
+
+.tool-btn.active {
+  border-color: var(--accent-2);
+}
+
+.tool-settings {
+  margin-top: 10px;
+  padding: 10px;
+  background: rgba(26, 34, 51, 0.55);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.tool-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.tool-settings-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd6e8;
+}
+
+.tool-running {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--accent-2);
+}
+
+.tool-swatches {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.tool-seg {
+  margin: 6px 0 2px;
+}
+
+.tool-help {
+  margin-top: 8px;
+  line-height: 1.4;
+}
+
+.tool-settings .btn.wide {
+  margin-top: 10px;
+}
+
 .btn-row {
   display: flex;
   gap: 6px;
@@ -704,6 +764,16 @@ select {
   accent-color: var(--accent);
   width: 15px;
   height: 15px;
+}
+
+.field input[type='color'] {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #27324b;
+  border-radius: 6px;
+  background: var(--panel-3);
+  cursor: pointer;
 }
 
 .code-area {

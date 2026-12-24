@@ -247,6 +247,14 @@ export interface AppState {
   sketchPoints: [number, number][];
   /** Color used by the paint tool (#rrggbb). */
   paintColor: string;
+  /** Paint tool mode: true removes paint. Kept while the tool is off. */
+  paintErase: boolean;
+  /** Height of the extruded sketch in mm. */
+  sketchHeight: number;
+  /** Extrude distance for the Face & edge tool in mm. Negative pushes a face in. */
+  directDist: number;
+  /** Chamfer size or round radius for the Face & edge tool in mm. */
+  directSize: number;
   /** Face or edge picked with the Face & edge tool. */
   directSelection: DirectSelection | null;
 
@@ -330,6 +338,14 @@ export interface AppState {
   addSketchPoint: (p: [number, number]) => void;
   undoSketchPoint: () => void;
   setPaintColor: (color: string) => void;
+  /** Switch the paint tool between paint and erase. Updates a running paint tool. */
+  setPaintErase: (erase: boolean) => void;
+  /** Set the sketch height in mm (0.2 to 1000). */
+  setSketchHeight: (v: number) => void;
+  /** Set the Face & edge extrude distance in mm. */
+  setDirectDist: (v: number) => void;
+  /** Set the Face & edge edge size in mm (0.2 or more). */
+  setDirectSize: (v: number) => void;
   /** Paint or erase triangles on an object (9 local-space numbers each). One stroke is one undo step. */
   paintTriangles: (id: string, tris: ArrayLike<number>, color: string, erase?: boolean, stroke?: number | string) => void;
   /** Remove all paint from an object. */

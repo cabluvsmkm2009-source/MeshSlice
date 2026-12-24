@@ -11,16 +11,16 @@ import { AboutDialog } from './components/AboutDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { getViewport } from './viewport/instance';
 import { SHAPE_LABELS } from './store';
+import { PAINT_SWATCHES, measureText } from './tool-options';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-
-const PAINT_SWATCHES = ['#ffffff', '#1f2937', '#e5484d', '#f59e0b', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
 
 function ToolBar() {
   const tool = useStore((s) => s.tool);
   const paintColor = useStore((s) => s.paintColor);
   const setPaintColor = useStore((s) => s.setPaintColor);
-  const startTool = useStore((s) => s.startTool);
+  const paintErase = useStore((s) => s.paintErase);
+  const setPaintErase = useStore((s) => s.setPaintErase);
   const gizmoMode = useStore((s) => s.gizmoMode);
   const setGizmoMode = useStore((s) => s.setGizmoMode);
   const applyTool = useStore((s) => s.applyTool);
@@ -34,16 +34,19 @@ function ToolBar() {
   const applyDirectEdit = useStore((s) => s.applyDirectEdit);
   const clearDirectSelection = useStore((s) => s.clearDirectSelection);
   const setCutKeep = useStore((s) => s.setCutKeep);
-  const [sketchHeight, setSketchHeight] = useState(10);
-  const [directDist, setDirectDist] = useState(5);
-  const [directSize, setDirectSize] = useState(2);
+  const sketchHeight = useStore((s) => s.sketchHeight);
+  const setSketchHeight = useStore((s) => s.setSketchHeight);
+  const directDist = useStore((s) => s.directDist);
+  const setDirectDist = useStore((s) => s.setDirectDist);
+  const directSize = useStore((s) => s.directSize);
+  const setDirectSize = useStore((s) => s.setDirectSize);
   if (!tool) return null;
 
   if (tool.kind === 'paint') {
     return (
       <div className="toolbar">
         <span className="toolbar-hint">
-          {tool.erase
+          {paintErase
             ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
             : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
         </span>
@@ -51,12 +54,12 @@ function ToolBar() {
           {PAINT_SWATCHES.map((c) => (
             <button
               key={c}
-              className={`swatch ${!tool.erase && paintColor === c ? 'active' : ''}`}
+              className={`swatch ${!paintErase && paintColor === c ? 'active' : ''}`}
               style={{ background: c }}
               title={c}
               onClick={() => {
                 setPaintColor(c);
-                startTool({ kind: 'paint', erase: false });
+                setPaintErase(false);
               }}
             />
           ))}
@@ -71,10 +74,10 @@ function ToolBar() {
           />
         </label>
         <div className="seg compact">
-          <button className={`seg-btn ${!tool.erase ? 'active' : ''}`} onClick={() => startTool({ kind: 'paint', erase: false })}>
+          <button className={`seg-btn ${!paintErase ? 'active' : ''}`} onClick={() => setPaintErase(false)}>
             Paint
           </button>
-          <button className={`seg-btn ${tool.erase ? 'active' : ''}`} onClick={() => startTool({ kind: 'paint', erase: true })}>
+          <button className={`seg-btn ${paintErase ? 'active' : ''}`} onClick={() => setPaintErase(true)}>
             Erase
           </button>
         </div>
@@ -97,16 +100,7 @@ function ToolBar() {
   }
 
   if (tool.kind === 'measure') {
-    let hint = 'Click a point on a model or on the bed.';
-    if (measurePoints.length === 1) {
-      hint = 'Click a second point on a model or on the bed.';
-    } else if (measurePoints.length === 2) {
-      const [a, b] = measurePoints;
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const dz = b[2] - a[2];
-      hint = `Distance: ${Math.hypot(dx, dy, dz).toFixed(2)} mm (X ${dx.toFixed(2)}, Y ${dy.toFixed(2)}, Z ${dz.toFixed(2)}). Click to start a new measurement.`;
-    }
+    const hint = measureText(measurePoints, 'Click a point on a model or on the bed.');
     return (
       <div className="toolbar">
         <span className="toolbar-hint">{hint}</span>
@@ -143,7 +137,7 @@ function ToolBar() {
             value={sketchHeight}
             onChange={(e) => {
               const v = Number(e.target.value);
-              if (Number.isFinite(v)) setSketchHeight(Math.max(0.2, Math.min(1000, v)));
+              if (Number.isFinite(v)) setSketchHeight(v);
             }}
           />
           mm

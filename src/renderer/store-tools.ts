@@ -59,7 +59,7 @@ function amountError(kind: DirectEditOp): string {
       : 'Enter a chamfer size greater than zero.';
 }
 
-export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'cancelTool' | 'setPending' | 'applyTool' | 'layFlat' | 'pickDirect' | 'clearDirectSelection' | 'applyDirectEdit' | 'updateDirectFeature' | 'removeDirectFeature' | 'setCutKeep' | 'addMeasurePoint' | 'clearMeasure' | 'addSketchPoint' | 'undoSketchPoint' | 'extrudeSketch'> {
+export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'cancelTool' | 'setPending' | 'applyTool' | 'layFlat' | 'pickDirect' | 'clearDirectSelection' | 'applyDirectEdit' | 'updateDirectFeature' | 'removeDirectFeature' | 'setCutKeep' | 'setPaintErase' | 'setSketchHeight' | 'setDirectDist' | 'setDirectSize' | 'addMeasurePoint' | 'clearMeasure' | 'addSketchPoint' | 'undoSketchPoint' | 'extrudeSketch'> {
   const { set, get, hist, addObjects, editObjects, replaceWorld, nextDirectToken } = c;
   return {
     startTool: (tool) => {
@@ -73,7 +73,7 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
           set({ notice: { kind: 'error', text: 'Add or show a model first, then paint it.' } });
           return;
         }
-        set({ tool, mode: 'model', notice: null, directSelection: null });
+        set({ tool, mode: 'model', notice: null, directSelection: null, paintErase: tool.erase });
         return;
       }
       if (tool.kind === 'direct') {
@@ -468,6 +468,25 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
     },
 
     setCutKeep: (keep) => set((st) => (st.tool?.kind === 'cut' ? { tool: { kind: 'cut', keep } } : {})),
+
+    setPaintErase: (erase) =>
+      set((st) =>
+        st.tool?.kind === 'paint'
+          ? { paintErase: erase, tool: { kind: 'paint', erase } }
+          : { paintErase: erase },
+      ),
+
+    setSketchHeight: (v) => {
+      if (Number.isFinite(v)) set({ sketchHeight: Math.max(0.2, Math.min(1000, v)) });
+    },
+
+    setDirectDist: (v) => {
+      if (Number.isFinite(v)) set({ directDist: v });
+    },
+
+    setDirectSize: (v) => {
+      if (Number.isFinite(v)) set({ directSize: Math.max(0.2, v) });
+    },
 
     addMeasurePoint: (point) => {
       const p: Vec3 = [point[0], point[1], point[2]];

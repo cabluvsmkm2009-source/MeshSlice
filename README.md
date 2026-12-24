@@ -9,10 +9,11 @@ Built with Electron, React, Three.js and the open-source [Manifold](https://gith
 Test builds for version 0.2.3 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.2.3) page.
 
 - **Windows (x64):** [MeshSlice-0.2.3-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.3/MeshSlice-0.2.3-win-x64-setup.exe)
+- **Linux (x64):** [MeshSlice-0.2.3-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.3/MeshSlice-0.2.3-linux-x64.run)
 - **macOS (Apple Silicon):** [MeshSlice-0.2.3-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.3/MeshSlice-0.2.3-mac-arm64.dmg)
 - **macOS (Intel):** [MeshSlice-0.2.3-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.3/MeshSlice-0.2.3-mac-x64.dmg)
 
-The builds are not code-signed. Windows SmartScreen can warn: click "More info", then "Run anyway". On macOS, right-click MeshSlice in Applications and choose Open the first time.
+The builds are not code-signed. Windows SmartScreen can warn: click "More info", then "Run anyway". On macOS, the app is not notarized. On newer macOS, the first start shows the "Apple could not verify" warning: click **Done**, open **System Settings**, click **Privacy & Security**, scroll to **Security** and click **Open Anyway**. On older macOS, right-click MeshSlice in Applications and choose Open. Another option is the Terminal command `xattr -dr com.apple.quarantine /Applications/MeshSlice.app`, then open the app.
 
 ## Run
 
@@ -41,7 +42,7 @@ bun run package    # -> release/: zips, linux-x64.tar.gz, linux-x64.run, win-x64
 
 - **Windows (x64):** run `MeshSlice-<version>-win-x64-setup.exe`. It installs for the current user (no admin rights) to `%LOCALAPPDATA%\Programs\MeshSlice` and always adds a Start menu icon. On the **Shortcuts** page, keep **Create a desktop icon** checked to also add a desktop shortcut, or clear the box to skip it (clearing it also removes an old MeshSlice desktop shortcut). Setup saves this choice and keeps it on later updates; a silent update (`/S`) uses the saved choice without a page. Or extract the zip and run `MeshSlice.exe`. SmartScreen can show a warning: click "More info", then "Run anyway".
 - **Linux (x64):** run `sh MeshSlice-<version>-linux-x64.run`. It installs to `~/.local/share/MeshSlice`, adds `~/.local/bin/meshslice` and an applications-menu entry (the start menu icon). It then asks **Add a MeshSlice icon to your desktop? [Y/n]**: `y` or Enter adds a desktop icon (a launcher file in the desktop folder from `xdg-user-dir DESKTOP`, else `~/Desktop`); `n` or `no` skips it and removes an old desktop icon. When there is no terminal to ask in (for example an automatic update or output sent to a file), the installer keeps an existing desktop icon where it is and adds none. `--uninstall` removes the app, the menu entry and the desktop icon (also when the desktop folder changed since install). Or extract the zip or tar.gz and run `./meshslice`. If Electron stops with a sandbox error, run `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`, or start with `./meshslice --no-sandbox`.
-- **macOS (Apple Silicon or Intel):** open `MeshSlice-<version>-mac-arm64.dmg` or `MeshSlice-<version>-mac-x64.dmg`, drag MeshSlice to Applications and open it. Or extract the matching zip and move `MeshSlice.app` to Applications. The app is not signed or notarized: the first time, right-click MeshSlice in Applications and choose Open, or run `xattr -dr com.apple.quarantine /Applications/MeshSlice.app`.
+- **macOS (Apple Silicon or Intel):** open `MeshSlice-<version>-mac-arm64.dmg` or `MeshSlice-<version>-mac-x64.dmg`, drag MeshSlice to Applications and open it. Or extract the matching zip and move `MeshSlice.app` to Applications. The app is not signed or notarized. On macOS 15 and later, the first start shows "Apple could not verify “MeshSlice” is free of malware that may harm your Mac or compromise your privacy": click **Done** (not **Move to Trash**), open **System Settings**, click **Privacy & Security**, scroll to **Security** and click **Open Anyway** next to the MeshSlice line. Type your login password or use Touch ID to confirm. The button stays for about an hour after you try to open the app: if it is not there, try to open MeshSlice again and go straight back. On older macOS, right-click MeshSlice in Applications and choose Open. Another option is the Terminal command `xattr -dr com.apple.quarantine /Applications/MeshSlice.app`, then open the app. macOS saves the choice, so later starts open with a double-click.
 - The Windows and Linux builds were made on macOS. The apps were not started on Windows or Linux yet. The Linux installer was tested on macOS only (install, files, launcher, desktop icon prompt and removal, update-style run without a terminal, redirected output without a prompt, desktop folder change, uninstall). The Windows installer was compiled with NSIS but not run on Windows, so its new Shortcuts page was not clicked through yet. The macOS app was built and opened on macOS (Apple Silicon).
 
 ### Code signing
@@ -53,7 +54,7 @@ The builds are not signed, so Windows SmartScreen shows a warning. To sign the W
 - `MESHSLICE_WIN_TIMESTAMP_URL`: optional timestamp server (default: `http://timestamp.digicert.com`).
 
 The script uses `signtool` (Windows SDK) or `osslsigncode` (macOS/Linux). It stops with an error if the certificate is set but no signing tool is found. A certificate is not included: buy one or get one from your organization.
-- The macOS build uses an ad-hoc signature only. For a build that opens without the right-click step on other Macs, sign it with an Apple Developer ID certificate and notarize it.
+- The macOS build uses an ad-hoc signature only. For a build that opens without the warning steps on other Macs, sign it with an Apple Developer ID certificate and notarize it.
 
 Sample models are in `samples/` (regenerate with `bun run scripts/make-samples.ts`).
 

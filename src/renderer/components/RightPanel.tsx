@@ -82,7 +82,8 @@ function Check(props: { label: string; value: boolean; onChange: (v: boolean) =>
 
 function Group(props: { title: string; children: ReactNode; open?: boolean }) {
   return (
-    <details className="group" open={props.open ?? true}>
+    // Settings sections start collapsed; a click on the title opens one.
+    <details className="group" open={props.open ?? false}>
       <summary>{props.title}</summary>
       <div className="group-body">{props.children}</div>
     </details>

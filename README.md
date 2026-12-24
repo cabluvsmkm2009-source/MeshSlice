@@ -4,6 +4,16 @@
 
 Built with Electron, React, Three.js and the open-source [Manifold](https://github.com/elalish/manifold) geometry kernel. Slicing uses the built-in engine or, if installed, the OrcaSlicer / PrusaSlicer command line. STEP import uses [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23 with OpenCascade (LGPL-2.1); its license files (`license.occt.txt`, `license.occt-import-js.txt`) ship next to `occt-import-js.wasm` in the `dist` folder.
 
+## Download
+
+Test builds for version 0.2.0 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.2.0) page.
+
+- **Windows (x64):** [MeshSlice-0.2.0-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.0/MeshSlice-0.2.0-win-x64-setup.exe)
+- **macOS (Apple Silicon):** [MeshSlice-0.2.0-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.0/MeshSlice-0.2.0-mac-arm64.dmg)
+- **macOS (Intel):** [MeshSlice-0.2.0-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.2.0/MeshSlice-0.2.0-mac-x64.dmg)
+
+The builds are not code-signed. Windows SmartScreen can warn: click "More info", then "Run anyway". On macOS, right-click MeshSlice in Applications and choose Open the first time.
+
 ## Run
 
 ```bash

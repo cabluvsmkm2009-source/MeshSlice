@@ -1,6 +1,6 @@
 {
   "name": "meshslice",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "MeshSlice - 3D modeling and slicing in one desktop app",
   "main": "dist-electron/main.cjs",

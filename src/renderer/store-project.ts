@@ -1,0 +1,119 @@
+// Store actions for saving, opening and recovery.
+import { deserializeProject } from '../core/project';
+import type { OpenedProject } from '../shared/api';
+import { parseRecoveryText, recoveryTimeText } from '../shared/recovery';
+import { addRecent } from './persist';
+import { type AppState } from './store-types';
+import { clearRecoveryCopy, serializeCurrentProject } from './recovery';
+import type { StoreApi } from './store-core';
+
+export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
+  const { set, get, applyLoaded } = c;
+  /** Open project text as the current project and drop the old recovery copy. */
+  const loadProject = (res: OpenedProject): void => {
+    const loaded = deserializeProject(res.content);
+    applyLoaded(loaded, {
+      projectName: res.name.replace(/\.(meshslice|json)$/i, ''),
+      dirty: false,
+      recentPath: res.path,
+      notice: `Opened project: ${res.name} (${loaded.objects.length} object${loaded.objects.length === 1 ? '' : 's'})`,
+    });
+    // The old unsaved work is gone (the user confirmed), so the recovery copy goes too.
+    clearRecoveryCopy();
+  };
+  return {
+    saveProject: async () => {
+      const st = get();
+      try {
+        const text = serializeCurrentProject(st);
+        const saved = await window.api.saveProject(st.projectName, text);
+        if (!saved) return;
+        const base = saved.replace(/^.*[\\/]/, '').replace(/\.(meshslice|json)$/i, '');
+        set({
+          projectName: base,
+          dirty: false,
+          recentProjects: addRecent(st.recentProjects, saved),
+          notice: { kind: 'info', text: `Saved project: ${saved}` },
+        });
+        clearRecoveryCopy();
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
+      }
+    },
+
+    openProject: async () => {
+      try {
+        const st = get();
+        if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
+        const res = await window.api.openProject();
+        if (!res) return;
+        loadProject(res);
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
+      }
+    },
+
+    openProjectPath: async (filePath) => {
+      try {
+        const st = get();
+        if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
+        const res = await window.api.openProjectPath(filePath);
+        loadProject(res);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        set({
+          notice: { kind: 'error', text: `Could not open ${filePath}: ${msg}` },
+          recentProjects: get().recentProjects.filter((p) => p !== filePath),
+        });
+      }
+    },
+
+    checkRecovery: async () => {
+      try {
+        if (typeof window === 'undefined' || !window.api || typeof window.api.recoveryPeek !== 'function') return;
+        const res = await window.api.recoveryPeek();
+        if (!res) return;
+        const info = parseRecoveryText(res.content);
+        if (!info) {
+          // A damaged or unknown copy cannot be restored; remove it.
+          await window.api.recoveryClear();
+          return;
+        }
+        if (get().dirty) return;
+        set({ recovery: info });
+      } catch {
+        // Recovery is optional; a failed check must not stop the app.
+      }
+    },
+
+    recoverUnsaved: async () => {
+      const info = get().recovery;
+      if (!info) return;
+      try {
+        const loaded = deserializeProject(info.content);
+        const when = recoveryTimeText(info.savedAt);
+        applyLoaded(loaded, {
+          projectName: info.projectName,
+          dirty: true,
+          notice: when
+            ? `Recovered unsaved work from ${when}. Save the project to keep it.`
+            : 'Recovered unsaved work from an earlier session. Save the project to keep it.',
+        });
+      } catch (err) {
+        set({
+          recovery: null,
+          notice: {
+            kind: 'error',
+            text: `Could not recover the unsaved work: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        });
+        clearRecoveryCopy();
+      }
+    },
+
+    discardRecovery: async () => {
+      set({ recovery: null });
+      clearRecoveryCopy();
+    }
+  };
+}

@@ -1,0 +1,607 @@
+import type { CrossSection, Manifold } from 'manifold-3d';
+import { crossSectionPolygons, unionAll } from './crossSection';
+import { planSupports } from './supports';
+import {
+  addBrimPaths,
+  addModelLayerPaths,
+  addSkirtPaths,
+  addSupportPaths,
+  emptyBuckets,
+  orderPaths,
+  type LayerPaint,
+  type ToolPath,
+} from './toolpaths';
+import { normalizeHex, type PaintTriangles } from './paint';
+import { PaintSurface, segmentColor } from './slicePaint';
+import type { Pt } from './infill';
+import { GcodeWriter, expandTemplate, f3 } from './gcode';
+import type { Feature, ObjectSettings, PrintSettings } from './types';
+
+export { crossSectionPolygons } from './crossSection';
+
+export interface SliceObject {
+  id: string;
+  name: string;
+  /** Object geometry already transformed into plate coordinates (mm, Z up). */
+  manifold: Manifold;
+  /** Per-object settings; missing fields use the plate settings. */
+  settings?: Partial<ObjectSettings>;
+  /** Object base color (#rrggbb). Missing means the default tool color. */
+  color?: string;
+  /** Painted faces in plate coordinates, each group with its own color. */
+  paint?: PaintTriangles[];
+}
+
+export interface SliceStats {
+  layers: number;
+  filamentMm: number;
+  filamentCm3: number;
+  timeSec: number;
+  extrudedMm: number;
+  travelMm: number;
+}
+
+export interface SliceResult {
+  gcode: string;
+  stats: SliceStats;
+}
+
+const EPS = 1e-4;
+
+/** Height of the first layer: the First layer height setting, but never above the model top. */
+export function firstLayerHeight(maxZ: number, s: PrintSettings): number {
+  const first = Math.max(0.02, s.firstLayerHeight);
+  return maxZ > 0 ? Math.max(0.02, Math.min(first, maxZ)) : first;
+}
+
+export function layerHeights(maxZ: number, s: PrintSettings): number[] {
+  const first = firstLayerHeight(maxZ, s);
+  const lh = Math.max(0.02, s.layerHeight);
+  const tops: number[] = [];
+  let z = first;
+  let guard = 0;
+  while (z < maxZ - EPS && guard++ < 100000) {
+    tops.push(z);
+    z += lh;
+  }
+  // Final layer reaches the top of the model.
+  if (tops.length === 0 || z - maxZ < lh) tops.push(z);
+  return tops;
+}
+
+/** Layer plan: the top Z and thickness of every layer (mm). */
+export interface LayerPlan {
+  tops: number[];
+  heights: number[];
+}
+
+/** Z bucket size (mm) for the face slope map that guides adaptive layers. */
+const SLOPE_BUCKET = 0.05;
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+/**
+ * How much a face asks for a thin layer, from 0 to 1.
+ * Straight walls (normal mostly sideways) and flat faces (normal mostly up or down)
+ * need no thin layers. Sloped faces do: they print as steps, and thinner layers
+ * make the steps smaller.
+ */
+export function faceSlopeStrength(nz: number): number {
+  const a = Math.abs(nz);
+  const rise = clamp01((a - 0.05) / 0.3); // 0 on straight walls
+  const fall = clamp01((1 - a) / 0.05); // 0 on flat faces
+  return rise * fall;
+}
+
+/**
+ * Face slope strength along Z for the given solids (plate coordinates).
+ * The result returns the highest slope strength of any face between z0 and z1.
+ */
+export function slopeProfile(objs: { manifold: Manifold }[], maxZ: number): (z0: number, z1: number) => number {
+  const n = Math.max(1, Math.ceil(maxZ / SLOPE_BUCKET) + 2);
+  const map = new Float32Array(n);
+  for (const o of objs) {
+    if (!o.manifold || o.manifold.isEmpty()) continue;
+    const mesh = o.manifold.getMesh();
+    const np = mesh.numProp;
+    const vp = mesh.vertProperties;
+    const tv = mesh.triVerts;
+    for (let t = 0; t + 2 < tv.length; t += 3) {
+      const ia = tv[t] * np;
+      const ib = tv[t + 1] * np;
+      const ic = tv[t + 2] * np;
+      const ax = vp[ia];
+      const ay = vp[ia + 1];
+      const az = vp[ia + 2];
+      const bx = vp[ib];
+      const by = vp[ib + 1];
+      const bz = vp[ib + 2];
+      const cx = vp[ic];
+      const cy = vp[ic + 1];
+      const cz = vp[ic + 2];
+      const ux = bx - ax;
+      const uy = by - ay;
+      const uz = bz - az;
+      const vx = cx - ax;
+      const vy = cy - ay;
+      const vz = cz - az;
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz);
+      if (len < 1e-12) continue;
+      const k = faceSlopeStrength(nz / len);
+      if (k <= 0) continue;
+      const zmin = Math.min(az, bz, cz);
+      const zmax = Math.max(az, bz, cz);
+      if (zmax <= zmin) continue;
+      const i0 = Math.max(0, Math.floor(zmin / SLOPE_BUCKET));
+      const i1 = Math.min(n - 1, Math.floor((zmax - 1e-9) / SLOPE_BUCKET));
+      for (let i = i0; i <= i1; i++) if (k > map[i]) map[i] = k;
+    }
+  }
+  return (z0, z1) => {
+    if (z1 <= z0) return 0;
+    const i0 = Math.max(0, Math.floor(z0 / SLOPE_BUCKET));
+    const i1 = Math.min(n - 1, Math.floor((z1 - 1e-9) / SLOPE_BUCKET));
+    let k = 0;
+    for (let i = i0; i <= i1; i++) if (map[i] > k) k = map[i];
+    return k;
+  };
+}
+
+/**
+ * Adaptive layer plan: the layer height goes down to minLayerHeight where the model
+ * has a sloped face, and stays at layerHeight on straight walls. The first layer
+ * keeps the first layer height (limited to maxZ), and the last layer ends at maxZ.
+ */
+export function adaptiveLayerPlan(
+  maxZ: number,
+  s: PrintSettings,
+  slopeAt: (z0: number, z1: number) => number,
+): LayerPlan {
+  const maxH = Math.max(0.02, s.layerHeight);
+  const minH = Math.min(maxH, Math.max(0.02, s.minLayerHeight));
+  const first = firstLayerHeight(maxZ, s);
+  const tops = [first];
+  const heights = [first];
+  if (maxZ <= first + EPS) return { tops, heights };
+  let z = first;
+  let guard = 0;
+  while (z < maxZ - EPS && guard++ < 100000) {
+    // A sloped face within the next maxH mm makes this layer thinner.
+    const k = slopeAt(z, Math.min(maxZ, z + maxH));
+    const h = Math.max(minH, Math.min(maxH, maxH - (maxH - minH) * k));
+    const rem = maxZ - z;
+    // The last layer ends exactly at the model top. A small remainder is added to this
+    // layer only when the layer still fits the normal layer height.
+    const top = rem <= h + minH * 0.5 && rem <= maxH + EPS ? maxZ : z + h;
+    tops.push(top);
+    heights.push(top - z);
+    z = top;
+  }
+  return { tops, heights };
+}
+
+/** Layer plan for the plate: one height per layer, or adaptive heights from face slopes. */
+export function planLayers(maxZ: number, s: PrintSettings, objs: { manifold: Manifold }[]): LayerPlan {
+  if (!s.adaptiveLayers) {
+    const tops = layerHeights(maxZ, s);
+    const first = firstLayerHeight(maxZ, s);
+    const lh = Math.max(0.02, s.layerHeight);
+    return { tops, heights: tops.map((_, li) => (li === 0 ? first : lh)) };
+  }
+  return adaptiveLayerPlan(maxZ, s, slopeProfile(objs, maxZ));
+}
+
+/**
+ * Slice solid objects into toolpaths and G-code.
+ * All objects are in plate coordinates (origin at front-left plate corner, Z up).
+ */
+export function slice(objects: SliceObject[], settings: PrintSettings, blockers: Manifold[] = []): SliceResult {
+  const s = settings;
+  const lw = Math.max(0.08, s.lineWidth);
+  const flow = Math.max(0.1, s.flow / 100);
+  const filamentArea = Math.PI * Math.pow(Math.max(0.5, s.filamentDiameter) / 2, 2);
+  const alignedSeam = s.seamPosition === 'aligned';
+
+  const objs = objects.filter((o) => o.manifold && !o.manifold.isEmpty());
+  if (objs.length === 0) throw new Error('Nothing to slice: the plate is empty.');
+
+  // Each color on the plate gets one tool number, in plate order: the object base color first,
+  // then its paint colors. Tool 0 is the first color, so a plate with no paint uses no tool changes.
+  const toolColors: string[] = [];
+  const toolByHex = new Map<string, number>();
+  const toolFor = (color: string | null): number => {
+    const hex = normalizeHex(color);
+    if (!hex) return 0;
+    const have = toolByHex.get(hex);
+    if (have !== undefined) return have;
+    const tool = toolColors.length;
+    toolByHex.set(hex, tool);
+    toolColors.push(hex);
+    return tool;
+  };
+  const surfaces = objs.map((o) => {
+    const base = normalizeHex(o.color);
+    if (base) toolFor(base);
+    for (const g of o.paint ?? []) {
+      const c = normalizeHex(g.color);
+      if (c) toolFor(c);
+    }
+    return new PaintSurface(o.paint);
+  });
+  const toolCount = Math.max(1, toolColors.length);
+
+  const bboxes = objs.map((o) => o.manifold.boundingBox());
+  const maxZ = Math.max(...bboxes.map((b) => b.max[2]));
+  const plan = planLayers(maxZ, s, objs);
+  const tops = plan.tops;
+  const heights = plan.heights;
+  const totalLayers = tops.length;
+
+  // -------------------------------------------------------------------------
+  // Pass 1: slice every object at every layer.
+  // Each object has its own layer range: it ends at its own top, not the plate's.
+  // -------------------------------------------------------------------------
+  const objLast = bboxes.map((b) => {
+    let last = -1;
+    for (let li = 0; li < totalLayers; li++) {
+      const bottom = li === 0 ? 0 : tops[li - 1];
+      if (bottom >= b.max[2] - EPS) break;
+      last = li;
+    }
+    return last;
+  });
+  const slices: (CrossSection | null)[][] = objs.map(() => new Array<CrossSection | null>(totalLayers).fill(null));
+  const firstPrinted: number[] = new Array<number>(objs.length).fill(-1);
+  const lastPrinted: number[] = new Array<number>(objs.length).fill(-1);
+  const modelCs: (CrossSection | null)[] = new Array<CrossSection | null>(totalLayers).fill(null);
+  const modelCsOwned: boolean[] = new Array<boolean>(totalLayers).fill(false);
+  for (let li = 0; li < totalLayers; li++) {
+    const zTop = tops[li];
+    const h = heights[li];
+    let merged: CrossSection | null = null;
+    let mergedOwned = false;
+    for (let oi = 0; oi < objs.length; oi++) {
+      if (li > objLast[oi]) continue;
+      // Do not slice exactly on the object's top face: that section is empty.
+      const sliceZ = Math.min(zTop - h / 2, bboxes[oi].max[2] - 0.01);
+      const cs = objs[oi].manifold.slice(sliceZ);
+      if (cs.isEmpty()) {
+        cs.delete();
+        continue;
+      }
+      slices[oi][li] = cs;
+      if (firstPrinted[oi] < 0) firstPrinted[oi] = li;
+      lastPrinted[oi] = li;
+      if (!merged) {
+        merged = cs;
+      } else {
+        const sum: CrossSection = merged.add(cs);
+        if (mergedOwned) merged.delete();
+        merged = sum;
+        mergedOwned = true;
+      }
+    }
+    modelCs[li] = merged;
+    modelCsOwned[li] = mergedOwned;
+  }
+
+  // -------------------------------------------------------------------------
+  // Pass 2: plan supports, top-down from overhang regions to the bed.
+  // -------------------------------------------------------------------------
+  const { supportRegions, interfaceFlags } = planSupports(modelCs, totalLayers, s, heights);
+  const supportOn = s.support;
+
+  // Support blockers: remove support where a blocker solid sits.
+  for (const blocker of blockers) {
+    if (!blocker || blocker.isEmpty()) continue;
+    const bb = blocker.boundingBox();
+    for (let li = 0; li < totalLayers; li++) {
+      const region = supportRegions[li];
+      if (!region) continue;
+      const h = heights[li];
+      const sliceZ = Math.min(tops[li] - h / 2, bb.max[2] - 0.01);
+      if (sliceZ <= bb.min[2]) continue;
+      const bcs = blocker.slice(sliceZ);
+      if (bcs.isEmpty()) {
+        bcs.delete();
+        continue;
+      }
+      const kept = region.subtract(bcs);
+      bcs.delete();
+      region.delete();
+      if (kept.isEmpty() || kept.area() <= 1e-3) {
+        kept.delete();
+        supportRegions[li] = null;
+      } else {
+        supportRegions[li] = kept;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Pass 3: build toolpaths per layer and write G-code.
+  // -------------------------------------------------------------------------
+  const nominalFirst = Math.max(0.02, s.firstLayerHeight);
+  const nominalLayer = Math.max(0.02, s.layerHeight);
+  // Solid top and bottom shells of each object, from its own first and last printed layer.
+  // Shells keep their thickness in mm (layer count at the plate layer height), so a region
+  // with thin adaptive layers gets more solid layers. Bit 1 = bottom, bit 2 = top.
+  const solidBands: number[][] = objs.map((o, oi) => {
+    const mask = new Array<number>(totalLayers).fill(0);
+    const first = firstPrinted[oi];
+    const last = lastPrinted[oi];
+    if (first < 0 || last < 0) return mask;
+    const ov = o.settings ?? {};
+    const nBottom = Math.max(0, Math.round(ov.bottomLayers ?? s.bottomLayers));
+    const nTop = Math.max(0, Math.round(ov.topLayers ?? s.topLayers));
+    const bottomTarget = nBottom > 0 ? nominalFirst + (nBottom - 1) * nominalLayer : 0;
+    let cum = 0;
+    for (let li = first; li <= last; li++) {
+      cum += heights[li];
+      if (cum > bottomTarget + 1e-6) break;
+      mask[li] |= 1;
+    }
+    const topTarget = nTop * nominalLayer;
+    cum = 0;
+    for (let li = last; li >= first; li--) {
+      cum += heights[li];
+      if (cum > topTarget + 1e-6) break;
+      mask[li] |= 2;
+    }
+    return mask;
+  });
+  const w = new GcodeWriter();
+  w.accel = Math.max(100, s.acceleration);
+  w.comment('generated by MeshSlice (built-in engine)');
+  w.comment(`layer_height=${s.layerHeight} first_layer_height=${s.firstLayerHeight} line_width=${s.lineWidth}`);
+  if (s.adaptiveLayers) w.comment(`adaptive_layers=1 min_layer_height=${s.minLayerHeight}`);
+  w.comment(`perimeters=${s.perimeters} top_layers=${s.topLayers} bottom_layers=${s.bottomLayers} wall_order=${s.wallOrder}`);
+  w.comment(`infill_density=${s.infillDensity}% infill_pattern=${s.infillPattern} gap_fill=${s.gapFill}`);
+  w.comment(`support=${s.support} adhesion=${s.adhesion}`);
+  if (s.layerTempStep && s.layerTempStepHeight > 0) {
+    w.comment(`layer_temperature_step=${s.layerTempStep} every ${s.layerTempStepHeight} mm`);
+  }
+  if (toolCount > 1) {
+    w.comment(`tools=${toolCount} (one per color)`);
+    for (let ti = 0; ti < toolColors.length; ti++) w.comment(`tool T${ti} color=${toolColors[ti]}`);
+  }
+  for (const line of expandTemplate(s.startGcode, s)) w.cmd(line);
+  // The engine writes absolute XYZ, relative extrusion, in millimeters. These
+  // lines come after the start G-code, so a custom template cannot change them.
+  w.cmd('G21 ; millimeters');
+  w.cmd('G90 ; absolute coordinates');
+  w.cmd('M83 ; relative extrusion');
+  // Klipper shows the layer number on its screen and in Moonraker when the G-code sends it.
+  if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO TOTAL_LAYER=${totalLayers}`);
+
+  let pos: Pt = [s.bedX / 2, s.bedY / 2];
+  let fanPct = 0;
+  let activeTool = 0;
+  let activePaint: string | null = null;
+  let layerTemp = Math.round(s.nozzleTemp);
+
+  for (let li = 0; li < totalLayers; li++) {
+    const zTop = tops[li];
+    const h = heights[li];
+    const wallSpeed = li === 0 ? Math.min(s.firstLayerSpeed, s.wallSpeed) : s.wallSpeed;
+    const solidSpeed = li === 0 ? Math.min(s.firstLayerSpeed, s.solidSpeed) : s.solidSpeed;
+    const infillSpeed = li === 0 ? Math.min(s.firstLayerSpeed, s.infillSpeed) : s.infillSpeed;
+
+    const buckets = emptyBuckets();
+
+    // ---- Adhesion: skirt (first layer only), around the whole plate. ----
+    if (li === 0 && s.adhesion === 'skirt' && s.skirtLoops > 0) {
+      const base = unionAll(slices.map((arr) => arr[0]));
+      if (base) {
+        addSkirtPaths(buckets, base, s, lw, alignedSeam);
+        base.delete();
+      }
+    }
+
+    // ---- Adhesion: brim (first layer only), around the whole print footprint. ----
+    if (li === 0 && s.adhesion === 'brim' && s.brimWidth > 0) {
+      // Merge all parts and bed supports into one footprint. Nearby or
+      // overlapping parts then share one set of loops: no brim inside a part
+      // and no doubled loops where two brims meet.
+      const footprint = unionAll([...slices.map((arr) => arr[0]), supportRegions[0] ?? null]);
+      if (footprint) {
+        addBrimPaths(buckets, footprint, s, lw, alignedSeam);
+        footprint.delete();
+      }
+    }
+
+    // ---- Supports (touching the build plate; dense top interface layers). ----
+    if (supportOn) {
+      const region = supportRegions[li];
+      if (region && !region.isEmpty()) {
+        const speed = li === 0 ? Math.min(s.firstLayerSpeed, s.supportSpeed) : s.supportSpeed;
+        addSupportPaths(buckets, region, interfaceFlags[li], s, lw, speed);
+      }
+    }
+
+    // ---- Model: walls, gap fill and infill for each object. ----
+    for (let oi = 0; oi < slices.length; oi++) {
+      const cs = slices[oi][li];
+      if (!cs) continue;
+      // Per-object settings; fields without an override use the plate settings.
+      const ov = objs[oi].settings ?? {};
+      const oPerimeters = Math.max(0, Math.round(ov.perimeters ?? s.perimeters));
+      const oDensity = Math.min(1, Math.max(0, (ov.infillDensity ?? s.infillDensity) / 100));
+      const oPattern = ov.infillPattern ?? s.infillPattern;
+      const band = solidBands[oi][li];
+      const bottomBand = (band & 1) !== 0;
+      const topBand = (band & 2) !== 0;
+      const isSolid = band !== 0;
+      // Bridges: the part of this layer that has no model below it (not on the first layer).
+      let overAir: [number, number][][] | undefined;
+      if (li > 0 && slices[oi][li - 1]) {
+        const region: CrossSection = cs.subtract(slices[oi][li - 1] as CrossSection);
+        if (!region.isEmpty() && region.area() > lw * lw) overAir = crossSectionPolygons(region);
+        region.delete();
+      }
+      // Paint colors: side walls take the color of the painted side face at this layer; solid
+      // layers take the color of the painted top or bottom face above or below them.
+      const surface = surfaces[oi];
+      let paint: LayerPaint | undefined;
+      if (!surface.isEmpty || toolCount > 1) {
+        const baseColor = normalizeHex(objs[oi].color);
+        const sliceZ = Math.min(zTop - h / 2, bboxes[oi].max[2] - 0.01);
+        const segs = surface.sideSegments(sliceZ);
+        // A thin object can sit in both bands: its lowest layer takes the bottom color.
+        const face: 'top' | 'bottom' | null =
+          topBand && bottomBand
+            ? li === firstPrinted[oi] && li !== lastPrinted[oi]
+              ? 'bottom'
+              : 'top'
+            : topBand
+              ? 'top'
+              : bottomBand
+                ? 'bottom'
+                : null;
+        paint = {
+          tool: (color) => toolFor(color ?? baseColor),
+          side: (x1, y1, x2, y2) => segmentColor(segs, x1, y1, x2, y2, lw * 1.5),
+          solid: (x, y) => {
+            if (!isSolid || !face) return null;
+            if (face === 'top') {
+              // A part in both bands (one or two layers) falls back to the other face when this one is plain.
+              return surface.topColor(x, y, sliceZ) ?? (bottomBand ? surface.bottomColor(x, y, sliceZ) : null);
+            }
+            return surface.bottomColor(x, y, sliceZ) ?? (topBand ? surface.topColor(x, y, sliceZ) : null);
+          },
+        };
+      }
+      addModelLayerPaths(buckets, cs, {
+        lineIndex: li,
+        isSolid,
+        lw,
+        perimeters: oPerimeters,
+        gapFill: s.gapFill,
+        density: oDensity,
+        infillPattern: oPattern,
+        wallSpeed,
+        solidSpeed,
+        infillSpeed,
+        alignedSeam,
+        paint,
+        overAir,
+        bridgeSpeed: s.bridgeSpeed,
+      });
+    }
+
+    // Print order within the layer.
+    const order: Feature[] = ['Skirt', 'Brim', 'Support'];
+    if (s.wallOrder === 'outer-first') order.push('Wall-Outer', 'Wall-Inner');
+    else order.push('Wall-Inner', 'Wall-Outer');
+    order.push('Gap-Fill', 'Solid', 'Infill');
+
+    const ordered: ToolPath[] = [];
+    let seed = li * 7919;
+    // Group by tool so each color prints in one block in the layer. A plate with one tool
+    // keeps the plain feature order.
+    for (let tool = 0; tool < toolCount; tool++) {
+      for (const feature of order) {
+        const all = buckets[feature];
+        if (all.length === 0) continue;
+        const list = toolCount === 1 ? all : all.filter((p) => (p.tool ?? 0) === tool);
+        if (list.length === 0) continue;
+        seed += 17;
+        for (const p of orderPaths(list, pos, s.seamPosition, seed)) ordered.push(p);
+      }
+    }
+    if (ordered.length === 0) continue;
+
+    // Fan control: only on layers that print something. Bridge layers get full fan.
+    const bridging = ordered.some((p) => p.bridge);
+    const wantFan = bridging ? 100 : s.fanPercent > 0 && li >= s.fanFromLayer ? Math.min(100, s.fanPercent) : 0;
+    if (wantFan !== fanPct) {
+      if (wantFan > 0) w.cmd(`M106 S${Math.round((wantFan * 255) / 100)} ; fan on`);
+      else w.cmd('M107 ; fan off');
+      fanPct = wantFan;
+    }
+
+    w.comment('LAYER_CHANGE');
+    w.comment(`LAYER:${li}`);
+    w.comment(`Z:${f3(zTop)}`);
+    if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO CURRENT_LAYER=${li + 1}`);
+    w.setZ(zTop, s.travelSpeed * 60);
+    // Per-layer temperature (temperature tower): change the nozzle temperature by one step
+    // at the start of each height step, measured up from the bed.
+    if (s.layerTempStep && s.layerTempStepHeight > 0 && li > 0) {
+      const steps = Math.floor((tops[li - 1] + 1e-6) / s.layerTempStepHeight);
+      const temp = Math.max(0, Math.min(400, Math.round(s.nozzleTemp + steps * s.layerTempStep)));
+      if (temp !== layerTemp) {
+        w.cmd(`M109 S${temp} ; layer temperature`);
+        layerTemp = temp;
+      }
+    }
+
+    let lastFeature: Feature | null = null;
+    for (const path of ordered) {
+      const tool = path.tool ?? 0;
+      if (tool !== activeTool) {
+        w.cmd(`T${tool} ; tool change`);
+        activeTool = tool;
+      }
+      const pathPaint = path.paint ?? null;
+      if (pathPaint !== activePaint) {
+        w.comment(`COLOR:${pathPaint ?? 'none'}`);
+        activePaint = pathPaint;
+      }
+      if (path.feature !== lastFeature) {
+        w.comment(`TYPE:${path.feature}`);
+        lastFeature = path.feature;
+      }
+      const pts = path.points;
+      const first = pts[0];
+      w.travelTo(first[0], first[1], zTop, s);
+      pos = [first[0], first[1]];
+      const feedRate = path.speed * 60;
+      const count = path.closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < count; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 1e-5) continue;
+        const width = path.width ?? lw;
+        const e = (len * width * h * flow) / filamentArea;
+        w.extrudeTo(b[0], b[1], e, feedRate, path.speed);
+        pos = [b[0], b[1]];
+      }
+    }
+    w.timeSec += 0.15; // per-layer overhead
+  }
+
+  // ---- End G-code. ----
+  w.comment('end of print');
+  if (s.retract) w.retract(s);
+  for (const line of expandTemplate(s.endGcode, s)) w.cmd(line);
+
+  const filamentMm = w.filamentMm;
+
+  // Free WASM cross-sections.
+  const toFree = new Set<CrossSection>();
+  for (const arr of slices) for (const cs of arr) if (cs) toFree.add(cs);
+  for (let li = 0; li < totalLayers; li++) {
+    if (modelCsOwned[li] && modelCs[li]) toFree.add(modelCs[li] as CrossSection);
+    if (supportRegions[li]) toFree.add(supportRegions[li] as CrossSection);
+  }
+  for (const cs of toFree) cs.delete();
+
+  return {
+    gcode: w.toString(),
+    stats: {
+      layers: totalLayers,
+      filamentMm,
+      filamentCm3: (filamentMm * filamentArea) / 1000,
+      timeSec: w.timeSec,
+      extrudedMm: w.extrudedMm,
+      travelMm: w.travelMm,
+    },
+  };
+}

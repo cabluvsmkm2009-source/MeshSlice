@@ -1,0 +1,426 @@
+import type { ExternalEngine, ObjectSettings, PrintSettings } from '../core/types';
+import type { PaintTriangles } from '../core/paint';
+import type { StepPart } from '../core/step';
+
+export interface OpenedFile {
+  name: string;
+  ext: string;
+  data: Uint8Array;
+  /** Path on disk, when the file came from a file dialog. Used for OpenSCAD include and import paths. */
+  path?: string;
+}
+
+export interface OpenScadDetectResult {
+  found: boolean;
+  /** Full path of the program found. */
+  path: string;
+  version: string;
+}
+
+export interface OpenScadRenderRequest {
+  /** OpenSCAD program to run (from the OpenSCAD section). */
+  program: string;
+  /** Original .scad file on disk; keeps relative include and import paths working. */
+  sourcePath?: string;
+  /** File name, for errors and the object name. */
+  name: string;
+  /** File bytes, used when sourcePath is missing. */
+  data: Uint8Array;
+  /** Parameter overrides, for example "size=30; holes=4". */
+  params: string;
+}
+
+export interface OpenScadRenderResult {
+  ok: boolean;
+  /** The rendered mesh as STL bytes. */
+  stl?: Uint8Array;
+  error?: string;
+}
+
+export interface OpenedProject {
+  name: string;
+  path: string;
+  content: string;
+}
+
+export interface ParseStepResult {
+  ok: boolean;
+  /** One mesh per solid body of the STEP file. */
+  parts?: StepPart[];
+  error?: string;
+}
+
+export interface ExternalSlicer {
+  engine: ExternalEngine;
+  path: string;
+  label: string;
+}
+
+export interface ExternalSliceRequest {
+  engine: ExternalEngine;
+  path: string;
+  objects: {
+    name: string;
+    stl: Uint8Array;
+    settings?: Partial<ObjectSettings>;
+    /** Object base color (#rrggbb). */
+    color?: string;
+    /** Painted faces in the same coordinates as the STL, each group with its own color. */
+    paint?: PaintTriangles[];
+  }[];
+  blockers: Uint8Array[];
+  settings: PrintSettings;
+}
+
+export interface ExternalSliceResponse {
+  ok: boolean;
+  gcode?: string;
+  error?: string;
+}
+
+export interface SlicerDownloadInfo {
+  engine: ExternalEngine;
+  /** True when this system has an official download for the engine. */
+  available: boolean;
+  version: string;
+  sizeBytes: number;
+  /** True when the program is already in the MeshSlice data folder. */
+  installed: boolean;
+}
+
+export interface SlicerDownloadProgress {
+  engine: ExternalEngine;
+  phase: 'download' | 'unpack';
+  received: number;
+  total: number;
+}
+
+export interface SlicerDownloadResult {
+  ok: boolean;
+  slicer?: ExternalSlicer;
+  error?: string;
+}
+
+export type PrinterKind = 'octoprint' | 'moonraker';
+
+export interface PrinterConfig {
+  id: string;
+  name: string;
+  kind: PrinterKind;
+  /** Base address, e.g. http://octopi.local or http://klipper.local:7125 */
+  url: string;
+  /** OctoPrint API key. Optional for Moonraker: needed only behind a proxy or with untrusted clients. */
+  apiKey: string;
+  /**
+   * Camera snapshot address, e.g. http://octopi.local/webcam/?action=snapshot or /webcam/?action=snapshot.
+   * Empty means the default /webcam/?action=snapshot on the printer address.
+   */
+  webcamUrl?: string;
+  /** Obico server address (default https://app.obico.io). Empty when the printer is not linked to Obico. */
+  obicoUrl?: string;
+  /** Obico API token (OAuth access token or API key). */
+  obicoToken?: string;
+  /** Id of the linked printer in the Obico account. */
+  obicoPrinterId?: string;
+  /** Spoolman server address (default http://spoolman.local:7912 when a spool is linked). */
+  spoolmanUrl?: string;
+  /** Id of the Spoolman spool loaded in the printer. Empty when the printer is not linked to Spoolman. */
+  spoolmanSpoolId?: string;
+}
+
+/** One spool from a Spoolman server, as shown in the spool list. */
+export interface SpoolmanSpoolSummary {
+  id: string;
+  /** Filament name, for example "PLA Galaxy Black · Prusament". */
+  name: string;
+  material: string;
+  /** Six hex digits (no #), or '' when the filament has no color. */
+  colorHex: string;
+  /** Remaining filament in grams, null when Spoolman has no weights. */
+  remainingWeight: number | null;
+}
+
+export interface SpoolmanListResult {
+  ok: boolean;
+  spools?: SpoolmanSpoolSummary[];
+  error?: string;
+}
+
+export interface SpoolmanUseResult {
+  ok: boolean;
+  /** Remaining filament in grams after the use, null when Spoolman did not send it. */
+  remainingWeight?: number | null;
+  error?: string;
+}
+
+/** Spoolman data for the spool linked to the printer. */
+export interface PrinterSpoolmanInfo {
+  spoolId: string;
+  name: string;
+  colorHex: string;
+  remainingWeight: number | null;
+  error?: string;
+}
+
+/** One printer in an Obico account, as shown in the printer list. */
+export interface ObicoPrinterSummary {
+  id: string;
+  name: string;
+  /** True when the Obico plugin (OctoPrint) or agent (Klipper) of the printer is connected. */
+  agentConnected: boolean;
+}
+
+export interface ObicoListResult {
+  ok: boolean;
+  printers?: ObicoPrinterSummary[];
+  error?: string;
+}
+
+export type ObicoAction = 'mute' | 'acknowledge';
+
+/** Obico AI failure detection state for the linked printer. */
+export interface PrinterObicoInfo {
+  /** True when Obico is actively watching the current print. */
+  watching: boolean;
+  /** Why Obico is not watching, for example "Printer is not actively printing". Empty while watching. */
+  notWatchingReason: string;
+  /** Failure risk score from Obico (0 to 1), null when Obico has none. */
+  risk: number | null;
+  /** True when Obico found a possible failure and no one acknowledged or muted it yet. */
+  alerted: boolean;
+  /** True when Obico paused the print because of a failure alert. */
+  pausedByObico: boolean;
+  /** True when alerts are muted for the rest of this print. */
+  muted: boolean;
+  /** True when the Obico plugin or agent of the printer is connected. */
+  agentConnected: boolean;
+  /** True when Obico has a current print for the printer. */
+  printing: boolean;
+  error?: string;
+}
+
+export interface PrinterWebcamResult {
+  ok: boolean;
+  /** The snapshot as a data URL (data:image/jpeg;base64,...). */
+  dataUrl?: string;
+  error?: string;
+}
+
+export interface PrinterTestResult {
+  ok: boolean;
+  version?: string;
+  error?: string;
+}
+
+export type PrinterJobState = 'idle' | 'printing' | 'paused' | 'error' | 'offline';
+
+export interface PrinterStatus {
+  state: PrinterJobState;
+  /** State text from the printer, for display. */
+  stateText: string;
+  fileName: string;
+  /** 0..100 */
+  progress: number;
+  layer: number | null;
+  layers: number | null;
+  nozzleTemp: number | null;
+  nozzleTarget: number | null;
+  bedTemp: number | null;
+  bedTarget: number | null;
+  /** Seconds. */
+  timeElapsed: number | null;
+  timeRemaining: number | null;
+  error?: string;
+  /** Present when the printer is linked to Obico and the Obico answer was read. */
+  obico?: PrinterObicoInfo;
+  /** Present when the printer is linked to a Spoolman spool. */
+  spoolman?: PrinterSpoolmanInfo;
+}
+
+export type PrinterAction = 'pause' | 'resume' | 'cancel';
+
+export interface PrinterActionResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface Export3mfRequest {
+  objects: {
+    name: string;
+    stl: Uint8Array;
+    settings?: Partial<ObjectSettings>;
+    /** Object base color (#rrggbb). */
+    color?: string;
+    /** Painted faces in the same coordinates as the STL, each group with its own color. */
+    paint?: PaintTriangles[];
+  }[];
+  settings: PrintSettings;
+}
+
+export interface ExportFile {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface SaveFilesResult {
+  folder: string;
+  count: number;
+}
+
+/** One downloadable file in the update feed. */
+export interface UpdateAsset {
+  /** Full download address, or one relative to the update feed address. */
+  url: string;
+  /** SHA-256 of the file, 64 hex digits. */
+  sha256: string;
+  /** File size in bytes, when the feed gives it. */
+  size?: number;
+}
+
+/** Answer of one update check. */
+/** Answer of a request to use a new update feed address. */
+export interface UpdateFeedResult {
+  ok: boolean;
+  /** The saved address when ok is true. */
+  url?: string;
+  error?: string;
+}
+
+/** Answer of one update check. */
+export interface UpdateCheckResult {
+  ok: boolean;
+  /** Version of this MeshSlice copy. */
+  currentVersion: string;
+  latestVersion?: string;
+  updateAvailable?: boolean;
+  notes?: string;
+  publishedAt?: string;
+  /** Download for this system, resolved to a full address; null when the feed has none. */
+  asset?: UpdateAsset | null;
+  /** System key used in the feed, for example win-x64 or linux-x64. */
+  platform?: string;
+  error?: string;
+}
+
+/** Progress of a running update download. */
+export interface UpdateProgress {
+  received: number;
+  /** Total bytes, 0 when the server does not say. */
+  total: number;
+}
+
+export interface UpdateDownloadResult {
+  ok: boolean;
+  filePath?: string;
+  version?: string;
+  error?: string;
+}
+
+export interface UpdateInstallResult {
+  ok: boolean;
+  error?: string;
+  /** True when the user said no in the install dialog. */
+  canceled?: boolean;
+}
+
+/** A font the user added for the Text tool. The file is copied into the app data folder. */
+export interface FontFile {
+  id: string;
+  /** Display name, taken from the file name. */
+  name: string;
+  /** File type: ttf, otf or woff. */
+  ext: string;
+}
+
+export interface MeshSliceApi {
+  openModels(): Promise<OpenedFile[]>;
+  /** Pick one .scad file to render with OpenSCAD. */
+  openScad(): Promise<OpenedFile[]>;
+  /** Check the OpenSCAD program (the given path first, then the usual install places) and read its version. */
+  detectOpenScad(userPath: string): Promise<OpenScadDetectResult>;
+  /** Render a .scad file to an STL mesh with OpenSCAD. */
+  renderScad(req: OpenScadRenderRequest): Promise<OpenScadRenderResult>;
+  /** Read a STEP file with the CAD reader (millimeters, one mesh per solid body). */
+  parseStep(name: string, data: Uint8Array): Promise<ParseStepResult>;
+  saveGcode(defaultName: string, content: string): Promise<string | null>;
+  saveBinary(
+    defaultName: string,
+    data: Uint8Array | string,
+    kind: 'stl' | 'obj',
+  ): Promise<string | null>;
+  /** Save the plate as a 3MF file (PrusaSlicer-compatible settings, world-space meshes). */
+  save3mf(defaultName: string, req: Export3mfRequest): Promise<string | null>;
+  /** Pick a folder and write each file there. Names that exist get a -2, -3 suffix. */
+  saveFiles(defaultName: string, files: ExportFile[]): Promise<SaveFilesResult | null>;
+  /** Pick a font file (.ttf, .otf, .woff), copy it into the app data folder and return its entry. */
+  openFont(): Promise<FontFile | null>;
+  /** Read the bytes of an added font. */
+  readFont(font: FontFile): Promise<Uint8Array>;
+  /** Delete the saved copy of an added font. */
+  deleteFont(font: FontFile): Promise<void>;
+  detectSlicers(): Promise<ExternalSlicer[]>;
+  runSlicer(req: ExternalSliceRequest): Promise<ExternalSliceResponse>;
+  /** Official downloads that are possible on this system. */
+  slicerDownloads(): Promise<SlicerDownloadInfo[]>;
+  /** Fetch, check and unpack one slicer into the MeshSlice data folder. */
+  downloadSlicer(engine: ExternalEngine): Promise<SlicerDownloadResult>;
+  /** Progress of a running download. Returns a function that stops listening. */
+  onSlicerProgress(cb: (p: SlicerDownloadProgress) => void): () => void;
+  /** Pick a PrusaSlicer .ini or an OrcaSlicer / MeshSlice .json settings file and read it. */
+  importSettings(): Promise<OpenedProject | null>;
+  /** Save the current settings as a MeshSlice settings .json file. */
+  exportSettings(defaultName: string, content: string): Promise<string | null>;
+  /** Save a background recovery copy of unsaved work. Returns true when it was written. */
+  recoverySave(content: string): Promise<boolean>;
+  /** Read the recovery copy left by an earlier session, if any. */
+  recoveryPeek(): Promise<OpenedProject | null>;
+  /** Delete the recovery copy. */
+  recoveryClear(): Promise<void>;
+  /** Check that a printer answers (OctoPrint or Moonraker). */
+  printerTest(cfg: PrinterConfig): Promise<PrinterTestResult>;
+  /** Read the current job, progress and temperatures. */
+  printerStatus(cfg: PrinterConfig): Promise<PrinterStatus>;
+  /** Read one snapshot from the printer webcam. */
+  printerWebcam(cfg: PrinterConfig): Promise<PrinterWebcamResult>;
+  /** Upload G-code and start the print. */
+  printerPrint(cfg: PrinterConfig, fileName: string, gcode: string): Promise<PrinterActionResult>;
+  /** Pause, resume or cancel the current print. */
+  printerAction(cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult>;
+  /** List the printers in an Obico account (for the printer settings form). */
+  obicoPrinters(url: string, token: string): Promise<ObicoListResult>;
+  /** Check the Obico server address and token. */
+  obicoTest(url: string, token: string): Promise<PrinterTestResult>;
+  /** Acknowledge a failure alert or mute alerts for the current print in Obico. */
+  obicoAction(cfg: PrinterConfig, action: ObicoAction): Promise<PrinterActionResult>;
+  /** Check the Spoolman server address and read its version. */
+  spoolmanTest(url: string): Promise<PrinterTestResult>;
+  /** List the active spools in Spoolman. */
+  spoolmanSpools(url: string): Promise<SpoolmanListResult>;
+  /** Subtract the filament used (grams) from a Spoolman spool. */
+  spoolmanUse(url: string, spoolId: string, grams: number): Promise<SpoolmanUseResult>;
+  /** Read the update feed address kept by the main process. */
+  updateFeedGet(): Promise<string>;
+  /** Ask in a main dialog before MeshSlice uses a new update feed address, then save it. */
+  updateFeedSet(feedUrl: string): Promise<UpdateFeedResult>;
+  /** Read the update feed kept by the main process and compare its version with this app version. */
+  updateCheck(): Promise<UpdateCheckResult>;
+  /** Download the update found by the last update check and check its SHA-256. */
+  updateDownload(): Promise<UpdateDownloadResult>;
+  /** Start the update file from the last verified download (packaged build) and close the app. */
+  updateInstall(): Promise<UpdateInstallResult>;
+  /** Progress of a running update download. Returns a function that stops listening. */
+  onUpdateProgress(cb: (p: UpdateProgress) => void): () => void;
+  saveProject(defaultName: string, content: string): Promise<string | null>;
+  openProject(): Promise<OpenedProject | null>;
+  openProjectPath(filePath: string): Promise<OpenedProject>;
+  /** Tell the main window that the plate has unsaved changes. */
+  setDirty(dirty: boolean): void;
+  /** Ask the user before unsaved work is lost. Returns true to go on. */
+  confirmDiscard(message: string): Promise<boolean>;
+}
+
+declare global {
+  interface Window {
+    api: MeshSliceApi;
+  }
+}

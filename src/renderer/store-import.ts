@@ -1,0 +1,325 @@
+// Store actions for adding primitives and importing models and 3MF projects.
+import type { Manifold } from 'manifold-3d';
+import { solidFromTriangles } from '../core/repair';
+import { isStepExt, type StepPart } from '../core/step';
+import { isScadExt } from '../core/scad';
+import { type LoadedProject } from '../core/project';
+import {
+  DEFAULT_SETTINGS,
+  objectSettingsFrom,
+  type ObjectSettings,
+  type PrintSettings,
+} from '../core/types';
+import { parseModelFile } from './io';
+import { parse3mf, type ThreeMfImport } from '../core/threemf';
+import {
+  basePrimitive,
+  objectFromWorld,
+  SHAPE_LABELS,
+} from './scene';
+import {
+  PALETTE,
+  uid,
+  plateUid,
+  type AppState,
+  type Notice,
+  type SceneObject,
+} from './store-types';
+import { repairSummary, sceneObjectFrom3mf } from './store-helpers';
+import { clearRecoveryCopy } from './recovery';
+import type { StoreApi } from './store-core';
+
+export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'importFiles' | 'import3mfProject'> {
+  const { set, get, placeAtCenter, addObjects, applyLoaded } = c;
+  return {
+    addShape: (kind) => {
+      const st = get();
+      const m = basePrimitive(kind);
+      const color = PALETTE[st.objects.length % PALETTE.length];
+      const obj: SceneObject = objectFromWorld(SHAPE_LABELS[kind], m, color, uid());
+      obj.position = placeAtCenter(st, st.objects.length);
+      addObjects(st, [obj]);
+    },
+
+    importFiles: async (files) => {
+      const st = get();
+      const added: SceneObject[] = [];
+      const errors: string[] = [];
+      const repairedNotes: string[] = [];
+      const noteParts: string[] = [];
+      /** Import one triangle mesh with the shared repair, size and placement checks. */
+      const importMesh = (sourceName: string, objectName: string, bytes: Uint8Array, ext: string) => {
+        try {
+          const positions = parseModelFile({ name: sourceName, ext, data: bytes });
+          const solid = solidFromTriangles(positions);
+          if (!solid) {
+            errors.push(`${sourceName}: not a closed solid (the mesh has holes that could not be repaired)`);
+            return;
+          }
+          const fix = repairSummary(solid);
+          if (fix) repairedNotes.push(`${sourceName}: ${fix}`);
+          const m = solid.manifold;
+          const bb = m.boundingBox();
+          const live = get();
+          if (
+            bb.max[0] - bb.min[0] > live.settings.bedX ||
+            bb.max[1] - bb.min[1] > live.settings.bedY ||
+            bb.max[2] - bb.min[2] > live.settings.bedZ
+          ) {
+            errors.push(`${sourceName}: larger than the build volume (${live.settings.bedX} × ${live.settings.bedY} × ${live.settings.bedZ} mm)`);
+            return;
+          }
+          const color = PALETTE[(live.objects.length + added.length) % PALETTE.length];
+          // objectFromWorld centres the geometry, so the object lands on the plate centre.
+          const obj: SceneObject = objectFromWorld(objectName, m, color, uid());
+          obj.position = [live.settings.bedX / 2, live.settings.bedY / 2, 0];
+          added.push(obj);
+        } catch (err) {
+          errors.push(`${sourceName}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      };
+      // Parse 3MF files first. A slicer project replaces the whole project, so it cannot mix with other files.
+      const parsed3mf = new Map<(typeof files)[number], ThreeMfImport>();
+      for (const f of files) {
+        if (f.ext.toLowerCase() !== '3mf') continue;
+        try {
+          const parsed = parse3mf(f.data, f.name);
+          if (parsed.kind === 'project') {
+            if (files.length === 1) {
+              void get().import3mfProject(f, parsed);
+              return;
+            }
+            set({ notice: { kind: 'error', text: `A 3MF project replaces the current project. Drop ${f.name} alone to open it.` } });
+            return;
+          }
+          parsed3mf.set(f, parsed);
+        } catch (err) {
+          errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      for (const f of files) {
+        const ext = f.ext.toLowerCase();
+        // STEP and OpenSCAD files run after the other files are in.
+        if (isStepExt(ext) || isScadExt(ext)) continue;
+        if (ext === '3mf') {
+          const parsed = parsed3mf.get(f);
+          if (!parsed) continue;
+          const objs: SceneObject[] = [];
+          let paints = 0;
+          for (const o of parsed.objects) {
+            try {
+              const solid = solidFromTriangles(o.positions);
+              if (!solid) {
+                errors.push(`${f.name}: ${o.name || 'Object'} is not a closed solid (the mesh has holes that could not be repaired)`);
+                continue;
+              }
+              const fix = repairSummary(solid);
+              if (fix) repairedNotes.push(`${f.name}: ${fix}`);
+              const bb = solid.manifold.boundingBox();
+              if (
+                bb.max[0] - bb.min[0] > st.settings.bedX ||
+                bb.max[1] - bb.min[1] > st.settings.bedY ||
+                bb.max[2] - bb.min[2] > st.settings.bedZ
+              ) {
+                errors.push(`${f.name}: ${o.name || 'Object'} is larger than the build volume (${st.settings.bedX} × ${st.settings.bedY} × ${st.settings.bedZ} mm)`);
+                continue;
+              }
+              const obj = sceneObjectFrom3mf(o, solid, uid());
+              if (o.settings && Object.keys(o.settings).length) {
+                const baseObj = objectSettingsFrom(st.settings);
+                const merged = { ...baseObj, ...o.settings };
+                if ((Object.keys(baseObj) as (keyof ObjectSettings)[]).some((k) => merged[k] !== baseObj[k])) obj.settings = merged;
+              }
+              paints += obj.paint?.length ?? 0;
+              objs.push(obj);
+            } catch (err) {
+              errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }
+          if (objs.length) {
+            // Put the imported models near the bed centre as one group, keeping their spacing.
+            let minX = Infinity;
+            let minY = Infinity;
+            let minZ = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            for (const o of objs) {
+              const bb = o.manifold.boundingBox();
+              minX = Math.min(minX, bb.min[0] + o.position[0]);
+              maxX = Math.max(maxX, bb.max[0] + o.position[0]);
+              minY = Math.min(minY, bb.min[1] + o.position[1]);
+              maxY = Math.max(maxY, bb.max[1] + o.position[1]);
+              minZ = Math.min(minZ, bb.min[2] + o.position[2]);
+            }
+            const dx = st.settings.bedX / 2 - (minX + maxX) / 2;
+            const dy = st.settings.bedY / 2 - (minY + maxY) / 2;
+            for (const o of objs) o.position = [o.position[0] + dx, o.position[1] + dy, o.position[2] - minZ];
+            added.push(...objs);
+            if (paints > 0) noteParts.push(`${paints} paint color${paints === 1 ? '' : 's'} kept`);
+          }
+          continue;
+        }
+        importMesh(f.name, f.name.replace(/\.[^.]+$/, ''), f.data, ext);
+      }
+      // STEP files: the CAD reader is async. Each solid body becomes one object.
+      for (const f of files) {
+        if (!isStepExt(f.ext)) continue;
+        try {
+          const res = await window.api.parseStep(f.name, f.data);
+          if (!res.ok || !res.parts) throw new Error(res.error || 'The STEP file could not be read.');
+          const parts: StepPart[] = res.parts;
+          const solids: { name: string; manifold: Manifold; cx: number; cy: number }[] = [];
+          for (const part of parts) {
+            const solid = solidFromTriangles(part.positions);
+            if (!solid) {
+              errors.push(`${f.name}: ${part.name} is not a closed solid (the mesh has holes that could not be repaired)`);
+              continue;
+            }
+            const fix = repairSummary(solid);
+            if (fix) repairedNotes.push(`${f.name} (${part.name}): ${fix}`);
+            const bb = solid.manifold.boundingBox();
+            const cfg = get().settings;
+            if (
+              bb.max[0] - bb.min[0] > cfg.bedX ||
+              bb.max[1] - bb.min[1] > cfg.bedY ||
+              bb.max[2] - bb.min[2] > cfg.bedZ
+            ) {
+              errors.push(`${f.name}: ${part.name} is larger than the build volume (${cfg.bedX} × ${cfg.bedY} × ${cfg.bedZ} mm)`);
+              continue;
+            }
+            solids.push({ name: part.name, manifold: solid.manifold, cx: (bb.min[0] + bb.max[0]) / 2, cy: (bb.min[1] + bb.max[1]) / 2 });
+          }
+          if (solids.length === 0) continue;
+          // Center the whole file on the bed and keep the layout between its parts.
+          let minX = Infinity;
+          let maxX = -Infinity;
+          let minY = Infinity;
+          let maxY = -Infinity;
+          let minZ = Infinity;
+          let maxZ = -Infinity;
+          for (const s of solids) {
+            const bb = s.manifold.boundingBox();
+            if (bb.min[0] < minX) minX = bb.min[0];
+            if (bb.max[0] > maxX) maxX = bb.max[0];
+            if (bb.min[1] < minY) minY = bb.min[1];
+            if (bb.max[1] > maxY) maxY = bb.max[1];
+            if (bb.min[2] < minZ) minZ = bb.min[2];
+            if (bb.max[2] > maxZ) maxZ = bb.max[2];
+          }
+          const cur = get();
+          if (
+            maxX - minX > cur.settings.bedX ||
+            maxY - minY > cur.settings.bedY ||
+            maxZ - minZ > cur.settings.bedZ
+          ) {
+            errors.push(
+              `${f.name}: the parts together are larger than the build volume (${cur.settings.bedX} × ${cur.settings.bedY} × ${cur.settings.bedZ} mm)`,
+            );
+            continue;
+          }
+          const groupCx = (minX + maxX) / 2;
+          const groupCy = (minY + maxY) / 2;
+          for (const s of solids) {
+            const color = PALETTE[(cur.objects.length + added.length) % PALETTE.length];
+            const obj: SceneObject = objectFromWorld(s.name, s.manifold, color, uid());
+            obj.position = [cur.settings.bedX / 2 + (s.cx - groupCx), cur.settings.bedY / 2 + (s.cy - groupCy), 0];
+            added.push(obj);
+          }
+        } catch (err) {
+          errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      // OpenSCAD files: render to STL with the OpenSCAD program, then import the mesh.
+      for (const f of files) {
+        if (!isScadExt(f.ext)) continue;
+        try {
+          const cur = get();
+          const res = await window.api.renderScad({
+            program: cur.openScadPath,
+            sourcePath: f.path,
+            name: f.name,
+            data: f.data,
+            params: cur.openScadParams,
+          });
+          if (!res.ok || !res.stl) throw new Error(res.error || 'OpenSCAD did not make a mesh.');
+          const bytes = res.stl instanceof Uint8Array ? res.stl : new Uint8Array(res.stl);
+          importMesh(f.name, f.name.replace(/\.scad$/i, ''), bytes, 'stl');
+        } catch (err) {
+          errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      const info = repairedNotes.length
+        ? `Repaired on import — ${repairedNotes.join('; ')}${noteParts.length ? `; ${noteParts.join('; ')}` : ''}`
+        : noteParts.join('; ');
+      const notice: Notice | null = errors.length
+        ? { kind: 'error', text: [...errors, ...(info ? [info] : [])].join('\n') }
+        : info
+          ? { kind: 'info', text: info }
+          : null;
+      if (added.length) {
+        addObjects(get(), added, { notice });
+      } else if (notice) {
+        set({ notice });
+      }
+    },
+
+    import3mfProject: async (file, parsedInput) => {
+      try {
+        const st = get();
+        const data = parsedInput ?? parse3mf(file.data, file.name);
+        if (data.objects.length === 0) throw new Error('The 3MF file has no models.');
+        const base: PrintSettings = { ...DEFAULT_SETTINGS, ...data.settings };
+        const plateList = data.plates.length ? data.plates : [{ name: 'Plate 1' }];
+        const byPlate: SceneObject[][] = plateList.map(() => []);
+        const errors: string[] = [];
+        let paintCount = 0;
+        for (const o of data.objects) {
+          const solid = solidFromTriangles(o.positions);
+          if (!solid) {
+            errors.push(`${o.name || 'Object'}: not a closed solid`);
+            continue;
+          }
+          const obj = sceneObjectFrom3mf(o, solid, uid());
+          if (o.settings && Object.keys(o.settings).length) {
+            const baseObj = objectSettingsFrom(base);
+            const merged = { ...baseObj, ...o.settings };
+            if ((Object.keys(baseObj) as (keyof ObjectSettings)[]).some((k) => merged[k] !== baseObj[k])) obj.settings = merged;
+          }
+          paintCount += obj.paint?.length ?? 0;
+          byPlate[Math.min(Math.max(0, Math.floor(o.plate)), byPlate.length - 1)].push(obj);
+        }
+        const total = byPlate.reduce((n, list) => n + list.length, 0);
+        if (total === 0) throw new Error(errors.length ? errors.join('; ') : 'The 3MF file has no models.');
+        // Ask only after the file proves usable, so a bad file never offers to throw work away.
+        if (st.dirty && !(await window.api.confirmDiscard('Open this 3MF project and lose the unsaved changes?'))) return;
+        const loaded: LoadedProject = {
+          objects: byPlate[0],
+          settings: base,
+          activePlate: { id: plateUid(), name: plateList[0].name.trim() || 'Plate 1' },
+          otherPlates: plateList.slice(1).map((p, i) => ({
+            id: plateUid(),
+            name: p.name.trim() || `Plate ${i + 2}`,
+            settings: { ...base },
+            objects: byPlate[i + 1],
+          })),
+        };
+        const bits = [`${plateList.length} plate${plateList.length === 1 ? '' : 's'}`, `${total} object${total === 1 ? '' : 's'}`];
+        if (paintCount) bits.push(`${paintCount} paint color${paintCount === 1 ? '' : 's'}`);
+        if (Object.keys(data.settings).length) bits.push('settings');
+        applyLoaded(loaded, {
+          projectName: file.name.replace(/^.*[\\/]/, '').replace(/\.(3mf|meshslice|json)$/i, '') || 'project',
+          dirty: true,
+          notice: `Opened 3MF project: ${file.name} (${bits.join(', ')})`,
+        });
+        clearRecoveryCopy();
+        if (errors.length) {
+          set({ notice: { kind: 'error', text: `Some objects could not be imported: ${errors.join('; ')}` } });
+        }
+      } catch (err) {
+        set({
+          notice: { kind: 'error', text: `Could not open the 3MF file: ${err instanceof Error ? err.message : String(err)}` },
+        });
+      }
+    }
+  };
+}

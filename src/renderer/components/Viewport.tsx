@@ -1,0 +1,56 @@
+import { useEffect, useRef } from 'react';
+import { useStore, type AppState } from '../store';
+import { Viewport3D } from '../viewport/Viewport3D';
+import type { ViewportState } from '../viewport/types';
+import { setViewport } from '../viewport/instance';
+
+function snapshot(st: AppState): ViewportState {
+  return {
+    objects: st.objects,
+    selectedId: st.selectedId,
+    selectedIds: st.selectedIds,
+    mode: st.mode,
+    tool: st.tool,
+    pending: st.pending,
+    gizmoMode: st.gizmoMode,
+    bedX: st.settings.bedX,
+    bedY: st.settings.bedY,
+    preview: st.preview,
+    previewLayer: st.previewLayer,
+    showTravel: st.showTravel,
+    measurePoints: st.measurePoints,
+    sketchPoints: st.sketchPoints,
+    paintColor: st.paintColor,
+    directSelection: st.directSelection,
+  };
+}
+
+export function Viewport() {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const vp = new Viewport3D(el, {
+      onSelect: (id, additive) => useStore.getState().select(id, additive),
+      onObjectChange: (id, xf) => useStore.getState().updateTransform(id, xf),
+      onTransformsChange: (updates) => useStore.getState().updateTransforms(updates),
+      onPendingChange: (xf) => useStore.getState().setPending(xf),
+      onLayFlat: (id, normal) => useStore.getState().layFlat(id, normal),
+      onMeasurePoint: (point) => useStore.getState().addMeasurePoint(point),
+      onSketchPoint: (point) => useStore.getState().addSketchPoint(point),
+      onPaint: (id, tris, color, erase, stroke) => useStore.getState().paintTriangles(id, tris, color, erase, stroke),
+      onDirectPick: (id, faceIndex, point, preferEdge) => useStore.getState().pickDirect(id, faceIndex, point, preferEdge),
+    });
+    setViewport(vp);
+    vp.sync(snapshot(useStore.getState()));
+    const unsub = useStore.subscribe((st) => vp.sync(snapshot(st)));
+    return () => {
+      unsub();
+      setViewport(null);
+      vp.dispose();
+    };
+  }, []);
+
+  return <div className="viewport" ref={ref} />;
+}

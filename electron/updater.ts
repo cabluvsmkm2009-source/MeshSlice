@@ -1,0 +1,465 @@
+// App updates: read an update feed (latest.json), compare versions, download the
+// file for this system, check its SHA-256, and start the installer.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import type {
+  UpdateAsset,
+  UpdateCheckResult,
+  UpdateDownloadResult,
+  UpdateInstallResult,
+  UpdateProgress,
+} from '../src/shared/api';
+
+/** An update file larger than this is stopped (500 MB). */
+export const MAX_UPDATE_BYTES = 500 * 1024 * 1024;
+const FEED_TIMEOUT_MS = 15000;
+const MAX_FEED_CHARS = 200_000;
+
+/** Asset name in the update feed for a system, for example win-x64 or linux-x64. */
+export function platformAssetKey(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string {
+  const os = platform === 'win32' ? 'win' : platform === 'darwin' ? 'mac' : platform === 'linux' ? 'linux' : platform;
+  return `${os}-${arch === 'arm64' ? 'arm64' : 'x64'}`;
+}
+
+interface VersionParts {
+  nums: [number, number, number];
+  pre: string;
+}
+
+/** Read a version like 0.3.0, v1.2 or 1.0.0-beta.1. Returns null when it cannot be read. */
+export function parseVersion(raw: string): VersionParts | null {
+  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
+    String(raw ?? '').trim(),
+  );
+  if (!m) return null;
+  const n = (s: string | undefined) => (s === undefined ? 0 : Number(s));
+  const nums: [number, number, number] = [n(m[1]), n(m[2]), n(m[3])];
+  if (nums.some((x) => !Number.isSafeInteger(x))) return null;
+  return { nums, pre: m[4] ?? '' };
+}
+
+/** True when latest is a newer version than current. Null when a version cannot be read. */
+export function isNewerVersion(latest: string, current: string): boolean | null {
+  const a = parseVersion(latest);
+  const b = parseVersion(current);
+  if (!a || !b) return null;
+  for (let i = 0; i < 3; i++) {
+    if (a.nums[i] !== b.nums[i]) return a.nums[i] > b.nums[i];
+  }
+  if (a.pre === b.pre) return false;
+  if (!a.pre) return true;
+  if (!b.pre) return false;
+  return comparePrerelease(a.pre, b.pre) > 0;
+}
+
+/** Semver-style compare of pre-release parts: numbers compare as numbers. */
+function comparePrerelease(a: string, b: string): number {
+  const as = a.split('.');
+  const bs = b.split('.');
+  for (let i = 0; i < Math.max(as.length, bs.length); i++) {
+    const x = as[i];
+    const y = bs[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xn = /^\d+$/.test(x);
+    const yn = /^\d+$/.test(y);
+    if (xn && yn) {
+      const d = Number(x) - Number(y);
+      if (d !== 0) return d < 0 ? -1 : 1;
+      continue;
+    }
+    if (xn !== yn) return xn ? -1 : 1;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+export interface ParsedUpdateManifest {
+  version: string;
+  notes: string;
+  publishedAt: string;
+  assets: Record<string, UpdateAsset>;
+}
+
+/** Read the update feed text. Bad entries are left out; a bad version is an error. */
+export function parseUpdateManifest(raw: unknown): { manifest?: ParsedUpdateManifest; error?: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { error: 'The update feed does not hold an update description.' };
+  }
+  const o = raw as Record<string, unknown>;
+  const version = typeof o.version === 'string' ? o.version.trim() : '';
+  if (!version || !parseVersion(version)) {
+    return { error: 'The update feed has no valid version.' };
+  }
+  const assets: Record<string, UpdateAsset> = {};
+  if (o.assets && typeof o.assets === 'object' && !Array.isArray(o.assets)) {
+    for (const [key, value] of Object.entries(o.assets as Record<string, unknown>)) {
+      if (!value || typeof value !== 'object') continue;
+      const a = value as Record<string, unknown>;
+      const url = typeof a.url === 'string' ? a.url.trim() : '';
+      const sha256 = typeof a.sha256 === 'string' ? a.sha256.trim().toLowerCase() : '';
+      if (!url || !/^[0-9a-f]{64}$/.test(sha256)) continue;
+      const size = typeof a.size === 'number' && Number.isFinite(a.size) && a.size > 0 ? a.size : undefined;
+      assets[key] = { url, sha256, ...(size ? { size } : {}) };
+    }
+  }
+  return {
+    manifest: {
+      version,
+      notes: typeof o.notes === 'string' ? o.notes.slice(0, 2000) : '',
+      publishedAt: typeof o.publishedAt === 'string' ? o.publishedAt.slice(0, 64) : '',
+      assets,
+    },
+  };
+}
+
+/** True for https addresses and for http addresses on this computer only. */
+export function isAllowedUpdateUrl(text: string): boolean {
+  if (typeof text !== 'string' || text.length === 0 || text.length > 2048) return false;
+  try {
+    const u = new URL(text);
+    if (u.protocol === 'https:') return true;
+    if (u.protocol !== 'http:') return false;
+    return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]' || u.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Token for update checks in the main process. Only the check from the latest start()
+ * with no changed() call in between may keep its result. A confirmed feed change calls
+ * changed(), so a check that was already running on the old feed is dropped.
+ */
+export class UpdateCheckGuard {
+  private generation = 0;
+
+  /** Start a new check; older checks become stale. */
+  start(): number {
+    return ++this.generation;
+  }
+
+  /** The feed address changed or the old results were cleared; running checks become stale. */
+  changed(): void {
+    this.generation++;
+  }
+
+  /** True when a check from start() is still the latest one and the feed did not change. */
+  isCurrent(token: number): boolean {
+    return token === this.generation;
+  }
+}
+
+function fetchError(err: unknown, feed: string): string {
+  const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+  if (name === 'TimeoutError' || name === 'AbortError') {
+    return `The update feed at ${feed} did not answer in time.`;
+  }
+  return `Could not reach the update feed at ${feed}. Check the address and the internet connection.`;
+}
+
+/**
+ * Read the update feed and compare its version with this app's version.
+ * Asset addresses in the feed may be relative to the feed address.
+ */
+export async function checkForUpdate(
+  feedUrl: string,
+  currentVersion: string,
+  options: { fetchImpl?: typeof fetch; platformKey?: string } = {},
+): Promise<UpdateCheckResult> {
+  const feed = String(feedUrl ?? '').trim();
+  const current = String(currentVersion ?? '').trim();
+  if (!feed) return { ok: false, currentVersion: current, error: 'Set the update feed address first.' };
+  if (!isAllowedUpdateUrl(feed)) {
+    return {
+      ok: false,
+      currentVersion: current,
+      error: 'The update feed address must start with https:// (http:// is allowed only for localhost).',
+    };
+  }
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const key = options.platformKey ?? platformAssetKey();
+  let text: string;
+  try {
+    const res = await fetchImpl(feed, {
+      headers: { Accept: 'application/json', 'User-Agent': `MeshSlice/${current}` },
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        currentVersion: current,
+        error: `The update feed answered with status ${res.status}. Check the update feed address.`,
+      };
+    }
+    text = await res.text();
+  } catch (err) {
+    return { ok: false, currentVersion: current, error: fetchError(err, feed) };
+  }
+  if (text.length > MAX_FEED_CHARS) {
+    return { ok: false, currentVersion: current, error: 'The update feed reply is too large.' };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, currentVersion: current, error: 'The update feed did not send valid JSON.' };
+  }
+  const parsed = parseUpdateManifest(raw);
+  if (!parsed.manifest) {
+    return { ok: false, currentVersion: current, error: parsed.error ?? 'The update feed is not valid.' };
+  }
+  const manifest = parsed.manifest;
+  const newer = isNewerVersion(manifest.version, current);
+  if (newer === null) {
+    return {
+      ok: false,
+      currentVersion: current,
+      error: `The update feed has a version MeshSlice cannot read: ${manifest.version}.`,
+    };
+  }
+  let asset: UpdateAsset | null = null;
+  const entry = manifest.assets[key];
+  if (entry) {
+    try {
+      const abs = new URL(entry.url, feed);
+      if (isAllowedUpdateUrl(abs.toString())) asset = { ...entry, url: abs.toString() };
+    } catch {
+      asset = null;
+    }
+  }
+  return {
+    ok: true,
+    currentVersion: current,
+    latestVersion: manifest.version,
+    updateAvailable: newer,
+    notes: manifest.notes,
+    publishedAt: manifest.publishedAt,
+    asset,
+    platform: key,
+  };
+}
+
+/** Safe local file name for an update download. */
+function updateFileName(url: string): string {
+  let base = 'meshslice-update';
+  try {
+    base = path.basename(new URL(url).pathname) || base;
+  } catch {
+    // Keep the fallback name.
+  }
+  const safe = base
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^\.+/, '')
+    .slice(0, 120);
+  return safe || 'meshslice-update';
+}
+
+/**
+ * Download one update file into destDir and check its SHA-256.
+ * The file gets its final name only after the checksum matches.
+ */
+export async function downloadUpdate(
+  asset: UpdateAsset,
+  version: string,
+  destDir: string,
+  onProgress?: (p: UpdateProgress) => void,
+  fetchImpl: typeof fetch = fetch,
+): Promise<UpdateDownloadResult> {
+  const url = String(asset?.url ?? '').trim();
+  const sha = String(asset?.sha256 ?? '').trim().toLowerCase();
+  if (!isAllowedUpdateUrl(url)) {
+    return { ok: false, error: 'The update download address must start with https:// (http:// is allowed only for localhost).' };
+  }
+  if (!/^[0-9a-f]{64}$/.test(sha)) {
+    return { ok: false, error: 'The update feed has no valid SHA-256 checksum for this file. MeshSlice will not download it.' };
+  }
+  const dest = path.resolve(destDir);
+  const finalPath = path.join(dest, updateFileName(url));
+  const partPath = `${finalPath}.part`;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { headers: { 'User-Agent': `MeshSlice/${String(version ?? '')}` } });
+  } catch {
+    return { ok: false, error: 'Could not start the update download. Check the internet connection and try again.' };
+  }
+  if (!res.ok) return { ok: false, error: `The update download answered with status ${res.status}.` };
+  if (!res.body) return { ok: false, error: 'The update download sent no data.' };
+  const totalHeader = Number(res.headers.get('content-length') ?? '');
+  const total = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : (asset.size ?? 0);
+  await fsp.mkdir(dest, { recursive: true });
+  const hash = crypto.createHash('sha256');
+  let received = 0;
+  let failure: string | null = null;
+  const handle = await fsp.open(partPath, 'w');
+  try {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_UPDATE_BYTES) {
+        failure = 'The update file is larger than 500 MB. MeshSlice stopped the download.';
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      hash.update(value);
+      await handle.write(value);
+      onProgress?.({ received, total });
+    }
+  } catch {
+    failure = 'The update download stopped early. Check the internet connection and try again.';
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  if (failure) {
+    await fsp.rm(partPath, { force: true });
+    return { ok: false, error: failure };
+  }
+  if (hash.digest('hex') !== sha) {
+    await fsp.rm(partPath, { force: true });
+    return {
+      ok: false,
+      error: 'The downloaded update failed its SHA-256 check. MeshSlice deleted the file. Try again or get the file from the release page.',
+    };
+  }
+  await fsp.rename(partPath, finalPath);
+  // Keep only the newest update file in the updates folder.
+  try {
+    for (const name of await fsp.readdir(dest)) {
+      if (name === path.basename(finalPath)) continue;
+      const p = path.join(dest, name);
+      if ((await fsp.stat(p)).isFile()) await fsp.rm(p, { force: true });
+    }
+  } catch {
+    // Old files are only cache; a failed clean-up is not a download error.
+  }
+  onProgress?.({ received, total: total || received });
+  return { ok: true, filePath: finalPath, version: String(version ?? '') };
+}
+
+/** Remove left-over partial update files from an earlier stopped download. */
+export async function cleanUpdateParts(destDir: string): Promise<void> {
+  try {
+    for (const name of await fsp.readdir(destDir)) {
+      if (name.endsWith('.part')) await fsp.rm(path.join(destDir, name), { force: true });
+    }
+  } catch {
+    // No updates folder yet.
+  }
+}
+
+/** Error when a downloaded update is not the installer type for the given system. Null when it is OK. */
+export function installerExtensionError(filePath: string, platform: NodeJS.Platform = process.platform): string | null {
+  const ext = path.extname(String(filePath ?? '')).toLowerCase();
+  if (platform === 'win32' && ext !== '.exe') {
+    return 'The downloaded update file is not a Windows installer (.exe). Download the update again.';
+  }
+  if (platform === 'linux' && ext !== '.run') {
+    return 'The downloaded update file is not a Linux installer (.run). Download the update again.';
+  }
+  return null;
+}
+
+export interface InstallUpdateOptions {
+  /** Folder that holds downloaded update files. Only files in this folder are started. */
+  updatesDir: string;
+  packaged: boolean;
+  platform?: NodeJS.Platform;
+  spawnImpl?: typeof spawn;
+  /** Program that runs the wait script (the Electron binary in Node mode). */
+  execPath?: string;
+  /** Process id of the running app; the installer waits for it to end. */
+  pid?: number;
+  quit?: () => void;
+}
+
+/**
+ * Script for a small helper process: wait until MeshSlice has closed, then start the
+ * installer, delete the downloaded file after the installer ends, and start the new
+ * MeshSlice when it is in the usual install place.
+ */
+export function updateLauncherScript(pid: number, file: string, platform: NodeJS.Platform): string {
+  return `const { spawn } = require('child_process');
+const { existsSync, unlinkSync } = require('fs');
+const path = require('path');
+const pid = ${JSON.stringify(pid)};
+const file = ${JSON.stringify(file)};
+const platform = ${JSON.stringify(platform)};
+const start = Date.now();
+function alive() { try { process.kill(pid, 0); return true; } catch { return false; } }
+function launch() {
+  let cmd = file;
+  let args = [];
+  if (platform === 'win32') args = ['/S'];
+  else if (platform === 'linux') { cmd = 'sh'; args = [file]; }
+  else return;
+  let child;
+  try { child = spawn(cmd, args, { stdio: 'ignore' }); } catch { return; }
+  child.on('error', () => process.exit(1));
+  child.on('exit', () => {
+    try { unlinkSync(file); } catch {}
+    let target = '';
+    if (platform === 'win32') target = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MeshSlice', 'MeshSlice.exe');
+    else if (platform === 'linux') target = path.join(process.env.HOME || '', '.local', 'share', 'MeshSlice', 'meshslice');
+    if (target && existsSync(target)) {
+      try { spawn(target, [], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+    }
+    process.exit(0);
+  });
+}
+const iv = setInterval(() => {
+  if (alive() && Date.now() - start < 30000) return;
+  clearInterval(iv);
+  launch();
+}, 400);`;
+}
+
+/**
+ * Install a downloaded update in a packaged build. A small helper waits for MeshSlice
+ * to close, then starts the installer (Windows: setup .exe /S; Linux: sh on the .run file).
+ * The goal is that the installer never writes over a running MeshSlice.
+ * MeshSlice does this only in a packaged build; a dev copy tells the user the file path.
+ */
+export function installUpdate(filePath: string, opts: InstallUpdateOptions): UpdateInstallResult {
+  const platform = opts.platform ?? process.platform;
+  const spawnImpl = opts.spawnImpl ?? spawn;
+  const dir = path.resolve(opts.updatesDir);
+  const file = path.resolve(String(filePath ?? ''));
+  if (!filePath || path.dirname(file) !== dir || !fs.existsSync(file)) {
+    return { ok: false, error: 'The downloaded update file was not found. Download the update again.' };
+  }
+  if (!opts.packaged) {
+    return {
+      ok: false,
+      error: `MeshSlice can install an update by itself only in a packaged build. Close MeshSlice and run this file to update: ${file}`,
+    };
+  }
+  if (platform === 'darwin') {
+    return { ok: false, error: `Automatic install is not available on macOS. Run the downloaded file yourself: ${file}` };
+  }
+  if (platform !== 'win32' && platform !== 'linux') {
+    return { ok: false, error: `Automatic install is not supported on this system. Run the downloaded file yourself: ${file}` };
+  }
+  const extensionError = installerExtensionError(file, platform);
+  if (extensionError) return { ok: false, error: extensionError };
+  const script = updateLauncherScript(opts.pid ?? process.pid, file, platform);
+  try {
+    spawnImpl(opts.execPath ?? process.execPath, ['-e', script], {
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    }).unref();
+  } catch (err) {
+    return { ok: false, error: `Could not start the update installer: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  opts.quit?.();
+  return { ok: true };
+}

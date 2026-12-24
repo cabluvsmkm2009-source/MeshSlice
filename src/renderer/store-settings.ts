@@ -1,0 +1,184 @@
+// Store actions for settings, presets, undo/redo, object settings and selection.
+import {
+  FLAVOR_END_GCODE,
+  FLAVOR_START_GCODE,
+  objectSettingsFrom,
+  type PrintSettings,
+  type Vec3,
+} from '../core/types';
+import {
+  MATERIAL_PRESETS,
+  PRINTER_PRESETS,
+  materialPatchFrom,
+  printerPatchFrom,
+  type MaterialPreset,
+  type PrinterPreset,
+} from '../core/presets';
+import { engineForPath } from '../shared/slicer';
+import { type AppState, type Snapshot } from './store-types';
+import { staleSlice, withLayerClamp } from './store-helpers';
+import type { StoreApi } from './store-core';
+
+export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' | 'setSettings' | 'setFlavor' | 'selectEngine' | 'undo' | 'redo' | 'applyPrinterPreset' | 'applyMaterialPreset' | 'savePrinterPreset' | 'saveMaterialPreset' | 'deletePrinterPreset' | 'deleteMaterialPreset' | 'toggleObjectCustom' | 'patchObjectSettings' | 'setMode' | 'setGizmoMode' | 'select'> {
+  const { set, get, snapshotOf, restoreOf, hist, editObjects, resetCoalesce } = c;
+  const allPrinter = (): PrinterPreset[] => [...PRINTER_PRESETS, ...get().userPrinterPresets];
+  const allMaterial = (): MaterialPreset[] => [...MATERIAL_PRESETS, ...get().userMaterialPresets];
+  /** Apply a printer or material preset: it fills the settings and is one undo step. */
+  const applyPreset = (kind: 'printer' | 'material', id: string) => {
+    const preset = (kind === 'printer' ? allPrinter() : allMaterial()).find((p) => p.id === id);
+    if (!preset) return;
+    set((st) => ({
+      ...hist(st),
+      ...staleSlice(st),
+      ...(kind === 'printer' ? { printerPreset: id } : { materialPreset: id }),
+      settings: withLayerClamp({ ...st.settings, ...preset.patch }),
+    }));
+  };
+  /** Save the current settings as a new user preset and make it the active preset. */
+  const savePreset = (kind: 'printer' | 'material', name: string) => {
+    const label = name.trim();
+    if (!label) return;
+    const st = get();
+    const id = `${kind}_user_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    const patch = kind === 'printer' ? printerPatchFrom(st.settings) : materialPatchFrom(st.settings);
+    const preset = { id, label, patch };
+    if (kind === 'printer') set({ userPrinterPresets: [...st.userPrinterPresets, preset], printerPreset: id });
+    else set({ userMaterialPresets: [...st.userMaterialPresets, preset], materialPreset: id });
+  };
+  /** Remove a user preset; the active preset becomes empty when it was that preset. */
+  const deletePreset = (kind: 'printer' | 'material', id: string) => {
+    const st = get();
+    if (kind === 'printer') {
+      set({
+        userPrinterPresets: st.userPrinterPresets.filter((p) => p.id !== id),
+        printerPreset: st.printerPreset === id ? '' : st.printerPreset,
+      });
+    } else {
+      set({
+        userMaterialPresets: st.userMaterialPresets.filter((p) => p.id !== id),
+        materialPreset: st.materialPreset === id ? '' : st.materialPreset,
+      });
+    }
+  };
+  /** State patch for undo or redo: the snapshot fields, the new history and the tool state reset. */
+  const restoreHistory = (st: AppState, target: Snapshot, past: Snapshot[], future: Snapshot[]): Partial<AppState> => ({
+    ...staleSlice(st),
+    ...restoreOf(target),
+    past,
+    future,
+    dirty: true,
+    tool: null,
+    directSelection: null,
+    sketchPoints: [],
+    measurePoints: [],
+    notice: null,
+  });
+  return {
+    setNotice: (notice) => set({ notice }),
+
+    setSettings: (patch) => {
+      set((st) => ({ ...hist(st, 'settings'), ...staleSlice(st), settings: withLayerClamp({ ...st.settings, ...patch }) }));
+    },
+
+    setFlavor: (flavor) => {
+      set((st) => {
+        const patch: Partial<PrintSettings> = { flavor };
+        // Replace the start/end G-code only when it is still a stock template.
+        if (Object.values(FLAVOR_START_GCODE).includes(st.settings.startGcode)) {
+          patch.startGcode = FLAVOR_START_GCODE[flavor];
+        }
+        if (Object.values(FLAVOR_END_GCODE).includes(st.settings.endGcode)) {
+          patch.endGcode = FLAVOR_END_GCODE[flavor];
+        }
+        return { ...hist(st), ...staleSlice(st), settings: { ...st.settings, ...patch } };
+      });
+    },
+
+    selectEngine: (engine) => {
+      set((st) => {
+        if (st.settings.engine === engine) return {};
+        const patch: Partial<PrintSettings> = { engine };
+        // Do not keep the other engine's program path.
+        if (engine !== 'builtin' && engineForPath(st.settings.externalPath) !== engine) {
+          patch.externalPath = st.detectedSlicers.find((d) => d.engine === engine)?.path ?? '';
+        }
+        return { ...hist(st, 'settings'), ...staleSlice(st), settings: { ...st.settings, ...patch } };
+      });
+    },
+
+    undo: () => {
+      const st = get();
+      if (st.past.length === 0) return;
+      const prev = st.past[st.past.length - 1];
+      const future = [snapshotOf(st), ...st.future].slice(0, 60);
+      resetCoalesce();
+      set(restoreHistory(st, prev, st.past.slice(0, -1), future));
+    },
+
+    redo: () => {
+      const st = get();
+      if (st.future.length === 0) return;
+      const next = st.future[0];
+      const past = [...st.past, snapshotOf(st)];
+      if (past.length > 60) past.shift();
+      resetCoalesce();
+      set(restoreHistory(st, next, past, st.future.slice(1)));
+    },
+
+    applyPrinterPreset: (id) => applyPreset('printer', id),
+
+    applyMaterialPreset: (id) => applyPreset('material', id),
+
+    savePrinterPreset: (name) => savePreset('printer', name),
+
+    saveMaterialPreset: (name) => savePreset('material', name),
+
+    deletePrinterPreset: (id) => deletePreset('printer', id),
+
+    deleteMaterialPreset: (id) => deletePreset('material', id),
+
+    toggleObjectCustom: (id, enabled) => {
+      set((st) =>
+        editObjects(st, (o) =>
+          o.id === id ? { ...o, settings: enabled ? objectSettingsFrom(st.settings) : undefined } : o,
+        ),
+      );
+    },
+
+    patchObjectSettings: (id, patch) => {
+      set((st) =>
+        editObjects(
+          st,
+          (o) => {
+            if (o.id !== id) return o;
+            const base = o.settings ?? objectSettingsFrom(st.settings);
+            return { ...o, settings: { ...base, ...patch } };
+          },
+          `objsettings:${id}`,
+        ),
+      );
+    },
+
+    setMode: (mode) => set({ mode }),
+    setGizmoMode: (gizmoMode) => set({ gizmoMode }),
+
+    select: (id, additive = false) => {
+      const st = get();
+      let selectedIds: string[];
+      if (!id) selectedIds = [];
+      else if (additive) {
+        selectedIds = st.selectedIds.includes(id)
+          ? st.selectedIds.filter((x) => x !== id)
+          : [...st.selectedIds, id];
+      } else selectedIds = [id];
+      const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
+      const keepPick = Boolean(st.directSelection && selectedIds.includes(st.directSelection.objectId));
+      set({ selectedId, selectedIds, ...(keepPick ? {} : { directSelection: null }) });
+      // When a tool is active, keep the operand centred on the new selection.
+      if (st.tool && selectedId) {
+        const obj = st.objects.find((o) => o.id === selectedId);
+        if (obj) set({ pending: { position: [...obj.position] as Vec3, rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      }
+    }
+  };
+}

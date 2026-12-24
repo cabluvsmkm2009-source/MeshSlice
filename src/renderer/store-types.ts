@@ -1,0 +1,378 @@
+// Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { Manifold } from 'manifold-3d';
+import type { ExternalEngine, GcodeFlavor, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
+import type { SharpEdge } from '../core/direct';
+import type { ThreeMfImport } from '../core/threemf';
+import type { ParsedGcode } from '../core/parseGcode';
+import type { SliceStats } from '../core/slicer';
+import type { MaterialPreset, PrinterPreset } from '../core/presets';
+import type { PrintJob } from '../shared/print';
+import type { RecoveryInfo } from '../shared/recovery';
+import type {
+  ExternalSlicer,
+  FontFile,
+  ObicoAction,
+  ObicoListResult,
+  PrinterAction,
+  PrinterConfig,
+  PrinterStatus,
+  PrinterTestResult,
+  SlicerDownloadInfo,
+  SlicerDownloadProgress,
+  SpoolmanListResult,
+  UpdateCheckResult,
+  UpdateProgress,
+} from '../shared/api';
+import type { ShapeKind } from './scene';
+
+export type BoolOp = 'add' | 'subtract' | 'intersect';
+export type GizmoMode = 'translate' | 'rotate' | 'scale';
+
+export interface SceneObject {
+  id: string;
+  name: string;
+  color: string;
+  manifold: Manifold;
+  position: Vec3;
+  rotation: Vec3; // degrees, XYZ
+  scale: Vec3;
+  visible: boolean;
+  /** Per-object settings; absent means the object uses the plate settings. */
+  settings?: ObjectSettings;
+  /** True for a support blocker (not printed as a model). */
+  blocker?: boolean;
+  /** Painted areas with their own color (local space triangles, same units as the manifold). */
+  paint?: { color: string; positions: Float32Array }[];
+  /** Solid before the first direct edit, in the base frame. Kept while the feature list exists. */
+  base?: Manifold;
+  /** Direct edits in order. Changing an amount rebuilds the shape from `base`. */
+  features?: DirectFeature[];
+  /** Position of the base-frame origin in plate coordinates (rotation 0, scale 1). */
+  featureOrigin?: Vec3;
+}
+
+/** One direct edit in the feature list of an object. Picks are in the base frame. */
+export type DirectFeature =
+  | {
+      id: string;
+      kind: 'extrude';
+      amount: number;
+      /** Face triangles in base-frame coordinates (9 numbers per triangle). */
+      faceTriangles: Float32Array;
+      normal: Vec3;
+    }
+  | {
+      id: string;
+      kind: 'chamfer' | 'round';
+      amount: number;
+      /** Edge or edge chain in base-frame coordinates. */
+      edges: SharpEdge[];
+    };
+
+/** Which half of a plane cut to keep: both, the + side (arrow side) or the - side. */
+export type CutKeep = 'both' | 'pos' | 'neg';
+
+export type Tool =
+  | null
+  | { kind: 'boolean'; shape: ShapeKind; op: BoolOp }
+  | { kind: 'cut'; keep?: CutKeep }
+  | { kind: 'blocker' }
+  | { kind: 'layflat' }
+  | { kind: 'measure' }
+  | { kind: 'sketch' }
+  | { kind: 'paint'; erase: boolean }
+  | { kind: 'direct' };
+
+export type DirectEditOp = 'extrude' | 'chamfer' | 'round';
+
+/** A flat face or a sharp edge of a model, picked with the Face & edge tool. */
+export type DirectSelection =
+  | {
+      /** Changes on every pick, so the view redraws the highlight. */
+      token: number;
+      objectId: string;
+      objectName: string;
+      kind: 'face';
+      /** World-space triangles of the flat face (9 numbers per triangle). */
+      faceTriangles: Float32Array;
+      normal: Vec3;
+      area: number;
+    }
+  | {
+      token: number;
+      objectId: string;
+      objectName: string;
+      kind: 'edge';
+      /** The picked edge (the seed of the chain). */
+      edge: SharpEdge;
+      /** The picked edge and every edge that continues it (a curved rim or bent edge). */
+      edges: SharpEdge[];
+    };
+
+/** A saved plate: its own objects and settings. The active plate lives in objects/settings. */
+export interface PlateRecord {
+  id: string;
+  name: string;
+  objects: SceneObject[];
+  settings: PrintSettings;
+}
+
+export interface PendingXform {
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+}
+
+export interface TransformUpdate {
+  id: string;
+  position?: Vec3;
+  rotation?: Vec3;
+  scale?: Vec3;
+}
+
+export const PALETTE = ['#6ea8fe', '#f4a261', '#2dd4bf', '#c084fc', '#fb7185', '#93c5fd', '#facc15'];
+export const DEG = Math.PI / 180;
+let counter = 0;
+export const uid = () => `obj_${++counter}_${Math.random().toString(36).slice(2, 7)}`;
+export const plateUid = () => `plate_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+export interface Notice {
+  kind: 'info' | 'error';
+  text: string;
+}
+
+/** One undo step: the plate and the settings at that moment. */
+export interface Snapshot {
+  objects: SceneObject[];
+  settings: PrintSettings;
+  selectedId: string | null;
+  selectedIds: string[];
+  printerPreset: string;
+  materialPreset: string;
+  otherPlates: PlateRecord[];
+  activePlateId: string;
+  activePlateName: string;
+}
+
+export interface AppState {
+  objects: SceneObject[];
+  selectedId: string | null;
+  selectedIds: string[];
+  mode: 'model' | 'preview';
+  settings: PrintSettings;
+  tool: Tool;
+  pending: PendingXform;
+  gizmoMode: GizmoMode;
+  preview: ParsedGcode | null;
+  previewLayer: number;
+  showTravel: boolean;
+  gcode: string | null;
+  sliceStats: SliceStats | null;
+  sliceSource: string | null;
+  busy: boolean;
+  /** Text shown in the busy overlay while a shape operation runs. Empty for slicing. */
+  busyText: string;
+  notice: Notice | null;
+  detectedSlicers: ExternalSlicer[];
+  /** Official downloads that work on this system. */
+  slicerDownloads: SlicerDownloadInfo[];
+  /** Progress of a running slicer download; null when none runs. */
+  slicerProgress: SlicerDownloadProgress | null;
+  /** Saved printers (OctoPrint or Moonraker) and the selected one. */
+  printers: PrinterConfig[];
+  activePrinterId: string;
+  /** Fonts added for the Text tool. Their copies live in the app data folder. */
+  userFonts: FontFile[];
+  /** Font picked for the Text tool: 'block' or an id from userFonts. */
+  textFontId: string;
+  /** Path of the OpenSCAD program ('' when not set). */
+  openScadPath: string;
+  /** Parameter overrides for OpenSCAD renders, for example "size=30; holes=4". */
+  openScadParams: string;
+  /** Version text from the last OpenSCAD check; '' when not found or not checked. */
+  openScadVersion: string;
+  /** True after an OpenSCAD check ran for the current path. */
+  openScadChecked: boolean;
+  /** Address of the update feed (latest.json), or '' when not set. */
+  updateFeedUrl: string;
+  /** Check the update feed when MeshSlice starts. */
+  updateAutoCheck: boolean;
+  /** Answer of the last update check; null before the first check. */
+  updateInfo: UpdateCheckResult | null;
+  updateChecking: boolean;
+  updateDownloading: boolean;
+  updateProgress: UpdateProgress | null;
+  /** Update file that was downloaded and verified, ready to install. */
+  downloadedUpdate: { filePath: string; version: string } | null;
+  /** Text from the last install try (for example the file path in a dev copy). */
+  updateInstallMessage: string;
+  /** Filament price per kilogram, used for job cost. */
+  filamentPricePerKg: number;
+  printHistory: PrintJob[];
+  printStatus: PrinterStatus | null;
+  /** True while the Print dialog is open. */
+  printWatching: boolean;
+  /** Unsaved work found from an earlier session; the prompt offers to restore it. */
+  recovery: RecoveryInfo | null;
+  projectName: string;
+  dirty: boolean;
+  past: Snapshot[];
+  future: Snapshot[];
+  printerPreset: string;
+  materialPreset: string;
+  userPrinterPresets: PrinterPreset[];
+  userMaterialPresets: MaterialPreset[];
+  recentProjects: string[];
+  /** Plates other than the active plate. The active plate uses objects and settings. */
+  otherPlates: PlateRecord[];
+  activePlateId: string;
+  activePlateName: string;
+  /** Points clicked with the measure tool: 0, 1 or 2 points. */
+  measurePoints: Vec3[];
+  /** Corners of the polygon sketch on the bed (plate X/Y in mm). */
+  sketchPoints: [number, number][];
+  /** Color used by the paint tool (#rrggbb). */
+  paintColor: string;
+  /** Face or edge picked with the Face & edge tool. */
+  directSelection: DirectSelection | null;
+
+  setNotice: (n: Notice | null) => void;
+  setSettings: (patch: Partial<PrintSettings>) => void;
+  /** Switch the slicing engine and pick a program path that belongs to it. */
+  selectEngine: (engine: SliceEngine) => void;
+  setFlavor: (flavor: GcodeFlavor) => void;
+  undo: () => void;
+  redo: () => void;
+  applyPrinterPreset: (id: string) => void;
+  applyMaterialPreset: (id: string) => void;
+  savePrinterPreset: (name: string) => void;
+  saveMaterialPreset: (name: string) => void;
+  /** Read settings from a PrusaSlicer .ini, an OrcaSlicer .json or a MeshSlice settings file. */
+  importSettingsProfile: () => Promise<void>;
+  /** Save all current settings to a MeshSlice settings .json file. */
+  exportSettingsProfile: () => Promise<void>;
+  deletePrinterPreset: (id: string) => void;
+  deleteMaterialPreset: (id: string) => void;
+  toggleObjectCustom: (id: string, enabled: boolean) => void;
+  patchObjectSettings: (id: string, patch: Partial<ObjectSettings>) => void;
+  setMode: (m: 'model' | 'preview') => void;
+  setGizmoMode: (m: GizmoMode) => void;
+  select: (id: string | null, additive?: boolean) => void;
+  addShape: (kind: ShapeKind) => void;
+  importFiles: (files: { name: string; ext: string; data: Uint8Array; path?: string }[]) => Promise<void>;
+  /** Open a 3MF project file (plates, colors, paint and settings) as the current project. */
+  import3mfProject: (file: { name: string; data: Uint8Array }, parsed?: ThreeMfImport) => Promise<void>;
+  updateTransform: (id: string, patch: Partial<Pick<SceneObject, 'position' | 'rotation' | 'scale'>>) => void;
+  updateTransforms: (updates: TransformUpdate[]) => void;
+  toggleVisible: (id: string) => void;
+  remove: (id: string) => void;
+  removeMany: (ids: string[]) => void;
+  duplicate: (id: string) => void;
+  duplicateMany: (ids: string[]) => void;
+  dropToBed: (id: string) => void;
+  centerOnPlate: (id: string) => void;
+  autoArrange: () => void;
+  smooth: (id: string) => void;
+  simplify: (id: string) => void;
+  mirror: (id: string, axis: 0 | 1 | 2) => void;
+  startTool: (tool: Tool) => void;
+  cancelTool: () => void;
+  /** Pick the face or edge under the pointer for the Face & edge tool. null clears the pick. */
+  pickDirect: (objectId: string | null, faceIndex: number, point: Vec3, preferEdge: boolean) => void;
+  clearDirectSelection: () => void;
+  /** Apply one direct edit to the picked face or edge. Positive extrude goes out, negative goes in. */
+  applyDirectEdit: (op: DirectEditOp, amount: number) => void;
+  /** Change the amount of a feature in the list and rebuild the model from its base shape. */
+  updateDirectFeature: (objectId: string, featureId: string, amount: number) => void;
+  /** Remove a feature from the list and rebuild the model. */
+  removeDirectFeature: (objectId: string, featureId: string) => void;
+  /** Choose which side of the cut plane to keep while the cut tool is active. */
+  setCutKeep: (keep: CutKeep) => void;
+  setPending: (p: Partial<PendingXform>) => void;
+  applyTool: () => void;
+  sliceNow: () => Promise<void>;
+  exportModelStl: () => Promise<void>;
+  exportModelObj: () => Promise<void>;
+  exportModel3mf: () => Promise<void>;
+  exportSelectedFiles: () => Promise<void>;
+  exportGcode: () => Promise<void>;
+  addPart: (partId: string) => void;
+  /** Add a calibration test print, centered on the plate. */
+  addCalibration: (id: string) => void;
+  /** Add a font file for the Text tool. Returns the new entry, or null when canceled or failed. */
+  addFont: () => Promise<FontFile | null>;
+  /** Pick the font for the Text tool. Unknown ids fall back to the block font. */
+  setTextFont: (id: string) => void;
+  /** Remove an added font from the list and delete its saved copy. */
+  removeFont: (id: string) => Promise<void>;
+  addTextObject: (text: string, height: number, depth: number, fontId?: string) => Promise<void>;
+  embossText: (id: string, text: string, height: number, depth: number, fontId?: string) => Promise<void>;
+  hollow: (id: string, wall: number) => Promise<void>;
+  fillet: (id: string, radius: number) => Promise<void>;
+  chamfer: (id: string, size: number) => Promise<void>;
+  layFlat: (id: string, normal: Vec3) => void;
+  addMeasurePoint: (point: Vec3) => void;
+  clearMeasure: () => void;
+  addSketchPoint: (p: [number, number]) => void;
+  undoSketchPoint: () => void;
+  setPaintColor: (color: string) => void;
+  /** Paint or erase triangles on an object (9 local-space numbers each). One stroke is one undo step. */
+  paintTriangles: (id: string, tris: ArrayLike<number>, color: string, erase?: boolean, stroke?: number | string) => void;
+  /** Remove all paint from an object. */
+  clearPaint: (id: string) => void;
+  extrudeSketch: (height: number) => void;
+  alignSelection: (axis: 0 | 1 | 2) => void;
+  distributeSelection: (axis: 0 | 1) => void;
+  addPlate: () => void;
+  switchPlate: (id: string) => void;
+  renamePlate: (name: string) => void;
+  deletePlate: (id: string) => void;
+  saveProject: () => Promise<void>;
+  openProject: () => Promise<void>;
+  openProjectPath: (filePath: string) => Promise<void>;
+  /** Look for a recovery copy from an earlier session and show the prompt. */
+  checkRecovery: () => Promise<void>;
+  /** Restore the recovered work into the plate. */
+  recoverUnsaved: () => Promise<void>;
+  /** Throw the recovery copy away. */
+  discardRecovery: () => Promise<void>;
+  detectSlicers: () => Promise<void>;
+  loadSlicerDownloads: () => Promise<void>;
+  setOpenScadPath: (path: string) => void;
+  setOpenScadParams: (params: string) => void;
+  /** Check the OpenSCAD program path (or the usual install places) and remember what was found. */
+  detectOpenScad: () => Promise<void>;
+  /** Find OpenSCAD and tell the user what happened. */
+  findOpenScad: () => Promise<void>;
+  setUpdateFeedUrl: (url: string) => void;
+  setUpdateAutoCheck: (on: boolean) => void;
+  /** Read the update feed. silent hides errors and the "up to date" notice (start check). */
+  checkForUpdate: (silent?: boolean) => Promise<void>;
+  /** Download the update found by the last check. */
+  downloadUpdate: () => Promise<void>;
+  /** Start the downloaded update installer and close the app. */
+  installDownloadedUpdate: () => Promise<void>;
+  downloadSlicer: (engine: ExternalEngine) => Promise<void>;
+  savePrinter: (cfg: PrinterConfig) => void;
+  removePrinter: (id: string) => void;
+  setActivePrinter: (id: string) => void;
+  setFilamentPricePerKg: (v: number) => void;
+  clearPrintHistory: () => void;
+  testPrinter: (cfg: PrinterConfig) => Promise<PrinterTestResult>;
+  /** List the printers in an Obico account, for the printer settings form. */
+  obicoPrinters: (url: string, token: string) => Promise<ObicoListResult>;
+  /** Acknowledge an Obico failure alert or mute alerts for the rest of the current print. */
+  obicoAction: (action: ObicoAction) => Promise<void>;
+  /** List the spools in Spoolman, for the printer settings form. */
+  spoolmanSpools: (url: string) => Promise<SpoolmanListResult>;
+  /** Subtract filament the user used from the linked Spoolman spool. */
+  spoolmanUse: (grams: number) => Promise<void>;
+  sendPrint: () => Promise<void>;
+  refreshPrinterStatus: () => Promise<void>;
+  startPrintWatch: () => void;
+  stopPrintWatch: () => void;
+  printerAction: (action: PrinterAction) => Promise<void>;
+  setPreviewLayer: (n: number) => void;
+  setShowTravel: (v: boolean) => void;
+}
+

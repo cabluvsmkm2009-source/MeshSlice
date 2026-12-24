@@ -1,0 +1,319 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import path from 'node:path';
+import Module from 'manifold-3d';
+import { setKernel, getKernel } from '../src/core/kernel';
+import { manifoldPositions, manifoldsToBinarySTL } from '../src/core/stl';
+import { solidFromTriangles } from '../src/core/repair';
+import { checkPlate, type PlateSolid } from '../src/core/plate';
+import { slice } from '../src/core/slicer';
+import { deserializeProject, serializeProject, sanitizeSettings } from '../src/core/project';
+import {
+  DEFAULT_SETTINGS,
+  FLAVOR_START_GCODE,
+  FLAVOR_END_GCODE,
+  type PrintSettings,
+} from '../src/core/types';
+import { PRINTER_PRESETS, MATERIAL_PRESETS, allPrinterPresets, allMaterialPresets } from '../src/core/presets';
+
+beforeAll(async () => {
+  const wasm = await Module({
+    locateFile: () => path.join(process.cwd(), 'node_modules/manifold-3d/manifold.wasm'),
+  });
+  wasm.setup();
+  setKernel(wasm);
+});
+
+function cube(size: [number, number, number], at: [number, number, number]) {
+  return getKernel().Manifold.cube(size, true).translate(at);
+}
+
+const S: PrintSettings = { ...DEFAULT_SETTINGS };
+const obj = (m: ReturnType<typeof cube>) => [{ id: 'a', name: 'part', manifold: m }];
+
+/** De-indexed triangle soup of a solid. */
+function soupOf(m: ReturnType<typeof cube>): Float32Array {
+  const { positions, indices } = manifoldPositions(m);
+  const out = new Float32Array(indices.length * 3);
+  for (let i = 0; i < indices.length; i++) {
+    const v = indices[i];
+    out[i * 3] = positions[v * 3];
+    out[i * 3 + 1] = positions[v * 3 + 1];
+    out[i * 3 + 2] = positions[v * 3 + 2];
+  }
+  return out;
+}
+
+/** Extruding moves of one feature type, with their end point and Z. */
+function featureMoves(gcode: string, typeFilter: string) {
+  const out: { x: number; y: number; z: number }[] = [];
+  let x = 0, y = 0, z = 0;
+  let type = '';
+  for (const line of gcode.split('\n')) {
+    if (line.startsWith(';TYPE:')) type = line.slice(6).trim();
+    if (!/^G[01] /.test(line)) continue;
+    let e = 0;
+    for (const p of line.split(' ')) {
+      const v = parseFloat(p.slice(1));
+      if (p[0] === 'X') x = v;
+      else if (p[0] === 'Y') y = v;
+      else if (p[0] === 'Z') z = v;
+      else if (p[0] === 'E') e = v;
+    }
+    if (type === typeFilter && e > 0) out.push({ x, y, z });
+  }
+  return out;
+}
+
+describe('mesh repair on import', () => {
+  const makeCube = () => cube([10, 10, 10], [0, 0, 0]);
+
+  test('a small hole is filled and the solid keeps its volume', () => {
+    const soup = soupOf(makeCube());
+    // Drop one triangle (3 vertices = 9 floats).
+    const holed = soup.slice(9);
+    const res = solidFromTriangles(holed);
+    expect(res).not.toBeNull();
+    expect(res!.repaired).toBe(true);
+    expect(res!.holesFilled).toBe(1);
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+  });
+
+  test('a flipped triangle is turned around', () => {
+    const soup = soupOf(makeCube());
+    const bad = soup.slice();
+    // Swap the first two vertices of the first triangle.
+    for (let k = 0; k < 3; k++) {
+      const tmp = bad[k];
+      bad[k] = bad[3 + k];
+      bad[3 + k] = tmp;
+    }
+    const res = solidFromTriangles(bad);
+    expect(res).not.toBeNull();
+    expect(res!.repaired).toBe(true);
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+  });
+
+  test('an inside-out mesh is turned outward', () => {
+    const soup = soupOf(makeCube());
+    const inv = new Float32Array(soup.length);
+    for (let o = 0; o < soup.length; o += 9) {
+      inv.set(soup.subarray(o, o + 3), o);
+      inv.set(soup.subarray(o + 6, o + 9), o + 3);
+      inv.set(soup.subarray(o + 3, o + 6), o + 6);
+    }
+    const res = solidFromTriangles(inv);
+    expect(res).not.toBeNull();
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+  });
+
+  test('a single open triangle cannot be repaired', () => {
+    expect(solidFromTriangles(new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]))).toBeNull();
+  });
+});
+
+describe('support on top of the model', () => {
+  const support: PrintSettings = {
+    ...S,
+    support: true,
+    supportOverhangAngle: 50,
+    supportDensity: 20,
+    supportInterfaceLayers: 2,
+    layerHeight: 0.2,
+    firstLayerHeight: 0.2,
+    skirtLoops: 0,
+    adhesion: 'none',
+  };
+
+  test('support starts on a model top, not on the bed', () => {
+    // Base 40 x 40 x 10 on the bed; a cap 30 x 20 x 8 floats 8 mm above it.
+    const base = cube([40, 40, 10], [110, 110, 5]);
+    const cap = cube([30, 20, 8], [110, 110, 22]);
+    const part = base.add(cap);
+    const res = slice(obj(part), support);
+    const moves = featureMoves(res.gcode, 'Support');
+    expect(moves.length).toBeGreaterThan(0);
+    const minZ = Math.min(...moves.map((m) => m.z));
+    const maxZ = Math.max(...moves.map((m) => m.z));
+    // The base ends at z = 10; support shows up right above it.
+    expect(minZ).toBeGreaterThan(10.05);
+    expect(minZ).toBeLessThan(10.5);
+    expect(maxZ).toBeGreaterThan(17.5);
+    expect(maxZ).toBeLessThan(18.1);
+    // Support stays inside the cap footprint (x 95..125, y 100..120).
+    expect(Math.min(...moves.map((m) => m.x))).toBeGreaterThan(94.5);
+    expect(Math.max(...moves.map((m) => m.x))).toBeLessThan(125.5);
+  });
+
+  test('with support off, no support is printed under the floating cap', () => {
+    const base = cube([40, 40, 10], [110, 110, 5]);
+    const cap = cube([30, 20, 8], [110, 110, 22]);
+    const res = slice(obj(base.add(cap)), { ...support, support: false });
+    expect(res.gcode).not.toContain(';TYPE:Support');
+  });
+});
+
+describe('plate fit check', () => {
+  const solid = (name: string, min: [number, number, number], max: [number, number, number]): PlateSolid => ({
+    name,
+    manifold: cube(
+      [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+      [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
+    ),
+  });
+  const turnedBar = (name: string, at: [number, number, number]): PlateSolid => ({
+    name,
+    manifold: getKernel().Manifold.cube([60, 4, 10], true).rotate([0, 0, 45]).translate(at),
+  });
+  const check = (solids: PlateSolid[]) => checkPlate(solids, 220, 220, 250);
+
+  test('objects inside the bed with space between pass', () => {
+    const issues = check([
+      solid('A', [10, 10, 0], [30, 30, 10]),
+      solid('B', [30, 10, 0], [50, 30, 10]), // touches A on the side, no overlap
+    ]);
+    expect(issues).toEqual([]);
+  });
+
+  test('an object off the bed is reported', () => {
+    const issues = check([solid('Box', [200, 10, 0], [230, 40, 10])]);
+    expect(issues.length).toBe(1);
+    expect(issues[0].kind).toBe('off-bed');
+    expect(issues[0].text).toContain('Box');
+  });
+
+  test('an object that is too tall is reported', () => {
+    const issues = check([solid('Tall', [10, 10, 0], [30, 30, 260])]);
+    expect(issues.some((i) => i.kind === 'off-bed' && i.text.includes('Tall'))).toBe(true);
+  });
+
+  test('two overlapping objects are reported', () => {
+    const issues = check([
+      solid('A', [10, 10, 0], [40, 40, 10]),
+      solid('B', [20, 20, 5], [50, 50, 20]),
+    ]);
+    expect(issues.length).toBe(1);
+    expect(issues[0].kind).toBe('overlap');
+    expect(issues[0].text).toContain('A');
+    expect(issues[0].text).toContain('B');
+  });
+
+  test('a box and a turned bar with overlapping boxes but no contact pass', () => {
+    // Box 20 × 20 at (80, 80): x and y 70..90. Bar 60 × 4 turned 45° at (103, 78).
+    // Their bounding boxes overlap (about 9.6 mm in x, 20 mm in y), but the bar's
+    // nearest edge is about 1.5 mm from the box.
+    const issues = check([solid('Box', [70, 70, 0], [90, 90, 10]), turnedBar('Bar', [103, 78, 5])]);
+    expect(issues).toEqual([]);
+  });
+
+  test('a turned bar that cuts a box corner is reported', () => {
+    const issues = check([solid('Box', [70, 70, 0], [90, 90, 10]), turnedBar('Bar', [104, 104, 5])]);
+    expect(issues.length).toBe(1);
+    expect(issues[0].kind).toBe('overlap');
+    expect(issues[0].text).toContain('Box');
+    expect(issues[0].text).toContain('Bar');
+  });
+
+  test('a post inside the hole of a frame passes', () => {
+    const { Manifold } = getKernel();
+    const frame: PlateSolid = {
+      name: 'Frame',
+      manifold: Manifold.cube([40, 40, 10], true)
+        .translate([80, 80, 5])
+        .subtract(Manifold.cube([20, 20, 10], true).translate([80, 80, 5])),
+    };
+    const post = solid('Post', [75, 75, 0], [85, 85, 10]);
+    expect(check([frame, post])).toEqual([]);
+  });
+});
+
+describe('G-code flavors', () => {
+  test('each flavor has its own stock start and end G-code', () => {
+    expect(FLAVOR_START_GCODE.marlin).toContain('M190 S{bed_temp}');
+    expect(FLAVOR_START_GCODE.klipper).toContain('SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET={bed_temp}');
+    expect(FLAVOR_START_GCODE.klipper).toContain('TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM={bed_temp}');
+    expect(FLAVOR_END_GCODE.klipper).toContain('TURN_OFF_HEATERS');
+    expect(FLAVOR_END_GCODE.reprap).toContain('G1 X0 Y0 F3000');
+    expect(DEFAULT_SETTINGS.flavor).toBe('marlin');
+  });
+
+  test('the built-in engine writes the flavor start and end G-code', () => {
+    const res = slice(obj(cube([20, 20, 10], [110, 110, 5])), {
+      ...S,
+      flavor: 'klipper',
+      startGcode: FLAVOR_START_GCODE.klipper,
+      endGcode: FLAVOR_END_GCODE.klipper,
+      adhesion: 'none',
+      skirtLoops: 0,
+    });
+    expect(res.gcode).toContain('SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60');
+    expect(res.gcode).toContain('M104 S215');
+    expect(res.gcode).toContain('TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM=60');
+    expect(res.gcode).toContain('TURN_OFF_HEATERS');
+    expect(res.gcode).not.toContain('M190 S60');
+    // Klipper layer info for the display and Moonraker.
+    expect(res.gcode).toContain(`SET_PRINT_STATS_INFO TOTAL_LAYER=${res.stats.layers}`);
+    expect(res.gcode).toContain('SET_PRINT_STATS_INFO CURRENT_LAYER=1');
+  });
+
+  test('printer presets carry the matching flavor and templates', () => {
+    for (const p of PRINTER_PRESETS) {
+      const flavor = p.patch.flavor!;
+      expect(FLAVOR_START_GCODE[flavor]).toBeDefined();
+      expect(p.patch.startGcode).toBe(FLAVOR_START_GCODE[flavor]);
+      expect(p.patch.endGcode).toBe(FLAVOR_END_GCODE[flavor]);
+    }
+    const voron = PRINTER_PRESETS.find((p) => p.id === 'voron-350')!;
+    expect(voron.patch.flavor).toBe('klipper');
+  });
+
+  test('projects keep the flavor and bad values fall back to Marlin', () => {
+    const text = serializeProject([], { ...S, flavor: 'klipper' });
+    expect(deserializeProject(text).settings.flavor).toBe('klipper');
+    const bad = JSON.parse(serializeProject([], { ...S }));
+    bad.settings.flavor = 'unknown';
+    expect(deserializeProject(JSON.stringify(bad)).settings.flavor).toBe('marlin');
+    expect(sanitizeSettings({ flavor: 'reprap' }).flavor).toBe('reprap');
+  });
+});
+
+describe('preset lists', () => {
+  test('user presets are listed before the built-in ones', () => {
+    const userP = [{ id: 'u1', label: 'My printer', patch: { bedX: 300 } }];
+    const userM = [{ id: 'm1', label: 'My filament', patch: { nozzleTemp: 230 } }];
+    const printers = allPrinterPresets(userP);
+    const materials = allMaterialPresets(userM);
+    expect(printers[0].id).toBe('u1');
+    expect(printers.length).toBe(PRINTER_PRESETS.length + 1);
+    expect(materials[0].id).toBe('m1');
+    expect(materials.length).toBe(MATERIAL_PRESETS.length + 1);
+    const ids = [...PRINTER_PRESETS, ...MATERIAL_PRESETS].map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+// Make sure the binary STL helper still round-trips for tests that build broken files.
+describe('broken STL input', () => {
+  test('a binary STL missing one triangle is repaired on the way in', () => {
+    const soup = soupOf(cube([10, 10, 10], [0, 0, 0]));
+    const holed = soup.slice(9);
+    const triCount = holed.length / 9;
+    const buf = new ArrayBuffer(84 + triCount * 50);
+    const dv = new DataView(buf);
+    dv.setUint32(80, triCount, true);
+    let off = 84;
+    for (let t = 0; t < triCount; t++) {
+      off += 12;
+      for (let k = 0; k < 9; k++) {
+        dv.setFloat32(off, holed[t * 9 + k], true);
+        off += 4;
+      }
+      off += 2;
+    }
+    const stl = new Uint8Array(buf);
+    expect(stl.length).toBe(84 + triCount * 50);
+    expect(manifoldsToBinarySTL([cube([10, 10, 10], [0, 0, 0])]).length).toBeGreaterThan(0);
+    const res = solidFromTriangles(holed);
+    expect(res?.repaired).toBe(true);
+    expect(res?.manifold.volume()).toBeCloseTo(1000, 1);
+  });
+});

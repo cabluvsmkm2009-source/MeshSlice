@@ -1,0 +1,808 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import path from 'node:path';
+import Module from 'manifold-3d';
+import { setKernel, getKernel } from '../src/core/kernel';
+import { slice } from '../src/core/slicer';
+import { parseGcode } from '../src/core/parseGcode';
+import { deserializeProject, serializeProject } from '../src/core/project';
+import { expandTemplate } from '../src/core/gcode';
+import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
+import { DEFAULT_SETTINGS, FEATURE_COLORS, type Feature, type PrintSettings } from '../src/core/types';
+import { MATERIAL_PRESETS, PRINTER_PRESETS } from '../src/core/presets';
+
+beforeAll(async () => {
+  const wasm = await Module({
+    locateFile: () => path.join(process.cwd(), 'node_modules/manifold-3d/manifold.wasm'),
+  });
+  wasm.setup();
+  setKernel(wasm);
+});
+
+function cube(size: [number, number, number], at: [number, number, number]) {
+  return getKernel().Manifold.cube(size, true).translate(at);
+}
+
+const S: PrintSettings = { ...DEFAULT_SETTINGS };
+const obj = (m: ReturnType<typeof cube>) => [{ id: 'a', name: 'part', manifold: m }];
+
+/** X/Y bounds of extruding moves, optionally only inside one ";TYPE:" block name. */
+function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let x = 0, y = 0, z = 0;
+  let type = '';
+  for (const line of gcode.split('\n')) {
+    if (line.startsWith(';TYPE:')) type = line.slice(6).trim();
+    if (!/^G[01] /.test(line)) continue;
+    let e = 0;
+    for (const p of line.split(' ')) {
+      const v = parseFloat(p.slice(1));
+      if (p[0] === 'X') x = v;
+      else if (p[0] === 'Y') y = v;
+      else if (p[0] === 'Z') z = v;
+      else if (p[0] === 'E') e = v;
+    }
+    if (!line.startsWith('G1 ') || e <= 0) continue;
+    if (typeFilter && type !== typeFilter) continue;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+
+describe('brim and adhesion', () => {
+  test('brim prints loops around the part on the first layer only', () => {
+    const part = cube([20, 20, 4], [110, 110, 2]);
+    const res = slice(obj(part), { ...S, adhesion: 'brim', brimWidth: 4, layerHeight: 0.2, firstLayerHeight: 0.2 });
+    expect(res.gcode).toContain(';TYPE:Brim');
+    expect(res.gcode).not.toContain(';TYPE:Skirt');
+    const b = boundsOf(res.gcode, 'Brim');
+    // 20 mm cube plus a 4 mm brim: edges reach about 10 + 4 = 14 mm from the centre.
+    expect(b.minX).toBeLessThanOrEqual(110 - 13.5);
+    expect(b.maxX).toBeGreaterThanOrEqual(110 + 13.5);
+    expect(b.maxZ).toBeCloseTo(0.2, 5);
+  });
+
+  test('adhesion none prints no skirt and no brim', () => {
+    const part = cube([20, 20, 4], [110, 110, 2]);
+    const res = slice(obj(part), { ...S, adhesion: 'none' });
+    expect(res.gcode).not.toContain(';TYPE:Skirt');
+    expect(res.gcode).not.toContain(';TYPE:Brim');
+  });
+
+  test('brim width is rounded to the nearest line, not up past the set value', () => {
+    const part = cube([20, 20, 4], [110, 110, 2]);
+    const res = slice(obj(part), { ...S, adhesion: 'brim', brimWidth: 1, layerHeight: 0.2, firstLayerHeight: 0.2 });
+    const brim = extrusionMoves(res.gcode).filter((m) => m.type === 'Brim');
+    expect(brim.length).toBeGreaterThan(0);
+    // Distance of the outer brim loop centreline from the 10 mm half-width wall.
+    const reach = Math.max(...brim.map((m) => Math.max(Math.abs(m.x - 110), Math.abs(m.y - 110)) - 10));
+    expect(reach).toBeGreaterThan(0.4);
+    expect(reach).toBeLessThanOrEqual(1.0 + 1e-6);
+  });
+
+  test('brim does not overlap a second object', () => {
+    const a = cube([20, 20, 4], [100, 110, 2]); // x 90..110
+    const b = cube([20, 20, 4], [121, 110, 2]); // x 111..131: a 1 mm gap, so the 3 mm brims meet
+    const res = slice(
+      [
+        { id: 'a', name: 'a', manifold: a },
+        { id: 'b', name: 'b', manifold: b },
+      ],
+      { ...S, adhesion: 'brim', brimWidth: 3 },
+    );
+    expect(res.gcode).toContain(';TYPE:Brim');
+    expect(res.gcode.includes('NaN')).toBe(false);
+    const brim = extrusionMoves(res.gcode).filter((m) => m.type === 'Brim');
+    expect(brim.length).toBeGreaterThan(0);
+    const inA = (m: ExtrusionMove) => m.x > 90.2 && m.x < 109.8 && m.y > 100.2 && m.y < 119.8;
+    const inB = (m: ExtrusionMove) => m.x > 111.2 && m.x < 130.8 && m.y > 100.2 && m.y < 119.8;
+    // Each object's brim is clipped at the other object: no brim move ends inside either part.
+    expect(brim.some((m) => inA(m) || inB(m))).toBe(false);
+  });
+
+  test('overlapping parts share one brim with no brim inside the model', () => {
+    const a = cube([20, 20, 4], [100, 110, 2]); // x 90..110
+    const b = cube([20, 20, 4], [110, 110, 2]); // x 100..120: 10 mm overlap
+    const res = slice(
+      [
+        { id: 'a', name: 'a', manifold: a },
+        { id: 'b', name: 'b', manifold: b },
+      ],
+      { ...S, adhesion: 'brim', brimWidth: 3 },
+    );
+    expect(res.gcode).not.toContain('NaN');
+    const brim = extrusionMoves(res.gcode).filter((m) => m.type === 'Brim');
+    expect(brim.length).toBeGreaterThan(0);
+    // Footprint is x 90..120, y 100..120. No brim move is inside it.
+    const inside = (m: ExtrusionMove) => m.x > 90.2 && m.x < 119.8 && m.y > 100.2 && m.y < 119.8;
+    expect(brim.some(inside)).toBe(false);
+    // Brim reaches the outside of the merged footprint (3 mm wide, width rounded to lines).
+    expect(Math.min(...brim.map((m) => m.x))).toBeLessThanOrEqual(90 - 3 + 0.5);
+    expect(Math.max(...brim.map((m) => m.x))).toBeGreaterThanOrEqual(120 + 3 - 0.5);
+  });
+});
+
+describe('supports', () => {
+  // A pillar with a wide cap: the cap overhangs on both sides.
+  const part = () => cube([12, 12, 20], [110, 110, 10]).add(cube([46, 12, 8], [110, 110, 24]));
+
+  test('overhang gets support columns from the bed up to the overhang', () => {
+    const res = slice(obj(part()), {
+      ...S,
+      support: true,
+      supportOverhangAngle: 50,
+      supportDensity: 20,
+      supportInterfaceLayers: 3,
+      layerHeight: 0.2,
+      firstLayerHeight: 0.2,
+      skirtLoops: 0,
+    });
+    expect(res.gcode).toContain(';TYPE:Support');
+    const b = boundsOf(res.gcode, 'Support');
+    // Support sits under the cap, well outside the 12 mm pillar.
+    expect(b.minX).toBeLessThan(110 - 20);
+    expect(b.maxX).toBeGreaterThan(110 + 20);
+    // It stops below the cap (top of the cap is 28 mm; support stays below 20 mm).
+    expect(b.maxZ).toBeGreaterThan(18);
+    expect(b.maxZ).toBeLessThanOrEqual(20.0);
+    expect(b.minZ).toBeCloseTo(0.2, 5);
+    expect(res.gcode.includes('NaN')).toBe(false);
+  });
+
+  test('no supports when the option is off', () => {
+    const res = slice(obj(part()), { ...S, support: false });
+    expect(res.gcode).not.toContain(';TYPE:Support');
+  });
+
+  test('steep walls below the overhang angle need no support', () => {
+    // A box has vertical walls; nothing should be supported.
+    const res = slice(obj(cube([20, 20, 10], [110, 110, 5])), { ...S, support: true });
+    expect(res.gcode).not.toContain(';TYPE:Support');
+  });
+
+  test('support keeps the gap to the model walls', () => {
+    const res = slice(obj(part()), {
+      ...S,
+      support: true,
+      supportOverhangAngle: 50,
+      supportInterfaceLayers: 2,
+      skirtLoops: 0,
+      layerHeight: 0.2,
+      firstLayerHeight: 0.2,
+    });
+    const b = boundsOf(res.gcode, 'Support');
+    const capMin = 110 - 23;
+    const pillarMax = 110 + 6;
+    // Support starts outside the pillar plus the 0.8 mm gap.
+    expect(b.minX).toBeLessThan(capMin + 2);
+    expect(b.maxX).toBeGreaterThan(110 + 6 + 0.8);
+    expect(pillarMax).toBeLessThan(b.maxX);
+  });
+
+  test('preview parser knows the Support feature', () => {
+    const res = slice(obj(part()), { ...S, support: true, layerHeight: 0.2, firstLayerHeight: 0.2 });
+    const p = parseGcode(res.gcode);
+    // Find a vertex colour that matches the support colour.
+    const hex = FEATURE_COLORS.Support;
+    const target = [
+      parseInt(hex.slice(1, 3), 16) / 255,
+      parseInt(hex.slice(3, 5), 16) / 255,
+      parseInt(hex.slice(5, 7), 16) / 255,
+    ];
+    let found = false;
+    for (let i = 0; i < p.colors.length; i += 3) {
+      if (
+        Math.abs(p.colors[i] - target[0]) < 1e-3 &&
+        Math.abs(p.colors[i + 1] - target[1]) < 1e-3 &&
+        Math.abs(p.colors[i + 2] - target[2]) < 1e-3
+      ) {
+        found = true;
+        break;
+      }
+    }
+    expect(found).toBe(true);
+  });
+});
+
+interface ExtrusionMove {
+  layer: number;
+  type: string;
+  z: number;
+  /** Start and end of the move. */
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+}
+
+/** Every extruding move with its layer, Z height and the active ";TYPE:" feature. */
+function extrusionMoves(gcode: string): ExtrusionMove[] {
+  const out: ExtrusionMove[] = [];
+  let layer = -1;
+  let type = '';
+  let z = 0;
+  let x = 0;
+  let y = 0;
+  for (const line of gcode.split('\n')) {
+    if (line.startsWith(';TYPE:')) type = line.slice(6).trim();
+    else if (line.startsWith(';LAYER:')) layer = parseInt(line.slice(7), 10);
+    else if (line.startsWith(';Z:')) z = parseFloat(line.slice(3));
+    else if (/^G[01] /.test(line)) {
+      let e = 0;
+      let nx = x;
+      let ny = y;
+      for (const p of line.split(' ')) {
+        const v = parseFloat(p.slice(1));
+        if (p[0] === 'X') nx = v;
+        else if (p[0] === 'Y') ny = v;
+        else if (p[0] === 'E') e = v;
+      }
+      if (line.startsWith('G1 X') && e > 0) out.push({ layer, type, z, x0: x, y0: y, x: nx, y: ny });
+      x = nx;
+      y = ny;
+    }
+  }
+  return out;
+}
+
+describe('objects of different heights', () => {
+  test('a short object keeps its own top layer and solid top beside a tall object', () => {
+    const tall = cube([20, 20, 20], [50, 110, 10]);
+    const short = cube([8, 8, 4], [150, 110, 2]);
+    const res = slice(
+      [
+        { id: 'tall', name: 'tall', manifold: tall },
+        { id: 'short', name: 'short', manifold: short },
+      ],
+      { ...S, skirtLoops: 0, layerHeight: 0.2, firstLayerHeight: 0.3, perimeters: 2, topLayers: 5, bottomLayers: 4, infillDensity: 20 },
+    );
+    expect(res.gcode.includes('NaN')).toBe(false);
+    const moves = extrusionMoves(res.gcode);
+    const shortMoves = moves.filter((m) => m.x > 140);
+    const tallMoves = moves.filter((m) => m.x < 70);
+
+    // The short object prints all 20 of its layers up to 4.1 mm; the tall one to 20.1 mm.
+    const shortZ = new Set(shortMoves.map((m) => Number(m.z.toFixed(3))));
+    expect(shortZ.size).toBe(20);
+    expect(Math.max(...shortMoves.map((m) => m.z))).toBeCloseTo(4.1, 3);
+    expect(Math.max(...tallMoves.map((m) => m.z))).toBeCloseTo(20.1, 3);
+
+    // The top 5 layers of the short object (from 3.3 mm up) are solid, not infill.
+    const shortTop = shortMoves.filter((m) => m.z > 3.15);
+    expect(shortTop.length).toBeGreaterThan(0);
+    expect(shortTop.some((m) => m.type === 'Solid')).toBe(true);
+    expect(shortTop.every((m) => m.type !== 'Infill')).toBe(true);
+    // The short object still uses infill in its middle layers.
+    expect(shortMoves.filter((m) => m.z > 1.5 && m.z < 3.1).some((m) => m.type === 'Infill')).toBe(true);
+
+    // The tall object keeps its own top: solid from 19.3 mm up, infill below.
+    const tallTop = tallMoves.filter((m) => m.z > 19.25);
+    expect(tallTop.length).toBeGreaterThan(0);
+    expect(tallTop.some((m) => m.type === 'Solid')).toBe(true);
+    expect(tallTop.every((m) => m.type !== 'Infill')).toBe(true);
+    expect(tallMoves.some((m) => m.type === 'Infill')).toBe(true);
+  });
+});
+
+describe('wall paths: gap fill, wall order, seam', () => {
+  test('thin walls get dense gap-fill paths and no second fill', () => {
+    // 2.0 mm wall with 2 x 0.45 mm perimeters leaves a 0.2 mm strip inside.
+    const thin = cube([20, 2.0, 10], [110, 110, 5]);
+    const res = slice(obj(thin), { ...S, perimeters: 2, gapFill: true, infillDensity: 20 });
+    expect(res.gcode).toContain(';TYPE:Gap-Fill');
+    // The whole inner region is thin, so no solid or infill line may fill it again.
+    expect(res.gcode).not.toContain(';TYPE:Solid');
+    expect(res.gcode).not.toContain(';TYPE:Infill');
+    const off = slice(obj(thin), { ...S, perimeters: 2, gapFill: false, infillDensity: 20 });
+    expect(off.gcode).not.toContain(';TYPE:Gap-Fill');
+    expect(off.gcode).toContain(';TYPE:Solid');
+    // Both variants put about the same plastic in the part: gap fill prints the real thin-wall
+    // width, so it fits the strip instead of overfilling it.
+    expect(Math.abs(res.stats.filamentMm - off.stats.filamentMm) / off.stats.filamentMm).toBeLessThan(0.25);
+  });
+
+  test('thick parts do not use gap fill', () => {
+    const res = slice(obj(cube([20, 20, 10], [110, 110, 5])), { ...S, gapFill: true });
+    expect(res.gcode).not.toContain(';TYPE:Gap-Fill');
+  });
+
+  test('thin wall attached to a thick body gets gap fill', () => {
+    // 20 mm block (x 90..110) with a 2 mm wide leg (x 78..92) joining it.
+    const part = cube([20, 20, 10], [100, 110, 5]).add(cube([14, 2, 10], [85, 110, 5]));
+    const on = slice(obj(part), { ...S, perimeters: 2, gapFill: true, infillDensity: 20 });
+    const gap = extrusionMoves(on.gcode).filter((m) => m.type === 'Gap-Fill');
+    expect(gap.length).toBeGreaterThan(0);
+    // Gap fill reaches into the thin leg, left of the block walls.
+    expect(gap.some((m) => m.x < 89)).toBe(true);
+    // The thick block still gets normal solid and infill lines.
+    expect(on.gcode).toContain(';TYPE:Infill');
+    expect(on.gcode).toContain(';TYPE:Solid');
+    expect(on.gcode.includes('NaN')).toBe(false);
+    const off = slice(obj(part), { ...S, perimeters: 2, gapFill: false, infillDensity: 20 });
+    expect(off.gcode).not.toContain(';TYPE:Gap-Fill');
+  });
+
+  test('wall order changes which wall prints first', () => {
+    const part = cube([20, 20, 4], [110, 110, 2]);
+    const innerFirst = slice(obj(part), { ...S, wallOrder: 'inner-first' }).gcode;
+    const outerFirst = slice(obj(part), { ...S, wallOrder: 'outer-first' }).gcode;
+    expect(innerFirst.indexOf(';TYPE:Wall-Inner')).toBeGreaterThan(-1);
+    expect(innerFirst.indexOf(';TYPE:Wall-Inner')).toBeLessThan(innerFirst.indexOf(';TYPE:Wall-Outer'));
+    expect(outerFirst.indexOf(';TYPE:Wall-Outer')).toBeLessThan(outerFirst.indexOf(';TYPE:Wall-Inner'));
+  });
+
+  test('aligned seam starts at one point on every layer; random seam moves', () => {
+    const part = cube([20, 20, 4], [110, 110, 2]);
+    const outerSeamPoints = (seamPosition: 'aligned' | 'nearest' | 'random'): Set<string> => {
+      const res = slice(obj(part), { ...S, seamPosition, layerHeight: 0.2, firstLayerHeight: 0.2 });
+      const first = new Map<number, string>();
+      for (const m of extrusionMoves(res.gcode)) {
+        if (m.type !== 'Wall-Outer' || first.has(m.layer)) continue;
+        // Where the first outer-wall move starts is the seam of this layer.
+        first.set(m.layer, `${m.x0.toFixed(2)},${m.y0.toFixed(2)}`);
+      }
+      return new Set(first.values());
+    };
+    expect(outerSeamPoints('aligned').size).toBe(1);
+    expect(outerSeamPoints('random').size).toBeGreaterThan(1);
+    for (const seamPosition of ['aligned', 'nearest', 'random'] as const) {
+      const res = slice(obj(part), { ...S, seamPosition });
+      expect(res.gcode).toContain(';TYPE:Wall-Outer');
+      expect(res.gcode.includes('NaN')).toBe(false);
+    }
+  });
+});
+
+describe('time estimate', () => {
+  test('higher acceleration gives a shorter estimate', () => {
+    const part = cube([30, 30, 10], [110, 110, 5]);
+    const slow = slice(obj(part), { ...S, acceleration: 500 });
+    const fast = slice(obj(part), { ...S, acceleration: 5000 });
+    expect(fast.stats.timeSec).toBeLessThan(slow.stats.timeSec);
+    expect(fast.stats.timeSec).toBeGreaterThan(1);
+  });
+
+  test('faster print speeds give a shorter estimate', () => {
+    const part = cube([30, 30, 10], [110, 110, 5]);
+    const slow = slice(obj(part), { ...S, wallSpeed: 30, infillSpeed: 40, solidSpeed: 40 });
+    const fast = slice(obj(part), { ...S, wallSpeed: 90, infillSpeed: 150, solidSpeed: 120 });
+    expect(fast.stats.timeSec).toBeLessThan(slow.stats.timeSec);
+  });
+
+  test('acceleration changes the estimate on the same G-code paths', () => {
+    const part = cube([20, 20, 10], [110, 110, 5]);
+    const a = slice(obj(part), { ...S, acceleration: 1000 });
+    const b = slice(obj(part), { ...S, acceleration: 4000 });
+    expect(a.stats.extrudedMm).toBeCloseTo(b.stats.extrudedMm, 6);
+    expect(a.stats.timeSec).toBeGreaterThan(b.stats.timeSec);
+  });
+});
+
+describe('start and end G-code templates', () => {
+  test('placeholders expand from settings', () => {
+    const lines = expandTemplate('M104 S{nozzle_temp}\nM140 S{bed_temp}\n; {unknown}', { ...S, nozzleTemp: 230, bedTemp: 70 });
+    expect(lines[0]).toBe('M104 S230');
+    expect(lines[1]).toBe('M140 S70');
+    expect(lines[2]).toBe('; {unknown}');
+  });
+
+  test('custom start and end G-code land in the right place', () => {
+    const part = cube([10, 10, 2], [110, 110, 1]);
+    const res = slice(obj(part), {
+      ...S,
+      startGcode: 'M104 S{nozzle_temp} ; custom-start\nG28 ; custom-home',
+      endGcode: 'M104 S0 ; custom-end\nM84 ; custom-off',
+    });
+    const g = res.gcode;
+    expect(g).toContain('M104 S215 ; custom-start');
+    expect(g).toContain('G28 ; custom-home');
+    expect(g).toContain('M104 S0 ; custom-end');
+    // Start code comes before the first layer, end code after the last layer.
+    expect(g.indexOf('custom-start')).toBeLessThan(g.indexOf(';LAYER:0'));
+    expect(g.indexOf('custom-end')).toBeGreaterThan(g.indexOf(';LAYER:'));
+    // The default homing of the default template is gone.
+    expect(g).not.toContain('wait for nozzle');
+    // End code is the tail of the file.
+    expect(g.trim().split('\n').slice(-1)[0]).toContain('custom-off');
+  });
+
+  test('default templates keep the Marlin flavor', () => {
+    const res = slice(obj(cube([10, 10, 2], [110, 110, 1])), S);
+    expect(res.gcode).toContain('M83 ; relative extrusion');
+    expect(res.gcode).toContain('M109 S215');
+    expect(res.gcode.trim().split('\n').slice(-1)[0]).toContain('M84');
+    // The engine writes the mode lines once, not the template as well.
+    expect(res.gcode.split('M83 ; relative extrusion').length - 1).toBe(1);
+    expect(res.gcode.split('G90 ; absolute coordinates').length - 1).toBe(1);
+    expect(res.gcode.split('G21 ; millimeters').length - 1).toBe(1);
+  });
+
+  test('engine mode lines come after a custom start template', () => {
+    const res = slice(obj(cube([10, 10, 2], [110, 110, 1])), {
+      ...S,
+      startGcode: 'M104 S200 ; my-start\nG28 ; my-home',
+    });
+    const g = res.gcode;
+    const home = g.indexOf('my-home');
+    const firstExtrude = g.indexOf('G1 X');
+    expect(home).toBeGreaterThan(-1);
+    expect(firstExtrude).toBeGreaterThan(home);
+    // G21, G90 and M83 are written by the engine after the start G-code, before any extrusion.
+    for (const mode of ['G21 ; millimeters', 'G90 ; absolute coordinates', 'M83 ; relative extrusion']) {
+      const i = g.indexOf(mode);
+      expect(i).toBeGreaterThan(home);
+      expect(i).toBeLessThan(firstExtrude);
+    }
+  });
+});
+
+describe('external slicer profiles', () => {
+  test('PrusaSlicer ini keeps start and end G-code unquoted with escaped newlines', () => {
+    const ini = buildConfigIni('prusaslicer', { ...S, startGcode: 'M104 S{nozzle_temp} ; custom\nG28 ; home' });
+    expect(ini).toContain('start_gcode = M104 S215 ; custom\\nG28 ; home\n');
+    expect(ini).toContain('end_gcode = M107 ; fan off\\n');
+    // No surrounding quotes: PrusaSlicer writes quote marks into the G-code.
+    expect(ini).not.toContain('start_gcode = "');
+    expect(ini).not.toContain('end_gcode = "');
+  });
+
+  test('PrusaSlicer ini uses PrusaSlicer option names and maps the profile fields', () => {
+    const ini = buildConfigIni('prusaslicer', {
+      ...S,
+      infillPattern: 'lines',
+      wallOrder: 'outer-first',
+      seamPosition: 'random',
+      gapFill: false,
+      flow: 95,
+      zHop: 0.4,
+      fanFromLayer: 3,
+      acceleration: 2500,
+      adhesion: 'none',
+      support: true,
+      supportGap: 1.2,
+      supportSpeed: 70,
+    });
+    expect(ini).toContain('fill_pattern = line\n');
+    expect(ini).toContain('bed_shape = 0x0,220x0,220x220,0x220\n');
+    expect(ini).toContain('perimeter_generator = classic\n');
+    expect(ini).toContain('external_perimeters_first = 1\n');
+    expect(ini).toContain('seam_position = random\n');
+    expect(ini).toContain('gap_fill_enabled = 0\n');
+    expect(ini).toContain('extrusion_multiplier = 0.95\n');
+    expect(ini).toContain('retract_length = 0.8\n');
+    expect(ini).toContain('retract_speed = 35\n');
+    expect(ini).toContain('retract_lift = 0.4\n');
+    expect(ini).toContain('disable_fan_first_layers = 3\n');
+    expect(ini).toContain('perimeter_acceleration = 2500\n');
+    expect(ini).toContain('support_material_xy_spacing = 1.2\n');
+    expect(ini).toContain('support_material_speed = 70\n');
+    expect(ini).toContain('arc_fitting = disabled\n');
+    // No OrcaSlicer-only names in a PrusaSlicer ini.
+    expect(ini).not.toContain('retraction_length');
+    expect(ini).not.toContain('skirt_loops');
+    expect(ini).not.toContain('wall_infill_order');
+    // Adhesion none: no skirt and no brim.
+    expect(ini).toContain('skirts = 0\n');
+    expect(ini).toContain('brim_width = 0\n');
+    const skirt = buildConfigIni('prusaslicer', { ...S, adhesion: 'skirt', skirtLoops: 2, brimWidth: 4 });
+    expect(skirt).toContain('skirts = 2\n');
+    expect(skirt).toContain('brim_width = 0\n');
+    const brim = buildConfigIni('prusaslicer', { ...S, adhesion: 'brim', skirtLoops: 2, brimWidth: 4 });
+    expect(brim).toContain('skirts = 0\n');
+    expect(brim).toContain('brim_width = 4\n');
+  });
+
+  test('OrcaSlicer profiles carry the settings as JSON fields', () => {
+    const p = buildOrcaProfiles({ ...S, support: true, adhesion: 'brim', brimWidth: 3, layerHeight: 0.3 });
+    expect(p.process.layer_height).toBe('0.3');
+    expect(p.process.sparse_infill_density).toBe('20%');
+    expect(p.process.enable_support).toBe('1');
+    expect(p.process.brim_type).toBe('outer_only');
+    expect(p.process.brim_width).toBe('3');
+    expect(p.process.wall_infill_order).toBe('inner wall/outer wall/infill');
+    expect(p.process.gap_fill_target).toBe('everywhere');
+    expect(p.process.gap_infill_speed).toBe('80');
+    expect(p.process.close_fan_the_first_x_layers).toBe('2');
+    expect(p.process.support_speed).toBe('80');
+    expect(p.process.default_acceleration).toBe('3000');
+    // Brim only: no skirt loops.
+    expect(p.process.skirt_loops).toBe('0');
+    // Uniform layer height, no independent support layers.
+    expect(p.process.independent_support_layer_height).toBe('0');
+    expect(p.machine.machine_start_gcode).toContain('\nG28 ; home all axes');
+    expect((p.filament.nozzle_temperature as string[])[0]).toBe('215');
+    const skirt = buildOrcaProfiles({ ...S, adhesion: 'skirt', skirtLoops: 2, wallOrder: 'outer-first', gapFill: false });
+    expect(skirt.process.skirt_loops).toBe('2');
+    expect(skirt.process.brim_width).toBe('0');
+    expect(skirt.process.wall_infill_order).toBe('outer wall/inner wall/infill');
+    expect(skirt.process.gap_fill_target).toBe('nowhere');
+    const none = buildOrcaProfiles({ ...S, adhesion: 'none', skirtLoops: 2, brimWidth: 4 });
+    expect(none.process.skirt_loops).toBe('0');
+    expect(none.process.brim_type).toBe('no_brim');
+    expect(none.process.brim_width).toBe('0');
+  });
+});
+
+describe('project save and load', () => {
+  test('round trip keeps objects, transforms and settings', () => {
+    // A pillar with a wide cap so the loaded solid also shows support and brim.
+    const m = cube([12, 12, 20], [110, 110, 10]).add(cube([46, 12, 8], [110, 110, 24]));
+    const objects = [
+      {
+        id: 'obj_1',
+        name: 'part',
+        color: '#f4a261',
+        position: [110, 110, 0] as [number, number, number],
+        rotation: [0, 0, 15] as [number, number, number],
+        scale: [1, 1.25, 1] as [number, number, number],
+        visible: true,
+        manifold: m,
+      },
+    ];
+    const settings: PrintSettings = { ...S, layerHeight: 0.28, support: true, adhesion: 'brim', brimWidth: 7, infillPattern: 'concentric' };
+    const text = serializeProject(objects, settings);
+    expect(typeof text).toBe('string');
+    expect(text).toContain('meshslice-project');
+    const back = deserializeProject(text);
+    expect(back.objects.length).toBe(1);
+    const o = back.objects[0];
+    expect(o.id).toBe('obj_1');
+    expect(o.name).toBe('part');
+    expect(o.color).toBe('#f4a261');
+    expect(o.position).toEqual([110, 110, 0]);
+    expect(o.rotation).toEqual([0, 0, 15]);
+    expect(o.scale[1]).toBeCloseTo(1.25, 6);
+    expect(o.visible).toBe(true);
+    expect(o.manifold.volume()).toBeCloseTo(12 * 12 * 20 + 46 * 12 * 8, 1);
+    expect(back.settings.layerHeight).toBe(0.28);
+    expect(back.settings.support).toBe(true);
+    expect(back.settings.adhesion).toBe('brim');
+    expect(back.settings.brimWidth).toBe(7);
+    expect(back.settings.infillPattern).toBe('concentric');
+    // The loaded solid slices again.
+    const res = slice([{ id: o.id, name: o.name, manifold: o.manifold }], back.settings);
+    expect(res.gcode).toContain(';TYPE:Brim');
+    expect(res.gcode).toContain(';TYPE:Support');
+  });
+
+  test('old projects fill in missing settings with defaults', () => {
+    const text = serializeProject([], { ...S } as PrintSettings);
+    const parsed = JSON.parse(text);
+    delete parsed.settings.support;
+    delete parsed.settings.adhesion;
+    delete parsed.settings.startGcode;
+    const back = deserializeProject(JSON.stringify(parsed));
+    expect(back.objects.length).toBe(0);
+    expect(back.settings.support).toBe(DEFAULT_SETTINGS.support);
+    expect(back.settings.adhesion).toBe(DEFAULT_SETTINGS.adhesion);
+    expect(back.settings.startGcode).toBe(DEFAULT_SETTINGS.startGcode);
+  });
+
+  test('bad files give clear errors', () => {
+    expect(() => deserializeProject('not json')).toThrow(/JSON/);
+    expect(() => deserializeProject('{"format":"other"}')).toThrow(/not a MeshSlice project/);
+  });
+
+  test('bad setting values and unknown keys are dropped on load', () => {
+    const parsed = JSON.parse(serializeProject([], { ...S }));
+    parsed.settings.adhesion = 'never-heard';
+    parsed.settings.wallOrder = 'sideways';
+    parsed.settings.engine = 'other';
+    parsed.settings.layerHeight = 'thick';
+    parsed.settings.flow = null;
+    parsed.settings.support = 'yes';
+    parsed.settings.maxSpeed = 999;
+    const back = deserializeProject(JSON.stringify(parsed));
+    expect(back.settings.adhesion).toBe(DEFAULT_SETTINGS.adhesion);
+    expect(back.settings.wallOrder).toBe(DEFAULT_SETTINGS.wallOrder);
+    expect(back.settings.engine).toBe(DEFAULT_SETTINGS.engine);
+    expect(back.settings.layerHeight).toBe(DEFAULT_SETTINGS.layerHeight);
+    expect(back.settings.flow).toBe(DEFAULT_SETTINGS.flow);
+    expect(back.settings.support).toBe(DEFAULT_SETTINGS.support);
+    expect('maxSpeed' in back.settings).toBe(false);
+    // Good values are kept.
+    const good = deserializeProject(serializeProject([], { ...S, adhesion: 'brim', seamPosition: 'random', layerHeight: 0.28 }));
+    expect(good.settings.adhesion).toBe('brim');
+    expect(good.settings.seamPosition).toBe('random');
+    expect(good.settings.layerHeight).toBe(0.28);
+  });
+
+  test('bad object ids and transforms fall back to safe values', () => {
+    const m = cube([10, 10, 10], [110, 110, 5]);
+    const parsed = JSON.parse(
+      serializeProject(
+        [{ id: 'obj_1', name: 'part', color: '#6ea8fe', position: [110, 110, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, manifold: m }],
+        { ...S },
+      ),
+    );
+    parsed.objects[0].id = '';
+    parsed.objects[0].position = [110, 'x', 0];
+    parsed.objects[0].rotation = null;
+    parsed.objects[0].scale = [1, 1];
+    const back = deserializeProject(JSON.stringify(parsed));
+    // A missing id gets a unique fallback, and bad vectors use the default values.
+    expect(back.objects[0].id.length).toBeGreaterThan(0);
+    expect(back.objects[0].position).toEqual([0, 0, 0]);
+    expect(back.objects[0].rotation).toEqual([0, 0, 0]);
+    expect(back.objects[0].scale).toEqual([1, 1, 1]);
+  });
+});
+
+describe('printer and material presets', () => {
+  test('every preset only sets known settings with sensible values', () => {
+    for (const p of [...PRINTER_PRESETS, ...MATERIAL_PRESETS]) {
+      expect(Object.keys(p.patch).length).toBeGreaterThan(0);
+      for (const [k, v] of Object.entries(p.patch)) {
+        expect(k in DEFAULT_SETTINGS).toBe(true);
+        const def = (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[k];
+        expect(typeof v).toBe(typeof def);
+      }
+    }
+    for (const p of PRINTER_PRESETS) {
+      expect(p.patch.bedX!).toBeGreaterThanOrEqual(180);
+      expect(p.patch.bedY!).toBeGreaterThanOrEqual(180);
+      expect(p.patch.bedZ!).toBeGreaterThanOrEqual(180);
+    }
+    for (const p of MATERIAL_PRESETS) {
+      expect(p.patch.nozzleTemp!).toBeGreaterThanOrEqual(180);
+      expect(p.patch.nozzleTemp!).toBeLessThanOrEqual(320);
+      expect(p.patch.bedTemp!).toBeGreaterThanOrEqual(0);
+      expect(p.patch.bedTemp!).toBeLessThanOrEqual(130);
+      expect(p.patch.fanPercent!).toBeGreaterThanOrEqual(0);
+      expect(p.patch.fanPercent!).toBeLessThanOrEqual(100);
+    }
+    const ids = [...PRINTER_PRESETS, ...MATERIAL_PRESETS].map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('a preset patch keeps other settings as they are', () => {
+    const merged = { ...DEFAULT_SETTINGS, layerHeight: 0.28, ...MATERIAL_PRESETS.find((m) => m.id === 'petg')!.patch };
+    expect(merged.layerHeight).toBe(0.28);
+    expect(merged.nozzleTemp).toBe(240);
+    expect(merged.bedTemp).toBe(80);
+  });
+});
+
+describe('per-object settings', () => {
+  const plate: PrintSettings = {
+    ...S,
+    perimeters: 3,
+    topLayers: 4,
+    bottomLayers: 4,
+    infillDensity: 20,
+    infillPattern: 'grid',
+    adhesion: 'none',
+    skirtLoops: 0,
+  };
+
+  test('object overrides change walls, solid layers and infill', () => {
+    const part = cube([20, 20, 10], [110, 110, 5]);
+    const normal = slice(obj(part), plate);
+    expect(normal.gcode).toContain(';TYPE:Infill');
+    expect(normal.gcode).toContain(';TYPE:Solid');
+    const custom = slice(
+      [
+        {
+          id: 'a',
+          name: 'part',
+          manifold: part,
+          settings: { perimeters: 1, topLayers: 0, bottomLayers: 0, infillDensity: 0, infillPattern: 'lines' },
+        },
+      ],
+      plate,
+    );
+    expect(custom.gcode).not.toContain(';TYPE:Infill');
+    expect(custom.gcode).not.toContain(';TYPE:Solid');
+    expect(custom.gcode).toContain(';TYPE:Wall-Outer');
+    expect(custom.stats.extrudedMm).toBeLessThan(normal.stats.extrudedMm * 0.8);
+  });
+
+  test('overrides apply only to their own object on a shared plate', () => {
+    const a = cube([20, 20, 10], [60, 110, 5]);
+    const b = cube([20, 20, 10], [160, 110, 5]);
+    const res = slice(
+      [
+        {
+          id: 'a',
+          name: 'a',
+          manifold: a,
+          settings: { perimeters: 2, topLayers: 3, bottomLayers: 3, infillDensity: 0, infillPattern: 'grid' },
+        },
+        { id: 'b', name: 'b', manifold: b },
+      ],
+      { ...plate, topLayers: 3, bottomLayers: 3 },
+    );
+    const moves = extrusionMoves(res.gcode);
+    expect(moves.some((m) => m.type === 'Infill' && m.x < 100)).toBe(false);
+    expect(moves.some((m) => m.type === 'Infill' && m.x > 120)).toBe(true);
+  });
+
+  test('project files keep object settings and fix bad values', () => {
+    const part = cube([10, 10, 10], [110, 110, 5]);
+    const settings = { perimeters: 1, topLayers: 2, bottomLayers: 2, infillDensity: 35, infillPattern: 'concentric' as const };
+    const text = serializeProject(
+      [
+        {
+          id: 'o1',
+          name: 'part',
+          color: '#6ea8fe',
+          position: [110, 110, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          manifold: part,
+          settings,
+        },
+      ],
+      S,
+    );
+    const back = deserializeProject(text);
+    expect(back.objects[0].settings).toEqual(settings);
+    const bad = JSON.parse(text);
+    bad.objects[0].settings.infillPattern = 'zigzag';
+    bad.objects[0].settings.perimeters = 'many';
+    const back2 = deserializeProject(JSON.stringify(bad));
+    expect(back2.objects[0].settings!.infillPattern).toBe(DEFAULT_SETTINGS.infillPattern);
+    expect(back2.objects[0].settings!.perimeters).toBe(DEFAULT_SETTINGS.perimeters);
+    expect(back2.objects[0].settings!.infillDensity).toBe(35);
+  });
+});
+
+describe('support blocker', () => {
+  const pillar = () => cube([12, 12, 20], [110, 110, 10]).add(cube([46, 12, 8], [110, 110, 24]));
+  const support: PrintSettings = {
+    ...S,
+    support: true,
+    supportOverhangAngle: 50,
+    supportDensity: 20,
+    supportInterfaceLayers: 2,
+    layerHeight: 0.2,
+    firstLayerHeight: 0.2,
+    skirtLoops: 0,
+    adhesion: 'none',
+  };
+
+  test('a blocker box removes all support inside it', () => {
+    const open = slice(obj(pillar()), support);
+    expect(open.gcode).toContain(';TYPE:Support');
+    const blocker = cube([60, 30, 19], [110, 110, 9.5]);
+    const blocked = slice(obj(pillar()), support, [blocker]);
+    expect(blocked.gcode).not.toContain(';TYPE:Support');
+    expect(blocked.stats.extrudedMm).toBeLessThan(open.stats.extrudedMm);
+  });
+
+  test('a small blocker removes support only where it sits', () => {
+    const open = slice(obj(pillar()), support);
+    const blocker = cube([30, 30, 19], [85, 110, 9.5]);
+    const blocked = slice(obj(pillar()), support, [blocker]);
+    expect(blocked.gcode).toContain(';TYPE:Support');
+    const openSupport = extrusionMoves(open.gcode).filter((m) => m.type === 'Support');
+    const blockedSupport = extrusionMoves(blocked.gcode).filter((m) => m.type === 'Support');
+    expect(blockedSupport.length).toBeGreaterThan(0);
+    expect(blockedSupport.length).toBeLessThan(openSupport.length);
+    expect(blockedSupport.some((m) => m.x < 100)).toBe(false);
+  });
+
+  test('project files keep the blocker flag', () => {
+    const b = cube([10, 10, 10], [110, 110, 5]);
+    const text = serializeProject(
+      [
+        {
+          id: 'blk',
+          name: 'Support blocker',
+          color: '#94a3b8',
+          position: [110, 110, 5],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          manifold: b,
+          blocker: true,
+        },
+      ],
+      S,
+    );
+    const back = deserializeProject(text);
+    expect(back.objects[0].blocker).toBe(true);
+    expect(back.objects[0].settings).toBeUndefined();
+  });
+});

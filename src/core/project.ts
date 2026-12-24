@@ -1,0 +1,304 @@
+import type { Manifold } from 'manifold-3d';
+import { manifoldFromTriangles, manifoldsToBinarySTL, stlToPositions, trianglesToBinarySTL } from './stl';
+import { DEFAULT_SETTINGS, OBJECT_SETTING_KEYS, objectSettingsFrom, type ObjectSettings, type PrintSettings, type Vec3 } from './types';
+
+export interface ProjectObjectRecord {
+  id: string;
+  name: string;
+  color: string;
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+  visible: boolean;
+  /** Per-object settings; absent means the object uses the plate settings. */
+  settings?: ObjectSettings;
+  /** True for a support blocker (not printed as a model). */
+  blocker?: boolean;
+  /** Painted areas that use another color than the object (local geometry, base64 STL). */
+  paint?: { color: string; stl: string }[];
+  /** Binary STL of the local geometry, base64 encoded. */
+  stl: string;
+}
+
+export interface ProjectPlateRecord {
+  id: string;
+  name: string;
+  settings: PrintSettings;
+  objects: ProjectObjectRecord[];
+}
+
+export interface ProjectFile {
+  format: 'meshslice-project';
+  version: 1 | 2;
+  savedAt: string;
+  settings: PrintSettings;
+  objects: ProjectObjectRecord[];
+  /** Name and id of the active plate. The active plate uses objects and settings above. */
+  activePlate?: { id: string; name: string };
+  /** Every plate other than the active one. */
+  plates?: ProjectPlateRecord[];
+}
+
+export interface ProjectObjectInput {
+  id: string;
+  name: string;
+  color: string;
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+  visible: boolean;
+  manifold: Manifold;
+  settings?: ObjectSettings;
+  blocker?: boolean;
+  /** Painted areas with their own color (local space triangles). */
+  paint?: { color: string; positions: Float32Array }[];
+}
+
+export type LoadedProjectObject = ProjectObjectInput;
+
+export interface ProjectPlateInput {
+  id: string;
+  name: string;
+  settings: PrintSettings;
+  objects: ProjectObjectInput[];
+}
+
+export interface LoadedPlate {
+  id: string;
+  name: string;
+  settings: PrintSettings;
+  objects: LoadedProjectObject[];
+}
+
+export interface LoadedProject {
+  objects: LoadedProjectObject[];
+  settings: PrintSettings;
+  activePlate?: { id: string; name: string };
+  otherPlates: LoadedPlate[];
+}
+
+/** Optional data for a project with more than one plate. */
+export interface ProjectExtra {
+  activePlate?: { id: string; name: string };
+  otherPlates?: ProjectPlateInput[];
+}
+
+const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
+  infillPattern: ['grid', 'lines', 'concentric'],
+  wallOrder: ['inner-first', 'outer-first'],
+  seamPosition: ['aligned', 'nearest', 'random'],
+  adhesion: ['skirt', 'brim', 'none'],
+  engine: ['builtin', 'orca', 'prusaslicer'],
+  flavor: ['marlin', 'klipper', 'reprap'],
+};
+
+/** Take only known settings with the right type and allowed value; the rest use defaults. */
+export function sanitizeSettings(raw: unknown): PrintSettings {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof PrintSettings)[]) {
+    const def = DEFAULT_SETTINGS[key];
+    const v = src[key];
+    if (typeof v !== typeof def) continue;
+    if (typeof v === 'number' && !Number.isFinite(v)) continue;
+    const allowed = ENUM_SETTINGS[key];
+    if (allowed && !allowed.includes(v as string)) continue;
+    out[key] = v;
+  }
+  const s = out as unknown as PrintSettings;
+  // Adaptive layers cannot be thinner than the layer height.
+  if (s.minLayerHeight > s.layerHeight) s.minLayerHeight = Math.max(0.02, s.layerHeight);
+  return s;
+}
+
+/** Per-object settings from an untrusted value; missing or bad fields use the plate defaults. */
+function sanitizeObjectSettings(raw: unknown): ObjectSettings | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: ObjectSettings = objectSettingsFrom(DEFAULT_SETTINGS);
+  for (const key of OBJECT_SETTING_KEYS) {
+    const v = src[key];
+    if (key === 'infillPattern') {
+      if (v === 'grid' || v === 'lines' || v === 'concentric') out.infillPattern = v;
+      continue;
+    }
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(0, v);
+  }
+  return out;
+}
+
+/** A 3-number vector from an untrusted file value. Bad values use the fallback. */
+function readVec3(value: unknown, fallback: Vec3): Vec3 {
+  if (!Array.isArray(value) || value.length !== 3) return fallback;
+  const v = value.map(Number);
+  return v.every(Number.isFinite) ? (v as Vec3) : fallback;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  let binary: string;
+  try {
+    binary = atob(b64);
+  } catch {
+    throw new Error('The project file has damaged mesh data.');
+  }
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
+  return {
+    id: o.id,
+    name: o.name,
+    color: o.color,
+    position: o.position,
+    rotation: o.rotation,
+    scale: o.scale,
+    visible: o.visible,
+    ...(o.settings ? { settings: o.settings } : {}),
+    ...(o.blocker ? { blocker: true } : {}),
+    ...(o.paint && o.paint.length
+      ? { paint: o.paint.map((g) => ({ color: g.color, stl: bytesToBase64(trianglesToBinarySTL(g.positions)) })) }
+      : {}),
+    stl: bytesToBase64(manifoldsToBinarySTL([o.manifold])),
+  };
+}
+
+/** Save the plate, the other plates and settings as a portable project file (JSON text). */
+export function serializeProject(objects: ProjectObjectInput[], settings: PrintSettings, extra?: ProjectExtra): string {
+  const file: ProjectFile = {
+    format: 'meshslice-project',
+    version: 2,
+    savedAt: new Date().toISOString(),
+    settings,
+    objects: objects.map(serializeObject),
+    ...(extra?.activePlate ? { activePlate: { id: extra.activePlate.id, name: extra.activePlate.name } } : {}),
+    ...(extra?.otherPlates
+      ? {
+          plates: extra.otherPlates.map((p) => ({
+            id: p.id,
+            name: p.name,
+            settings: p.settings,
+            objects: p.objects.map(serializeObject),
+          })),
+        }
+      : {}),
+  };
+  return JSON.stringify(file);
+}
+
+/** Painted areas from an untrusted project file value. Bad groups are skipped. */
+function readPaint(raw: unknown): { color: string; positions: Float32Array }[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: { color: string; positions: Float32Array }[] = [];
+  for (const g of raw) {
+    if (!g || typeof g !== 'object') continue;
+    const rec = g as Record<string, unknown>;
+    if (typeof rec.stl !== 'string') continue;
+    try {
+      const positions = stlToPositions(base64ToBytes(rec.stl));
+      if (positions.length < 9) continue;
+      const rawColor = typeof rec.color === 'string' ? rec.color.trim() : '';
+      const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : '#ffffff';
+      out.push({ color, positions });
+    } catch {
+      continue;
+    }
+  }
+  return out.length ? out : undefined;
+}
+
+/** Read the scene objects of one plate from an untrusted project file value. Throws clear errors. */
+function readProjectObjects(raw: unknown): LoadedProjectObject[] {
+  if (!Array.isArray(raw)) throw new Error('The project file has no object list.');
+  const objects: LoadedProjectObject[] = [];
+  const usedIds = new Set<string>();
+  for (let i = 0; i < raw.length; i++) {
+    const po = raw[i];
+    if (!po || typeof po.stl !== 'string') throw new Error('The project file has an object without mesh data.');
+    const positions = stlToPositions(base64ToBytes(po.stl));
+    const manifold = manifoldFromTriangles(positions);
+    if (!manifold) throw new Error(`Object "${po.name ?? '?'}" in the project is not a closed solid.`);
+    let id = typeof po.id === 'string' && po.id ? po.id : `obj_loaded_${i + 1}`;
+    while (usedIds.has(id)) id = `${id}_${i + 1}`;
+    usedIds.add(id);
+    const objectSettings = sanitizeObjectSettings(po.settings);
+    const paint = readPaint(po.paint);
+    objects.push({
+      id,
+      name: String(po.name ?? 'Object'),
+      color: String(po.color ?? '#6ea8fe'),
+      position: readVec3(po.position, [0, 0, 0]),
+      rotation: readVec3(po.rotation, [0, 0, 0]),
+      scale: readVec3(po.scale, [1, 1, 1]),
+      visible: po.visible !== false,
+      manifold,
+      ...(objectSettings ? { settings: objectSettings } : {}),
+      ...(paint ? { paint } : {}),
+      ...(po.blocker === true ? { blocker: true } : {}),
+    });
+  }
+  return objects;
+}
+
+function readPlateName(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 60) : fallback;
+}
+
+/** Load a project file back into plates, objects and settings. Throws clear errors. */
+export function deserializeProject(text: string): LoadedProject {
+  let raw: Partial<ProjectFile>;
+  try {
+    raw = JSON.parse(text) as Partial<ProjectFile>;
+  } catch {
+    throw new Error('This file is not valid JSON and cannot be a MeshSlice project.');
+  }
+  if (!raw || raw.format !== 'meshslice-project' || !Array.isArray(raw.objects)) {
+    throw new Error('This file is not a MeshSlice project.');
+  }
+  const settings = sanitizeSettings(raw.settings);
+  const objects = readProjectObjects(raw.objects);
+
+  let activePlate: { id: string; name: string } | undefined;
+  if (raw.activePlate && typeof raw.activePlate === 'object') {
+    const ap = raw.activePlate as Record<string, unknown>;
+    if (typeof ap.id === 'string' && ap.id) {
+      activePlate = { id: ap.id, name: readPlateName(ap.name, 'Plate 1') };
+    }
+  }
+
+  const otherPlates: LoadedPlate[] = [];
+  if (Array.isArray(raw.plates)) {
+    const usedPlateIds = new Set<string>(activePlate ? [activePlate.id] : []);
+    raw.plates.forEach((entry, index) => {
+      if (!entry || typeof entry !== 'object') return;
+      const plate = entry as Partial<ProjectPlateRecord>;
+      if (!Array.isArray(plate.objects)) return;
+      let id = typeof plate.id === 'string' && plate.id ? plate.id : `plate_loaded_${index + 1}`;
+      while (usedPlateIds.has(id)) id = `${id}_${index + 1}`;
+      usedPlateIds.add(id);
+      otherPlates.push({
+        id,
+        name: readPlateName(plate.name, `Plate ${index + 2}`),
+        settings: sanitizeSettings(plate.settings),
+        objects: readProjectObjects(plate.objects),
+      });
+    });
+  }
+
+  return {
+    objects,
+    settings,
+    ...(activePlate ? { activePlate } : {}),
+    otherPlates,
+  };
+}

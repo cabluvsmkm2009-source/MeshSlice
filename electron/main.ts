@@ -1,0 +1,681 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  UpdateAsset,
+  Export3mfRequest,
+  ExternalSlicer,
+  FontFile,
+  ExternalSliceRequest,
+  ExternalSliceResponse,
+  ExportFile,
+  OpenedFile,
+  ObicoAction,
+  OpenedProject,
+  OpenScadRenderRequest,
+  PrinterAction,
+  PrinterActionResult,
+  PrinterConfig,
+  PrinterStatus,
+  PrinterTestResult,
+  PrinterWebcamResult,
+  SaveFilesResult,
+  SlicerDownloadInfo,
+  SlicerDownloadResult,
+} from '../src/shared/api';
+import type { ExternalEngine } from '../src/core/types';
+import { detectExternalSlicers, runExternalSlicer } from './external-slicer';
+import { downloadSlicer, slicerDownloadInfo } from './slicer-download';
+import { deleteFont, readFont, saveFont } from './fonts';
+import { parseStepInMain, setStepWasmPath } from './step';
+import { detectOpenScad, renderOpenScad } from './openscad';
+import { fetchPrinterStatus, fetchPrinterWebcam, printGcode, runPrinterAction, testPrinter } from './printer';
+import { listObicoPrinters, runObicoAction, testObico } from './obico';
+import { listSpoolmanSpools, testSpoolman, useSpoolman } from './spoolman';
+import {
+  checkForUpdate,
+  cleanUpdateParts,
+  downloadUpdate,
+  installUpdate,
+  installerExtensionError,
+  isAllowedUpdateUrl,
+  UpdateCheckGuard,
+} from './updater';
+import { buildPlate3mf } from './three-mf';
+import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
+import { isKnownProject, rememberProject } from './project-paths';
+import { readUpdateFeedUrl, saveUpdateFeedUrl } from './update-feed';
+
+const isDev = !!process.env.VITE_DEV_SERVER_URL;
+const devOrigin = isDev && process.env.VITE_DEV_SERVER_URL ? new URL(process.env.VITE_DEV_SERVER_URL).origin : '';
+const indexFile = path.join(__dirname, '..', 'dist', 'index.html');
+
+/** True only for the MeshSlice page: the dev server in development, or the built index.html. */
+function isAppUrl(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (isDev) return url.origin === devOrigin;
+  if (url.protocol !== 'file:') return false;
+  try {
+    return path.resolve(fileURLToPath(url)) === path.resolve(indexFile);
+  } catch {
+    return false;
+  }
+}
+
+// Set by the renderer when the plate has unsaved changes.
+let dirty = false;
+let forceClose = false;
+
+function createWindow(): void {
+  // A new window starts with a clean editor; flags from an earlier window do not carry over.
+  dirty = false;
+  forceClose = false;
+  const win = new BrowserWindow({
+    width: 1480,
+    height: 940,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: '#101319',
+    title: 'MeshSlice',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  if (isDev) {
+    win.loadURL(process.env.VITE_DEV_SERVER_URL as string);
+    win.webContents.openDevTools({ mode: 'detach' });
+  } else {
+    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  }
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  // The window shows only the MeshSlice page. A link, redirect or frame cannot load another page.
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!isAppUrl(url)) e.preventDefault();
+  });
+  win.webContents.on('will-redirect', (e, url) => {
+    if (!isAppUrl(url)) e.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault());
+
+  // Ask before a window with unsaved work is closed.
+  win.on('close', (e) => {
+    if (forceClose || !dirty) return;
+    e.preventDefault();
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Cancel', 'Close without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'MeshSlice',
+      message: 'You have unsaved changes.',
+      detail: 'Close the window and lose your changes?',
+    });
+    if (choice === 1) {
+      forceClose = true;
+      // The user chose to drop the changes, so the recovery copy goes too.
+      void clearRecovery(app.getPath('userData')).finally(() => {
+        if (!win.isDestroyed()) win.close();
+      });
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  registerIpc();
+  createWindow();
+  void cleanUpdateParts(path.join(app.getPath('userData'), 'updates'));
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// ---------------------------------------------------------------------------
+// IPC
+// ---------------------------------------------------------------------------
+
+function sha256File(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+async function readOpenedFiles(paths: string[]): Promise<OpenedFile[]> {
+  const files: OpenedFile[] = [];
+  for (const p of paths) {
+    const buf = await fs.readFile(p);
+    files.push({
+      name: path.basename(p),
+      ext: path.extname(p).slice(1).toLowerCase(),
+      data: new Uint8Array(buf),
+      path: p,
+    });
+  }
+  return files;
+}
+
+function registerIpc(): void {
+  // ---- STEP import ----
+
+  setStepWasmPath(path.join(__dirname, '..', 'dist', 'occt-import-js.wasm'));
+  ipcMain.handle('step:parse', (_e, name: string, data: Uint8Array) => parseStepInMain(name, data));
+
+  // ---- OpenSCAD ----
+
+  ipcMain.handle('openscad:detect', (_e, userPath: string) => detectOpenScad(userPath));
+  ipcMain.handle('openscad:render', (_e, req: OpenScadRenderRequest) => renderOpenScad(req));
+
+  // ---- File open/save dialogs ----
+
+  ipcMain.handle('dialog:openModels', async (): Promise<OpenedFile[]> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Import models',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '3D models', extensions: ['stl', 'obj', '3mf', 'step', 'stp', 'scad'] },
+        { name: 'STL', extensions: ['stl'] },
+        { name: 'OBJ', extensions: ['obj'] },
+        { name: '3MF', extensions: ['3mf'] },
+        { name: 'STEP', extensions: ['step', 'stp'] },
+        { name: 'OpenSCAD', extensions: ['scad'] },
+      ],
+    });
+    if (res.canceled) return [];
+    return readOpenedFiles(res.filePaths);
+  });
+
+  ipcMain.handle('dialog:openScad', async (): Promise<OpenedFile[]> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Open OpenSCAD file',
+      properties: ['openFile'],
+      filters: [{ name: 'OpenSCAD', extensions: ['scad'] }],
+    });
+    if (res.canceled) return [];
+    return readOpenedFiles(res.filePaths);
+  });
+
+  ipcMain.handle('dialog:saveGcode', async (_e, defaultName: string, content: string): Promise<string | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showSaveDialog(win ?? undefined!, {
+      title: 'Export G-code',
+      defaultPath: defaultName.endsWith('.gcode') ? defaultName : `${defaultName}.gcode`,
+      filters: [{ name: 'G-code', extensions: ['gcode'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    await fs.writeFile(res.filePath, content, 'utf8');
+    return res.filePath;
+  });
+
+  ipcMain.handle(
+    'dialog:saveBinary',
+    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj'): Promise<string | null> => {
+      const win = BrowserWindow.getFocusedWindow();
+      const ext = kind === 'obj' ? 'obj' : 'stl';
+      const label = ext === 'obj' ? 'OBJ' : 'STL';
+      const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj)$/i, '') || 'plate';
+      const res = await dialog.showSaveDialog(win ?? undefined!, {
+        title: `Export ${label}`,
+        defaultPath: `${base}.${ext}`,
+        filters: [{ name: label, extensions: [ext] }],
+      });
+      if (res.canceled || !res.filePath) return null;
+      await fs.writeFile(res.filePath, typeof data === 'string' ? data : Buffer.from(data));
+      return res.filePath;
+    },
+  );
+
+  ipcMain.handle('export:3mf', async (_e, defaultName: string, req: Export3mfRequest): Promise<string | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const base = String(defaultName || 'plate.3mf').replace(/\.3mf$/i, '') || 'plate';
+    const res = await dialog.showSaveDialog(win ?? undefined!, {
+      title: 'Export 3MF',
+      defaultPath: `${base}.3mf`,
+      filters: [{ name: '3MF', extensions: ['3mf'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    const objects = (req?.objects ?? []).map((o) => ({
+      name: String(o.name || 'Object'),
+      stl: o.stl,
+      settings: o.settings,
+      ...(typeof o.color === 'string' ? { color: o.color } : {}),
+      ...(Array.isArray(o.paint) ? { paint: o.paint } : {}),
+    }));
+    if (objects.length === 0) throw new Error('There is nothing to export.');
+    // OrcaSlicer reads Metadata/model_settings.config; PrusaSlicer reads Slic3r_PE_model.config.
+    const engine = req?.settings?.engine === 'orca' ? 'orca' : 'prusaslicer';
+    const buf = buildPlate3mf({ engine, objects, blockers: [], settings: req.settings });
+    await fs.writeFile(res.filePath, buf);
+    return res.filePath;
+  });
+
+  ipcMain.handle(
+    'dialog:saveFiles',
+    async (_e, _defaultName: string, files: ExportFile[]): Promise<SaveFilesResult | null> => {
+      const win = BrowserWindow.getFocusedWindow();
+      const res = await dialog.showOpenDialog(win ?? undefined!, {
+        title: 'Choose a folder for the exported files',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (res.canceled || res.filePaths.length === 0) return null;
+      const folder = res.filePaths[0];
+      let count = 0;
+      for (const f of files ?? []) {
+        const raw = path.basename(String(f.name || 'model.stl')).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'model.stl';
+        const name = raw.toLowerCase().endsWith('.stl') ? raw : `${raw}.stl`;
+        const stem = name.replace(/\.stl$/i, '');
+        let target = path.join(folder, name);
+        let n = 2;
+        for (;;) {
+          try {
+            await fs.access(target);
+            target = path.join(folder, `${stem}-${n}.stl`);
+            n++;
+          } catch {
+            break;
+          }
+        }
+        await fs.writeFile(target, Buffer.from(f.data));
+        count++;
+      }
+      return { folder, count };
+    },
+  );
+
+  ipcMain.handle('project:save', async (_e, defaultName: string, content: string): Promise<string | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const base = defaultName.replace(/\.(meshslice|json)$/i, '') || 'project';
+    const res = await dialog.showSaveDialog(win ?? undefined!, {
+      title: 'Save project',
+      defaultPath: `${base}.meshslice`,
+      filters: [{ name: 'MeshSlice project', extensions: ['meshslice'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    await fs.writeFile(res.filePath, content, 'utf8');
+    await rememberProject(app.getPath('userData'), res.filePath);
+    return res.filePath;
+  });
+
+  ipcMain.handle('project:open', async (): Promise<OpenedProject | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Open project',
+      properties: ['openFile'],
+      filters: [{ name: 'MeshSlice project', extensions: ['meshslice', 'json'] }],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const file = res.filePaths[0];
+    const content = await fs.readFile(file, 'utf8');
+    await rememberProject(app.getPath('userData'), file);
+    return { name: path.basename(file), path: file, content };
+  });
+
+  ipcMain.handle('project:openPath', async (_e, filePath: string): Promise<OpenedProject> => {
+    if (typeof filePath !== 'string' || !filePath) throw new Error('No project path was given.');
+    if (!(await isKnownProject(app.getPath('userData'), filePath))) {
+      throw new Error('MeshSlice opens recent projects only after you pick them once in the Open dialog. Use Open to find the file.');
+    }
+    const content = await fs.readFile(filePath, 'utf8');
+    return { name: path.basename(filePath), path: filePath, content };
+  });
+
+  ipcMain.handle('settings:import', async (): Promise<OpenedProject | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Import slicer profile',
+      properties: ['openFile'],
+      filters: [{ name: 'Slicer profile', extensions: ['ini', 'json'] }],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const file = res.filePaths[0];
+    const content = await fs.readFile(file, 'utf8');
+    return { name: path.basename(file), path: file, content };
+  });
+
+  ipcMain.handle('settings:export', async (_e, defaultName: string, content: string): Promise<string | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const base = String(defaultName || 'meshslice-settings').replace(/\.json$/i, '') || 'meshslice-settings';
+    const res = await dialog.showSaveDialog(win ?? undefined!, {
+      title: 'Export settings',
+      defaultPath: `${base}.json`,
+      filters: [{ name: 'Slicer settings', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    await fs.writeFile(res.filePath, content, 'utf8');
+    return res.filePath;
+  });
+
+  // ---- Unsaved changes ----
+
+  ipcMain.on('app:dirty', (_e, value: boolean) => {
+    dirty = Boolean(value);
+    if (!dirty) {
+      forceClose = false;
+      // Saved work or a newly opened project: no recovery copy is needed.
+      void clearRecovery(app.getPath('userData'));
+    }
+  });
+
+  ipcMain.handle('dialog:confirmDiscard', async (e, message: string): Promise<boolean> => {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
+    const res = await dialog.showMessageBox(win ?? undefined!, {
+      type: 'warning',
+      buttons: ['Cancel', 'Discard changes'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'MeshSlice',
+      message: String(message || 'Discard the unsaved changes?'),
+      detail: 'The unsaved changes cannot be restored.',
+    });
+    return res.response === 1;
+  });
+
+  // ---- Recovery copy of unsaved work ----
+
+  ipcMain.handle('recovery:save', async (_e, content: string): Promise<boolean> =>
+    saveRecovery(app.getPath('userData'), content),
+  );
+
+  ipcMain.handle('recovery:peek', async (): Promise<OpenedProject | null> => {
+    const dir = app.getPath('userData');
+    const content = await readRecovery(dir);
+    if (content === null) return null;
+    return { name: 'recovery.meshslice', path: recoveryPath(dir), content };
+  });
+
+  ipcMain.handle('recovery:clear', async (): Promise<void> => clearRecovery(app.getPath('userData')));
+
+  // ---- External slicers (OrcaSlicer / PrusaSlicer) ----
+
+  ipcMain.handle('slicer:detect', async (): Promise<ExternalSlicer[]> =>
+    detectExternalSlicers(app.getPath('userData')),
+  );
+
+  ipcMain.handle('slicer:run', async (_e, req: ExternalSliceRequest): Promise<ExternalSliceResponse> => {
+    try {
+      return await runExternalSlicer(req, app.getPath('userData'));
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  ipcMain.handle('slicer:downloads', async (): Promise<SlicerDownloadInfo[]> =>
+    slicerDownloadInfo(app.getPath('userData')),
+  );
+
+  let slicerDownloadRunning = false;
+  ipcMain.handle('slicer:download', async (e, engine: ExternalEngine): Promise<SlicerDownloadResult> => {
+    if (engine !== 'orca' && engine !== 'prusaslicer') {
+      return { ok: false, error: 'Unknown slicing engine.' };
+    }
+    if (slicerDownloadRunning) return { ok: false, error: 'A slicer download is already running.' };
+    slicerDownloadRunning = true;
+    const sender = e.sender;
+    try {
+      return await downloadSlicer(engine, {
+        userDataDir: app.getPath('userData'),
+        onProgress: (p) => {
+          if (!sender.isDestroyed()) sender.send('slicer:progress', p);
+        },
+      });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      slicerDownloadRunning = false;
+    }
+  });
+
+  // ---- Fonts for the Text tool ----
+
+  ipcMain.handle('font:open', async (): Promise<FontFile | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Add font',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Fonts', extensions: ['ttf', 'otf', 'woff'] },
+        { name: 'TrueType font', extensions: ['ttf'] },
+        { name: 'OpenType font', extensions: ['otf'] },
+        { name: 'WOFF web font', extensions: ['woff'] },
+      ],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const p = res.filePaths[0];
+    const data = await fs.readFile(p);
+    return saveFont(app.getPath('userData'), path.basename(p), new Uint8Array(data));
+  });
+
+  ipcMain.handle('font:read', async (_e, font: FontFile): Promise<Uint8Array> =>
+    readFont(app.getPath('userData'), font),
+  );
+
+  ipcMain.handle('font:delete', async (_e, font: FontFile): Promise<void> =>
+    deleteFont(app.getPath('userData'), font),
+  );
+
+  // ---- Printers (OctoPrint / Moonraker) ----
+
+  ipcMain.handle('printer:test', async (_e, cfg: PrinterConfig): Promise<PrinterTestResult> => testPrinter(cfg));
+
+  ipcMain.handle('printer:status', async (_e, cfg: PrinterConfig): Promise<PrinterStatus> =>
+    fetchPrinterStatus(cfg),
+  );
+
+  ipcMain.handle('printer:webcam', async (_e, cfg: PrinterConfig): Promise<PrinterWebcamResult> =>
+    fetchPrinterWebcam(cfg),
+  );
+
+  ipcMain.handle(
+    'printer:print',
+    async (_e, cfg: PrinterConfig, fileName: string, gcode: string): Promise<PrinterActionResult> => {
+      if (typeof gcode !== 'string' || !gcode) {
+        return { ok: false, error: 'There is no G-code to send. Slice the plate first.' };
+      }
+      return printGcode(cfg, String(fileName ?? ''), gcode);
+    },
+  );
+
+  ipcMain.handle(
+    'printer:action',
+    async (_e, cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult> => {
+      if (action !== 'pause' && action !== 'resume' && action !== 'cancel') {
+        return { ok: false, error: 'Unknown printer command.' };
+      }
+      return runPrinterAction(cfg, action);
+    },
+  );
+
+  // ---- Obico (optional failure detection link) ----
+
+  ipcMain.handle('obico:printers', async (_e, url: string, token: string) =>
+    listObicoPrinters(String(url ?? ''), String(token ?? '')),
+  );
+
+  ipcMain.handle('obico:test', async (_e, url: string, token: string): Promise<PrinterTestResult> =>
+    testObico(String(url ?? ''), String(token ?? '')),
+  );
+
+  ipcMain.handle(
+    'obico:action',
+    async (_e, cfg: PrinterConfig, action: ObicoAction): Promise<PrinterActionResult> => {
+      if (action !== 'mute' && action !== 'acknowledge') {
+        return { ok: false, error: 'Unknown Obico command.' };
+      }
+      return runObicoAction(cfg, action);
+    },
+  );
+
+  // ---- Spoolman (optional filament spool link) ----
+
+  ipcMain.handle('spoolman:test', async (_e, url: string): Promise<PrinterTestResult> =>
+    testSpoolman(String(url ?? '')),
+  );
+
+  ipcMain.handle('spoolman:spools', async (_e, url: string) => listSpoolmanSpools(String(url ?? '')));
+
+  ipcMain.handle('spoolman:use', async (_e, url: string, spoolId: string, grams: number) =>
+    useSpoolman(String(url ?? ''), String(spoolId ?? ''), Number(grams)),
+  );
+
+  // ---- App updates ----
+
+  const updatesDir = path.join(app.getPath('userData'), 'updates');
+  // The main process keeps the feed address, the checked update and the verified download.
+  // The renderer cannot name another address, checksum or file.
+  let checkedUpdate: { asset: UpdateAsset; version: string; host: string } | null = null;
+  let verifiedDownload: { filePath: string; version: string; sha256: string; host: string } | null = null;
+  const checkGuard = new UpdateCheckGuard();
+
+  ipcMain.handle('update:feedGet', async (): Promise<string> => readUpdateFeedUrl(app.getPath('userData')));
+
+  ipcMain.handle('update:feedSet', async (e, feedUrl: string): Promise<{ ok: boolean; url?: string; error?: string }> => {
+    const raw = String(feedUrl ?? '').trim();
+    if (!raw) return { ok: false, error: 'Set the update feed address first.' };
+    if (!isAllowedUpdateUrl(raw)) {
+      return { ok: false, error: 'The update feed address must start with https:// (http:// is allowed only for localhost).' };
+    }
+    // Show the parsed address, so hidden characters or line breaks cannot change the dialog text.
+    const normalized = new URL(raw).href;
+    const current = await readUpdateFeedUrl(app.getPath('userData'));
+    if (current === normalized) return { ok: true, url: current };
+    // A new feed address is a change of the update source: ask the user in a main-process dialog.
+    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
+    const choice = await dialog.showMessageBox(win ?? undefined!, {
+      type: 'question',
+      buttons: ['Cancel', 'Use this address'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'MeshSlice',
+      message: 'Use this update feed address?',
+      detail: `${normalized}\n\nMeshSlice will look for updates and download them from this server.`,
+    });
+    if (choice.response !== 1) {
+      return { ok: false, error: 'The update feed address was not changed.' };
+    }
+    if (!(await saveUpdateFeedUrl(app.getPath('userData'), normalized))) {
+      return { ok: false, error: 'The update feed address could not be saved.' };
+    }
+    // A check that is still running on the old feed must not store its result.
+    checkGuard.changed();
+    checkedUpdate = null;
+    verifiedDownload = null;
+    return { ok: true, url: normalized };
+  });
+
+  ipcMain.handle('update:check', async () => {
+    checkedUpdate = null;
+    verifiedDownload = null;
+    const token = checkGuard.start();
+    const feedUrl = await readUpdateFeedUrl(app.getPath('userData'));
+    const res = await checkForUpdate(feedUrl, app.getVersion());
+    // A confirmed feed change or a newer check makes this reply stale: keep no result.
+    if (!checkGuard.isCurrent(token)) return res;
+    if (res.ok && res.updateAvailable && res.asset && res.latestVersion) {
+      let host = '';
+      try {
+        host = new URL(res.asset.url).host;
+      } catch {
+        host = '';
+      }
+      checkedUpdate = { asset: res.asset, version: res.latestVersion, host };
+    }
+    return res;
+  });
+
+  ipcMain.handle('update:download', async (e) => {
+    const pending = checkedUpdate;
+    if (!pending) return { ok: false, error: 'Check for updates first, then download the new version.' };
+    verifiedDownload = null;
+    const sender = e.sender;
+    const res = await downloadUpdate(pending.asset, pending.version, updatesDir, (p) => {
+      if (!sender.isDestroyed()) sender.send('update:progress', p);
+    });
+    if (res.ok && res.filePath) {
+      verifiedDownload = {
+        filePath: res.filePath,
+        version: pending.version,
+        sha256: pending.asset.sha256,
+        host: pending.host,
+      };
+    }
+    return res;
+  });
+
+  ipcMain.handle('update:install', async () => {
+    const d = verifiedDownload;
+    if (!d) {
+      return { ok: false, error: 'Download the update first. MeshSlice installs only the update it downloaded and checked.' };
+    }
+    // The file must still be the exact file that passed the SHA-256 check after download.
+    let currentSha = '';
+    try {
+      currentSha = await sha256File(d.filePath);
+    } catch {
+      verifiedDownload = null;
+      return { ok: false, error: 'The downloaded update file was not found. Download the update again.' };
+    }
+    if (currentSha !== d.sha256) {
+      verifiedDownload = null;
+      return { ok: false, error: 'The downloaded update file changed after the download. Download the update again.' };
+    }
+    // Only the installer type for this system may run.
+    if (app.isPackaged) {
+      const extensionError = installerExtensionError(d.filePath, process.platform);
+      if (extensionError) return { ok: false, error: extensionError };
+    }
+    // The install closes MeshSlice and runs an installer: the user confirms it in a main-process dialog.
+    if (app.isPackaged && (process.platform === 'win32' || process.platform === 'linux')) {
+      const win = BrowserWindow.getFocusedWindow() ?? undefined;
+      const choice = await dialog.showMessageBox(win ?? undefined!, {
+        type: 'question',
+        buttons: ['Cancel', 'Install update'],
+        defaultId: 0,
+        cancelId: 0,
+        title: 'MeshSlice',
+        message: `Install MeshSlice ${d.version}?`,
+        detail: `The installer was downloaded from ${d.host || 'the update feed'} and passed its SHA-256 check. MeshSlice will close and start the installer.`,
+      });
+      if (choice.response !== 1) {
+        return { ok: false, canceled: true, error: 'The update install was canceled.' };
+      }
+    }
+    const res = installUpdate(d.filePath, {
+      updatesDir,
+      packaged: app.isPackaged,
+      platform: process.platform,
+      quit: () => {
+        // The renderer asked about unsaved work already; close without the close prompt.
+        forceClose = true;
+        app.quit();
+      },
+    });
+    if (res.ok) verifiedDownload = null;
+    return res;
+  });
+}

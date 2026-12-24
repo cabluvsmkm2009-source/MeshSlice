@@ -1,0 +1,10 @@
+STEP test fixtures, copied from the occt-import-js 0.0.23 test files
+(node_modules/occt-import-js/test/testfiles):
+
+- step-cube.step        cube-fcstd/cube.step           10 mm cube exported from FreeCAD (AP214)
+- step-rounded-cube.step rounded-cube/rounded-cube.step 10 mm cube with rounded edges (AP214)
+- step-cube-inch.step   cube-units/cube-in.step        cube with inch units (39.37 in = 1000 mm)
+- step-assembly.stp     cax-if/as1_pe_203.stp          CAx-IF STEP file library sample assembly (AP203)
+
+The CAx-IF samples come from https://www.cax-if.org/cax/cax_stepLib.php.
+occt-import-js is (c) its authors and licensed under LGPL-2.1; see the package for details.

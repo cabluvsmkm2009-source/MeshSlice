@@ -1,0 +1,63 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { ExternalSliceRequest, MeshSliceApi, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
+
+const api: MeshSliceApi = {
+  openModels: () => ipcRenderer.invoke('dialog:openModels'),
+  openScad: () => ipcRenderer.invoke('dialog:openScad'),
+  detectOpenScad: (userPath) => ipcRenderer.invoke('openscad:detect', userPath),
+  renderScad: (req) => ipcRenderer.invoke('openscad:render', req),
+  parseStep: (name, data) => ipcRenderer.invoke('step:parse', name, data),
+  saveGcode: (defaultName, content) => ipcRenderer.invoke('dialog:saveGcode', defaultName, content),
+  saveBinary: (defaultName, data, kind) => ipcRenderer.invoke('dialog:saveBinary', defaultName, data, kind),
+  save3mf: (defaultName, req) => ipcRenderer.invoke('export:3mf', defaultName, req),
+  saveFiles: (defaultName, files) => ipcRenderer.invoke('dialog:saveFiles', defaultName, files),
+  openFont: () => ipcRenderer.invoke('font:open'),
+  readFont: (font) => ipcRenderer.invoke('font:read', font),
+  deleteFont: (font) => ipcRenderer.invoke('font:delete', font),
+  detectSlicers: () => ipcRenderer.invoke('slicer:detect'),
+  runSlicer: (req: ExternalSliceRequest) => ipcRenderer.invoke('slicer:run', req),
+  slicerDownloads: () => ipcRenderer.invoke('slicer:downloads'),
+  downloadSlicer: (engine) => ipcRenderer.invoke('slicer:download', engine),
+  onSlicerProgress: (cb) => {
+    const listener = (_e: unknown, p: SlicerDownloadProgress) => cb(p);
+    ipcRenderer.on('slicer:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('slicer:progress', listener);
+    };
+  },
+  printerTest: (cfg) => ipcRenderer.invoke('printer:test', cfg),
+  printerStatus: (cfg) => ipcRenderer.invoke('printer:status', cfg),
+  printerWebcam: (cfg) => ipcRenderer.invoke('printer:webcam', cfg),
+  printerPrint: (cfg, fileName, gcode) => ipcRenderer.invoke('printer:print', cfg, fileName, gcode),
+  printerAction: (cfg, action) => ipcRenderer.invoke('printer:action', cfg, action),
+  obicoPrinters: (url, token) => ipcRenderer.invoke('obico:printers', url, token),
+  obicoTest: (url, token) => ipcRenderer.invoke('obico:test', url, token),
+  obicoAction: (cfg, action) => ipcRenderer.invoke('obico:action', cfg, action),
+  spoolmanTest: (url) => ipcRenderer.invoke('spoolman:test', url),
+  spoolmanSpools: (url) => ipcRenderer.invoke('spoolman:spools', url),
+  spoolmanUse: (url, spoolId, grams) => ipcRenderer.invoke('spoolman:use', url, spoolId, grams),
+  updateFeedGet: () => ipcRenderer.invoke('update:feedGet'),
+  updateFeedSet: (feedUrl) => ipcRenderer.invoke('update:feedSet', feedUrl),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateDownload: () => ipcRenderer.invoke('update:download'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
+  onUpdateProgress: (cb) => {
+    const listener = (_e: unknown, p: UpdateProgress) => cb(p);
+    ipcRenderer.on('update:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('update:progress', listener);
+    };
+  },
+  importSettings: () => ipcRenderer.invoke('settings:import'),
+  exportSettings: (defaultName, content) => ipcRenderer.invoke('settings:export', defaultName, content),
+  recoverySave: (content) => ipcRenderer.invoke('recovery:save', content),
+  recoveryPeek: () => ipcRenderer.invoke('recovery:peek'),
+  recoveryClear: () => ipcRenderer.invoke('recovery:clear'),
+  saveProject: (defaultName, content) => ipcRenderer.invoke('project:save', defaultName, content),
+  openProject: () => ipcRenderer.invoke('project:open'),
+  openProjectPath: (filePath) => ipcRenderer.invoke('project:openPath', filePath),
+  setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
+  confirmDiscard: (message) => ipcRenderer.invoke('dialog:confirmDiscard', message),
+};
+
+contextBridge.exposeInMainWorld('api', api);

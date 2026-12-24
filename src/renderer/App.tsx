@@ -1,0 +1,560 @@
+import { useEffect, useState } from 'react';
+import { useStore } from './store';
+import { Viewport } from './components/Viewport';
+import { LeftPanel } from './components/LeftPanel';
+import { RightPanel } from './components/RightPanel';
+import { PreviewPanel } from './components/PreviewPanel';
+import { PrintDialog } from './components/PrintDialog';
+import { RecoveryPrompt } from './components/RecoveryPrompt';
+import { getViewport } from './viewport/instance';
+import { SHAPE_LABELS } from './store';
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
+const PAINT_SWATCHES = ['#ffffff', '#1f2937', '#e5484d', '#f59e0b', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+
+function ToolBar() {
+  const tool = useStore((s) => s.tool);
+  const paintColor = useStore((s) => s.paintColor);
+  const setPaintColor = useStore((s) => s.setPaintColor);
+  const startTool = useStore((s) => s.startTool);
+  const gizmoMode = useStore((s) => s.gizmoMode);
+  const setGizmoMode = useStore((s) => s.setGizmoMode);
+  const applyTool = useStore((s) => s.applyTool);
+  const cancelTool = useStore((s) => s.cancelTool);
+  const measurePoints = useStore((s) => s.measurePoints);
+  const sketchPoints = useStore((s) => s.sketchPoints);
+  const extrudeSketch = useStore((s) => s.extrudeSketch);
+  const undoSketchPoint = useStore((s) => s.undoSketchPoint);
+  const clearMeasure = useStore((s) => s.clearMeasure);
+  const directSelection = useStore((s) => s.directSelection);
+  const applyDirectEdit = useStore((s) => s.applyDirectEdit);
+  const clearDirectSelection = useStore((s) => s.clearDirectSelection);
+  const setCutKeep = useStore((s) => s.setCutKeep);
+  const [sketchHeight, setSketchHeight] = useState(10);
+  const [directDist, setDirectDist] = useState(5);
+  const [directSize, setDirectSize] = useState(2);
+  if (!tool) return null;
+
+  if (tool.kind === 'paint') {
+    return (
+      <div className="toolbar">
+        <span className="toolbar-hint">
+          {tool.erase
+            ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
+            : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
+        </span>
+        <div className="swatches">
+          {PAINT_SWATCHES.map((c) => (
+            <button
+              key={c}
+              className={`swatch ${!tool.erase && paintColor === c ? 'active' : ''}`}
+              style={{ background: c }}
+              title={c}
+              onClick={() => {
+                setPaintColor(c);
+                startTool({ kind: 'paint', erase: false });
+              }}
+            />
+          ))}
+        </div>
+        <label className="toolbar-field">
+          Color
+          <input
+            type="color"
+            value={paintColor}
+            title="Paint color"
+            onChange={(e) => setPaintColor(e.target.value)}
+          />
+        </label>
+        <div className="seg compact">
+          <button className={`seg-btn ${!tool.erase ? 'active' : ''}`} onClick={() => startTool({ kind: 'paint', erase: false })}>
+            Paint
+          </button>
+          <button className={`seg-btn ${tool.erase ? 'active' : ''}`} onClick={() => startTool({ kind: 'paint', erase: true })}>
+            Erase
+          </button>
+        </div>
+        <button className="btn" onClick={cancelTool}>
+          Done
+        </button>
+      </div>
+    );
+  }
+
+  if (tool.kind === 'layflat') {
+    return (
+      <div className="toolbar">
+        <span className="toolbar-hint">Click a face on a model to lay it flat on the bed. The clicked face goes down.</span>
+        <button className="btn" onClick={cancelTool}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
+  if (tool.kind === 'measure') {
+    let hint = 'Click a point on a model or on the bed.';
+    if (measurePoints.length === 1) {
+      hint = 'Click a second point on a model or on the bed.';
+    } else if (measurePoints.length === 2) {
+      const [a, b] = measurePoints;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const dz = b[2] - a[2];
+      hint = `Distance: ${Math.hypot(dx, dy, dz).toFixed(2)} mm (X ${dx.toFixed(2)}, Y ${dy.toFixed(2)}, Z ${dz.toFixed(2)}). Click to start a new measurement.`;
+    }
+    return (
+      <div className="toolbar">
+        <span className="toolbar-hint">{hint}</span>
+        {measurePoints.length > 0 && (
+          <button className="btn" onClick={clearMeasure}>
+            Clear
+          </button>
+        )}
+        <button className="btn" onClick={cancelTool}>
+          Close
+        </button>
+      </div>
+    );
+  }
+
+  if (tool.kind === 'sketch') {
+    const n = sketchPoints.length;
+    const hint =
+      n === 0
+        ? 'Click on the bed to add the first corner of the sketch.'
+        : n < 3
+          ? `${n} corner${n === 1 ? '' : 's'}. Add at least 3 corners.`
+          : `${n} corners. Add more corners, undo one, or extrude the shape.`;
+    return (
+      <div className="toolbar">
+        <span className="toolbar-hint">{hint}</span>
+        <label className="toolbar-field">
+          Height
+          <input
+            type="number"
+            min={0.2}
+            max={1000}
+            step={1}
+            value={sketchHeight}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setSketchHeight(Math.max(0.2, Math.min(1000, v)));
+            }}
+          />
+          mm
+        </label>
+        <button className="btn" disabled={n === 0} onClick={undoSketchPoint}>
+          Undo point
+        </button>
+        <button className="btn primary" disabled={n < 3} onClick={() => extrudeSketch(sketchHeight)}>
+          Extrude
+        </button>
+        <button className="btn" onClick={cancelTool}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+
+  if (tool.kind === 'direct') {
+    const sel = directSelection;
+    return (
+      <div className="toolbar">
+        {!sel && (
+          <span className="toolbar-hint">
+            Click a flat face to extrude it. Click a sharp edge to chamfer or round it. Curved rims and linked edges pick the whole edge chain.
+          </span>
+        )}
+        {sel && sel.kind === 'face' && (
+          <>
+            <span className="toolbar-hint">
+              Face on {sel.objectName} · {sel.area.toFixed(1)} mm² · normal ({sel.normal.map((v) => v.toFixed(2)).join(', ')})
+            </span>
+            <label className="toolbar-field">
+              Distance
+              <input
+                type="number"
+                step={1}
+                value={directDist}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setDirectDist(v);
+                }}
+              />
+              mm
+            </label>
+            <button
+              className="btn primary"
+              onClick={() => applyDirectEdit('extrude', directDist)}
+              title="Push or pull the face along its normal. Positive goes out, negative goes in."
+            >
+              Extrude face
+            </button>
+          </>
+        )}
+        {sel && sel.kind === 'edge' && (
+          <>
+            <span className="toolbar-hint">
+              {(() => {
+                const edges = sel.edges ?? [sel.edge];
+                const total = edges.reduce((sum, e) => sum + e.length, 0);
+                return edges.length > 1
+                  ? `Edge chain on ${sel.objectName} · ${edges.length} edges · ${total.toFixed(1)} mm${edges.every((e) => e.convex) ? '' : ' · inner edges'}`
+                  : `Edge on ${sel.objectName} · ${sel.edge.length.toFixed(1)} mm${sel.edge.convex ? '' : ' · inner edge'}`;
+              })()}
+            </span>
+            <label className="toolbar-field">
+              Size
+              <input
+                type="number"
+                min={0.2}
+                step={0.5}
+                value={directSize}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setDirectSize(Math.max(0.2, v));
+                }}
+              />
+              mm
+            </label>
+            {(sel.edges ?? [sel.edge]).every((e) => e.convex) ? (
+              <>
+                <button
+                  className="btn primary"
+                  onClick={() => applyDirectEdit('chamfer', directSize)}
+                  title="Cut every edge of the pick flat, this size back on both faces"
+                >
+                  {(sel.edges?.length ?? 1) > 1 ? 'Chamfer edges' : 'Chamfer edge'}
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => applyDirectEdit('round', directSize)}
+                  title="Round every edge of the pick with this radius"
+                >
+                  {(sel.edges?.length ?? 1) > 1 ? 'Round edges' : 'Round edge'}
+                </button>
+              </>
+            ) : (
+              <span className="toolbar-hint">Inner edges cannot be chamfered or rounded. Pick an outer edge.</span>
+            )}
+          </>
+        )}
+        {sel && (
+          <button className="btn" onClick={clearDirectSelection} title="Clear the face or edge pick">
+            Clear pick
+          </button>
+        )}
+        <button className="btn" onClick={cancelTool}>
+          Done
+        </button>
+      </div>
+    );
+  }
+
+  const isCut = tool.kind === 'cut';
+  const isBlocker = tool.kind === 'blocker';
+  const cutKeep = tool.kind === 'cut' ? tool.keep ?? 'both' : 'both';
+  const hint = isCut
+    ? 'Move and turn the blue plane, then apply the cut. The arrow shows the + side.'
+    : isBlocker
+      ? 'Move, turn and resize the blocker over the overhang, then apply. Support will not print inside it.'
+      : tool.kind === 'boolean'
+        ? `${tool.op === 'add' ? 'Union' : tool.op === 'subtract' ? 'Subtract' : 'Intersect'} with ${
+            SHAPE_LABELS[tool.shape].toLowerCase()
+          }: move, turn and resize the shape, then apply.`
+        : '';
+  return (
+    <div className="toolbar">
+      <span className="toolbar-hint">{hint}</span>
+      <div className="seg compact">
+        <button className={`seg-btn ${gizmoMode === 'translate' ? 'active' : ''}`} onClick={() => setGizmoMode('translate')}>
+          Move
+        </button>
+        <button className={`seg-btn ${gizmoMode === 'rotate' ? 'active' : ''}`} onClick={() => setGizmoMode('rotate')}>
+          Turn
+        </button>
+        {!isCut && (
+          <button className={`seg-btn ${gizmoMode === 'scale' ? 'active' : ''}`} onClick={() => setGizmoMode('scale')}>
+            Size
+          </button>
+        )}
+      </div>
+      {isCut && (
+        <div className="seg compact">
+          <button
+            className={`seg-btn ${cutKeep === 'both' ? 'active' : ''}`}
+            onClick={() => setCutKeep('both')}
+            title="Keep both halves"
+          >
+            Both
+          </button>
+          <button
+            className={`seg-btn ${cutKeep === 'pos' ? 'active' : ''}`}
+            onClick={() => setCutKeep('pos')}
+            title="Keep only the half on the + side (the arrow side)"
+          >
+            Keep +
+          </button>
+          <button
+            className={`seg-btn ${cutKeep === 'neg' ? 'active' : ''}`}
+            onClick={() => setCutKeep('neg')}
+            title="Keep only the half on the - side (against the arrow)"
+          >
+            Keep −
+          </button>
+        </div>
+      )}
+      <button className="btn primary" onClick={applyTool}>
+        {isCut ? 'Apply cut' : isBlocker ? 'Add blocker' : 'Apply'}
+      </button>
+      <button className="btn" onClick={cancelTool}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+function EmptyHint() {
+  const importFiles = useStore((s) => s.importFiles);
+  const addShape = useStore((s) => s.addShape);
+  const onImport = async () => {
+    const files = await window.api.openModels();
+    if (files.length) importFiles(files);
+  };
+  return (
+    <div className="empty">
+      <div className="empty-card">
+        <div className="empty-title">Start with a model</div>
+        <p className="muted small">
+          Import an STL, OBJ, 3MF, STEP or OpenSCAD file, or add a shape on the plate. Edit it, then slice and preview the toolpaths.
+        </p>
+        <div className="empty-actions">
+          <button className="btn primary" onClick={onImport}>
+            Import model
+          </button>
+          <button className="btn" onClick={() => addShape('box')}>
+            Add box
+          </button>
+          <button className="btn" onClick={() => addShape('cylinder')}>
+            Add cylinder
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const objects = useStore((s) => s.objects);
+  const mode = useStore((s) => s.mode);
+  const activeTool = useStore((s) => s.tool);
+  const busyText = useStore((s) => s.busyText);
+  const setMode = useStore((s) => s.setMode);
+  const preview = useStore((s) => s.preview);
+  const busy = useStore((s) => s.busy);
+  const notice = useStore((s) => s.notice);
+  const setNotice = useStore((s) => s.setNotice);
+  const sliceNow = useStore((s) => s.sliceNow);
+  const importFiles = useStore((s) => s.importFiles);
+  const exportModelStl = useStore((s) => s.exportModelStl);
+  const exportGcode = useStore((s) => s.exportGcode);
+  const openProject = useStore((s) => s.openProject);
+  const openProjectPath = useStore((s) => s.openProjectPath);
+  const saveProject = useStore((s) => s.saveProject);
+  const selectedId = useStore((s) => s.selectedId);
+  const selectedCount = useStore((s) => s.selectedIds.length);
+  const recentProjects = useStore((s) => s.recentProjects);
+  const dirty = useStore((s) => s.dirty);
+  const undo = useStore((s) => s.undo);
+  const redo = useStore((s) => s.redo);
+  const canUndo = useStore((s) => s.past.length > 0);
+  const canRedo = useStore((s) => s.future.length > 0);
+  const [printOpen, setPrintOpen] = useState(false);
+  const checkRecovery = useStore((s) => s.checkRecovery);
+
+  useEffect(() => {
+    void checkRecovery();
+  }, [checkRecovery]);
+
+  // Check the update feed once at start when an address is set. The main process uses its own saved address.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const st = useStore.getState();
+      if (st.updateAutoCheck && st.updateFeedUrl.trim()) void st.checkForUpdate(true);
+    }, 1500);
+    return () => clearTimeout(t);
+    // Only at start: typing a new address must not run a check on every key.
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), notice.kind === 'error' ? 9000 : 6000);
+    return () => clearTimeout(t);
+  }, [notice, setNotice]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
+      const st = useStore.getState();
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) st.redo();
+        else st.undo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        st.redo();
+        return;
+      }
+      if (e.key === 'Escape' && st.tool) st.cancelTool();
+      if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedIds.length > 0 && st.mode === 'model' && !st.tool) {
+        st.removeMany(st.selectedIds);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const onImport = async () => {
+    const files = await window.api.openModels();
+    if (files.length) importFiles(files);
+  };
+
+  return (
+    <div className="app">
+      <header className={`topbar ${IS_MAC ? 'mac' : ''}`}>
+        <div className="brand">
+          <span className="brand-mark" />
+          MeshSlice
+        </div>
+        <div className="topbar-group">
+          <button className="btn" onClick={undo} disabled={!canUndo} title="Undo the last change (Ctrl+Z)">
+            Undo
+          </button>
+          <button className="btn" onClick={redo} disabled={!canRedo} title="Redo the change (Ctrl+Shift+Z)">
+            Redo
+          </button>
+          <button className="btn" onClick={onImport} disabled={busy}             title="Import an STL, OBJ, 3MF, STEP or OpenSCAD model. A 3MF project opens with its plates, colors and settings.">
+            Import
+          </button>
+          <button className="btn" onClick={() => openProject()} disabled={busy} title="Open a saved MeshSlice project">
+            Open
+          </button>
+          <button className="btn" onClick={() => saveProject()} disabled={busy} title={dirty ? 'Save the plate and settings as a project (unsaved changes)' : 'Save the plate and settings as a project'}>
+            Save{dirty ? ' •' : ''}
+          </button>
+          {recentProjects.length > 0 && (
+            <select
+              className="recent-select"
+              value=""
+              onChange={(e) => {
+                const p = e.target.value;
+                if (p) openProjectPath(p);
+              }}
+              title="Open a recent project"
+            >
+              <option value="">Recent…</option>
+              {recentProjects.map((p) => (
+                <option key={p} value={p} title={p}>
+                  {p.split(/[\\/]/).pop()}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="btn" onClick={() => exportModelStl()} disabled={busy || objects.length === 0}>
+            Export STL
+          </button>
+          <button className="btn" onClick={() => exportGcode()} disabled={busy || objects.length === 0}>
+            Export G-code
+          </button>
+        </div>
+        <div className="spacer" />
+        <div className="seg tabs">
+          <button className={`seg-btn ${mode === 'model' ? 'active' : ''}`} onClick={() => setMode('model')}>
+            Model
+          </button>
+          <button
+            className={`seg-btn ${mode === 'preview' ? 'active' : ''}`}
+            onClick={() => preview && setMode('preview')}
+            disabled={!preview}
+            title={preview ? 'Show toolpaths' : 'Slice first'}
+          >
+            Preview
+          </button>
+        </div>
+        <button
+          className="btn"
+          onClick={() => setPrintOpen(true)}
+          disabled={busy}
+          title="Connect a printer and send the sliced plate"
+        >
+          Print…
+        </button>
+        <button className="btn" onClick={() => getViewport()?.resetView()} title="Reset the camera">
+          Reset view
+        </button>
+        <button className="btn primary slice-btn" onClick={() => sliceNow()} disabled={busy || objects.length === 0}>
+          {busy ? (
+            <>
+              <span className="spinner" /> {busyText ? 'Working…' : 'Slicing…'}
+            </>
+          ) : (
+            'Slice'
+          )}
+        </button>
+      </header>
+
+      <div className="body">
+        <LeftPanel />
+        <main className="stage">
+          <Viewport />
+          {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
+          {mode === 'model' && <ToolBar />}
+          {mode === 'preview' && <PreviewPanel />}
+          {busy && (
+            <div className="busy-overlay">
+              <div className="busy-card">
+                <span className="spinner big" />
+                <div>
+                  <div className="busy-title">{busyText || 'Slicing the plate…'}</div>
+                  {!busyText && <div className="muted small">Building layers, walls, infill and G-code.</div>}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+        <RightPanel />
+      </div>
+
+      {notice && (
+        <div className={`toast ${notice.kind}`}>
+          <span>{notice.text}</span>
+          <button className="icon-btn" onClick={() => setNotice(null)}>
+            ✕
+          </button>
+        </div>
+      )}
+
+      {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
+      <RecoveryPrompt />
+
+      <footer className="statusbar">
+        <span>Left-drag: orbit</span>
+        <span>Right-drag: pan</span>
+        <span>Scroll: zoom</span>
+        <span>Click: select</span>
+        <span>Shift-click: add to selection</span>
+        {mode === 'model' && selectedId && <span>Delete: remove</span>}
+        <span className="status-right">
+          {selectedCount > 1 ? `${selectedCount} selected · ` : ''}
+          {objects.length} object{objects.length === 1 ? '' : 's'} on the plate
+        </span>
+      </footer>
+    </div>
+  );
+}

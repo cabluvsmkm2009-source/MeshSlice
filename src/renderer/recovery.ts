@@ -1,0 +1,122 @@
+// Recovery copy of unsaved work: written in the background, read once at the next start.
+import { serializeProject, type ProjectExtra } from '../core/project';
+import { makeRecoveryText } from '../shared/recovery';
+import type { AppState } from './store-types';
+
+// ---- Recovery copy of unsaved work ----
+
+const RECOVERY_DELAY_MS = 2500;
+
+/** The store, set once by store.ts so this module has no import back to the store. */
+interface RecoveryStore {
+  getState: () => AppState;
+  setState: (partial: Partial<AppState>) => void;
+  subscribe: (listener: (s: AppState, prev: AppState) => void) => () => void;
+}
+let storeRef: RecoveryStore | null = null;
+
+export function setRecoveryStore(store: RecoveryStore): void {
+  storeRef = store;
+}
+let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+let recoveryBusy = false;
+let recoveryAgain = false;
+let recoveryWarned = false;
+
+function projectExtraOf(st: Pick<AppState, 'activePlateId' | 'activePlateName' | 'otherPlates'>): ProjectExtra {
+  return {
+    activePlate: { id: st.activePlateId, name: st.activePlateName.trim() || 'Plate' },
+    otherPlates: st.otherPlates.map((p) => ({ id: p.id, name: p.name, settings: p.settings, objects: p.objects })),
+  };
+}
+
+export function serializeCurrentProject(
+  st: Pick<AppState, 'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates'>,
+): string {
+  return serializeProject(st.objects, st.settings, projectExtraOf(st));
+}
+
+export function clearRecoveryCopy(): void {
+  if (recoveryTimer) clearTimeout(recoveryTimer);
+  recoveryTimer = null;
+  if (typeof window !== 'undefined' && window.api && typeof window.api.recoveryClear === 'function') {
+    void window.api.recoveryClear().catch(() => {});
+  }
+}
+
+/** Start a recovery save after a short quiet time. The store subscription calls this on changes. */
+export function scheduleRecoverySave(delayMs: number = RECOVERY_DELAY_MS): void {
+  if (recoveryTimer) clearTimeout(recoveryTimer);
+  recoveryTimer = setTimeout(() => {
+    recoveryTimer = null;
+    void writeRecoveryNow();
+  }, Math.max(0, delayMs));
+}
+
+/** Cancel a pending recovery save. */
+export function cancelRecoverySave(): void {
+  if (recoveryTimer) clearTimeout(recoveryTimer);
+  recoveryTimer = null;
+}
+
+function recoveryWriteFailed(): void {
+  if (recoveryWarned) return;
+  recoveryWarned = true;
+  storeRef?.setState({
+    notice: { kind: 'error', text: 'Could not write the crash recovery copy. Save the project to keep your work.' },
+  });
+}
+
+async function writeRecoveryNow(): Promise<void> {
+  if (typeof window === 'undefined' || !window.api || typeof window.api.recoverySave !== 'function') return;
+  if (recoveryBusy) {
+    recoveryAgain = true;
+    return;
+  }
+  const st = storeRef?.getState();
+  if (!st || !st.dirty) return;
+  recoveryBusy = true;
+  try {
+    const content = makeRecoveryText(st.projectName, serializeCurrentProject(st));
+    const ok = await window.api.recoverySave(content);
+    if (ok) recoveryWarned = false;
+    else recoveryWriteFailed();
+  } catch {
+    // A failed recovery save must not interrupt work; tell the user once.
+    recoveryWriteFailed();
+  } finally {
+    recoveryBusy = false;
+    if (recoveryAgain) {
+      recoveryAgain = false;
+      scheduleRecoverySave();
+    }
+  }
+}
+
+/** Write the recovery copy now and drop a pending timer. Used by tests. */
+export async function flushRecoverySave(): Promise<void> {
+  if (recoveryTimer) clearTimeout(recoveryTimer);
+  recoveryTimer = null;
+  await writeRecoveryNow();
+}
+
+
+export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS): () => void {
+  if (!storeRef) return () => {};
+  return storeRef.subscribe((s, prev) => {
+    const changed =
+      s.objects !== prev.objects ||
+      s.settings !== prev.settings ||
+      s.otherPlates !== prev.otherPlates ||
+      s.activePlateId !== prev.activePlateId ||
+      s.activePlateName !== prev.activePlateName ||
+      s.projectName !== prev.projectName;
+    if (!changed) return;
+    if (s.dirty) scheduleRecoverySave(delayMs);
+    else if (recoveryTimer) {
+      clearTimeout(recoveryTimer);
+      recoveryTimer = null;
+    }
+  });
+}
+

@@ -1,0 +1,360 @@
+// Build a 3MF plate file for OrcaSlicer / PrusaSlicer with per-object settings and support blockers.
+// PrusaSlicer reads Metadata/Slic3r_PE_model.config; OrcaSlicer reads Metadata/model_settings.config.
+// Object and paint colors are written as 3MF base materials (one material per triangle color).
+import type { ExternalEngine, InfillPattern, ObjectSettings, PrintSettings } from '../src/core/types';
+import { objectSettingsFrom } from '../src/core/types';
+import { stlToPositions } from '../src/core/stl';
+import { normalizeHex, triangleKey, type PaintTriangles } from '../src/core/paint';
+import { buildZip } from './zip';
+
+export interface MfObject {
+  name: string;
+  stl: Uint8Array;
+  settings?: Partial<ObjectSettings>;
+  /** Object base color (#rrggbb). */
+  color?: string;
+  /** Painted world-space triangles, each group with its own color (same space as the STL). */
+  paint?: PaintTriangles[];
+}
+
+export interface MfInput {
+  engine: ExternalEngine;
+  objects: MfObject[];
+  blockers: Uint8Array[];
+  settings: PrintSettings;
+}
+
+const PATTERN: Record<InfillPattern, string> = { lines: 'line', grid: 'grid', concentric: 'concentric' };
+
+/** Settings that differ from the plate settings, as option key -> text value for the given engine. */
+export function objectOverride(engine: ExternalEngine, obj: Partial<ObjectSettings> | undefined, plate: PrintSettings): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!obj) return out;
+  const base = objectSettingsFrom(plate);
+  const keys = engine === 'orca'
+    ? { perimeters: 'wall_loops', topLayers: 'top_shell_layers', bottomLayers: 'bottom_shell_layers', infillDensity: 'sparse_infill_density', infillPattern: 'sparse_infill_pattern' }
+    : { perimeters: 'perimeters', topLayers: 'top_solid_layers', bottomLayers: 'bottom_solid_layers', infillDensity: 'fill_density', infillPattern: 'fill_pattern' };
+  for (const field of ['perimeters', 'topLayers', 'bottomLayers'] as const) {
+    const v = obj[field];
+    if (v !== undefined && Math.round(v) !== Math.round(base[field])) out[keys[field]] = String(Math.round(v));
+  }
+  if (obj.infillDensity !== undefined && Math.round(obj.infillDensity) !== Math.round(base.infillDensity)) {
+    out[keys.infillDensity] = `${Math.round(obj.infillDensity)}%`;
+  }
+  if (obj.infillPattern !== undefined && obj.infillPattern !== base.infillPattern) {
+    out[keys.infillPattern] = PATTERN[obj.infillPattern];
+  }
+  return out;
+}
+
+/** Colors of the plate in tool order: each object base color, then its paint colors. */
+export function plateColors(objects: MfObject[]): string[] {
+  return planColors(objects).colors;
+}
+
+/** True when the plate needs a 3MF to carry settings, blockers or colors to the external slicer. */
+export function needsPlate3mf(objects: MfObject[], blockers: Uint8Array[], settings: PrintSettings): boolean {
+  if (blockers.length > 0) return true;
+  if (planColors(objects).colors.length > 1) return true;
+  return objects.some((o) => Object.keys(objectOverride('prusaslicer', o.settings, settings)).length > 0);
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const num = (n: number) => {
+  const v = Math.round(n * 10000) / 10000;
+  return Object.is(v, -0) ? '0' : String(v);
+};
+const IDENTITY = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1';
+const IDENTITY12 = '1 0 0 0 1 0 0 0 1 0 0 0';
+
+/** Shape of parsed binary STL: 9 floats (3 triangle corners) per triangle. */
+function tris(stl: Uint8Array): Float32Array {
+  return stlToPositions(stl);
+}
+
+function meshXml(positions: Float32Array, indent: string): string[] {
+  const L: string[] = [];
+  L.push(`${indent}<vertices>`);
+  for (let i = 0; i < positions.length; i += 3) {
+    L.push(`${indent} <vertex x="${num(positions[i])}" y="${num(positions[i + 1])}" z="${num(positions[i + 2])}"/>`);
+  }
+  L.push(`${indent}</vertices>`);
+  return L;
+}
+
+interface ObjectColor {
+  base: string | null;
+  /** Material index of the base color in the plate color table. */
+  baseIndex: number;
+  /** Painted triangles: triangleKey -> material index. */
+  paint: Map<string, number>;
+}
+
+interface ColorPlan {
+  /** Material colors in first-seen order (lower-case #rrggbb). Index i is tool i + 1. */
+  colors: string[];
+  objects: ObjectColor[];
+}
+
+/**
+ * Paint tree leaf for one extruder state (1-based: 1 = first filament, 2 = second, ...),
+ * in the Bambu/Orca/Prusa `paint_color` hex format. Nibbles are stored low first
+ * (the slicers read the string from right to left).
+ */
+export function encodePaintState(state: number): string {
+  const s = Math.max(1, Math.round(state));
+  let digits: number[];
+  if (s <= 2) digits = [s << 2];
+  else if (s <= 16) digits = [0xc, s - 3];
+  else {
+    const v = s - 17;
+    digits = [0xc, 0xe, v & 0xf, (v >> 4) & 0xf];
+  }
+  return digits
+    .map((d) => d.toString(16))
+    .reverse()
+    .join('');
+}
+
+/** Collect the base and paint colors of all objects, matched to mesh triangles by coordinates. */
+function planColors(objects: MfObject[]): ColorPlan {
+  const colors: string[] = [];
+  const indexOf = (hex: string): number => {
+    const i = colors.indexOf(hex);
+    if (i >= 0) return i;
+    colors.push(hex);
+    return colors.length - 1;
+  };
+  const plans = objects.map((o): ObjectColor => {
+    const base = normalizeHex(o.color);
+    const paint = new Map<string, number>();
+    if (!base) return { base: null, baseIndex: -1, paint };
+    const baseIndex = indexOf(base);
+    for (const g of o.paint ?? []) {
+      const hex = normalizeHex(g.color);
+      if (!hex || hex === base) continue;
+      const idx = indexOf(hex);
+      for (let i = 0; i + 8 < g.positions.length; i += 9) paint.set(triangleKey(g.positions, i), idx);
+    }
+    return { base, baseIndex, paint };
+  });
+  return { colors, objects: plans };
+}
+
+/** 3MF base materials group with one entry per plate color. */
+function materialsXml(plan: ColorPlan, id: number, indent: string): string[] {
+  if (plan.colors.length === 0) return [];
+  const L: string[] = [];
+  L.push(`${indent}<basematerials id="${id}">`);
+  plan.colors.forEach((hex, i) => {
+    L.push(`${indent} <base name="Color ${i + 1}" displaycolor="#${hex.slice(1).toUpperCase()}"/>`);
+  });
+  L.push(`${indent}</basematerials>`);
+  return L;
+}
+
+function trianglesXml(positions: Float32Array, indent: string, color?: ObjectColor, materialId?: number): string[] {
+  const L: string[] = [];
+  L.push(`${indent}<triangles>`);
+  const count = Math.floor(positions.length / 9);
+  for (let t = 0; t < count; t++) {
+    let extra = '';
+    if (color && materialId !== undefined && color.baseIndex >= 0) {
+      const idx = color.paint.get(triangleKey(positions, t * 9)) ?? color.baseIndex;
+      if (idx >= 0) {
+        // Base material color, and the extruder for the triangle (tool index + 1).
+        if (color.paint.size > 0 && color.paint.has(triangleKey(positions, t * 9))) {
+          extra += ` pid="${materialId}" pindex="${idx}"`;
+        }
+        const tool = idx + 1;
+        if (tool > 1) extra += ` paint_color="${encodePaintState(tool)}"`;
+      }
+    }
+    L.push(`${indent} <triangle v1="${t * 3}" v2="${t * 3 + 1}" v3="${t * 3 + 2}"${extra}/>`);
+  }
+  L.push(`${indent}</triangles>`);
+  return L;
+}
+
+const contentTypes = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+  ' <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+  ' <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>',
+  ' <Default Extension="config" ContentType="text/xml"/>',
+  '</Types>',
+  '',
+].join('\n');
+
+const rels = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+  ' <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>',
+  '</Relationships>',
+  '',
+].join('\n');
+
+/** PrusaSlicer 3MF: one mesh per plate object (model part then blocker parts); volumes split by triangle range. */
+function prusaFiles(input: MfInput): { model: string; config: string } {
+  const { objects, blockers, settings } = input;
+  const meshes = objects.map((o) => tris(o.stl));
+  const blockMeshes = blockers.map((b) => tris(b));
+  const colorPlan = planColors(objects);
+  const materialId = objects.length + 1;
+  const M: string[] = [];
+  M.push('<?xml version="1.0" encoding="UTF-8"?>');
+  M.push('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">');
+  M.push(' <metadata name="Application">MeshSlice</metadata>');
+  M.push(' <resources>');
+  M.push(...materialsXml(colorPlan, materialId, '  '));
+  const config: string[] = [];
+  config.push('<?xml version="1.0" encoding="UTF-8"?>');
+  config.push('<config>');
+  objects.forEach((o, i) => {
+    const parts = [meshes[i], ...blockMeshes];
+    let triOffset = 0;
+    const color = colorPlan.objects[i];
+    const colorAttrs = color.base ? ` pid="${materialId}" pindex="${color.baseIndex}"` : '';
+    M.push(`  <object id="${i + 1}" name="${esc(o.name)}" type="model"${colorAttrs}>`);
+    M.push('   <mesh>');
+    const all: number[] = [];
+    for (const p of parts) for (let k = 0; k < p.length; k++) all.push(p[k]);
+    const positions = Float32Array.from(all);
+    M.push(...meshXml(positions, '    '));
+    M.push(...trianglesXml(positions, '    ', color, materialId));
+    M.push('   </mesh>');
+    M.push('  </object>');
+
+    config.push(` <object id="${i + 1}">`);
+    config.push(`  <metadata type="object" key="name" value="${esc(o.name)}"/>`);
+    for (const [k, v] of Object.entries(objectOverride('prusaslicer', o.settings, settings))) {
+      config.push(`  <metadata type="object" key="${k}" value="${esc(v)}"/>`);
+    }
+    const addVolume = (positions: Float32Array, type: 'ModelPart' | 'SupportBlocker', name: string) => {
+      const count = Math.floor(positions.length / 9);
+      config.push(`  <volume firstid="${triOffset}" lastid="${triOffset + count - 1}">`);
+      config.push(`   <metadata type="volume" key="volume_type" value="${type}"/>`);
+      config.push(`   <metadata type="volume" key="name" value="${esc(name)}"/>`);
+      config.push(`   <metadata type="volume" key="matrix" value="${IDENTITY}"/>`);
+      config.push('  </volume>');
+      triOffset += count;
+    };
+    addVolume(parts[0], 'ModelPart', o.name);
+    blockMeshes.forEach((b, k) => addVolume(b, 'SupportBlocker', `Support blocker ${k + 1}`));
+    config.push(' </object>');
+  });
+  M.push(' </resources>');
+  M.push(' <build>');
+  objects.forEach((_, i) => M.push(`  <item objectid="${i + 1}"/>`));
+  M.push(' </build>');
+  M.push('</model>');
+  config.push('</config>');
+  return { model: M.join('\n') + '\n', config: config.join('\n') + '\n' };
+}
+
+/** OrcaSlicer 3MF: each part is its own mesh object; placed objects use components; parts carry the subtype. */
+function orcaFiles(input: MfInput): { model: string; config: string } {
+  const { objects, blockers, settings } = input;
+  const colorPlan = planColors(objects);
+  const parts: {
+    meshId: number;
+    name: string;
+    subtype: 'normal_part' | 'support_blocker';
+    positions: Float32Array;
+    /** Index of the plate object that owns this part; the model part carries its colors. */
+    owner: number | null;
+  }[] = [];
+  const placed: { topId: number; name: string; objSettings: Partial<ObjectSettings> | undefined; meshIds: number[] }[] = [];
+  let nextId = 1;
+  objects.forEach((o, oi) => {
+    const ids: number[] = [];
+    const modelPos = tris(o.stl);
+    parts.push({ meshId: nextId, name: o.name, subtype: 'normal_part', positions: modelPos, owner: oi });
+    ids.push(nextId++);
+    blockers.forEach((b, k) => {
+      parts.push({ meshId: nextId, name: `Support blocker ${k + 1}`, subtype: 'support_blocker', positions: tris(b), owner: null });
+      ids.push(nextId++);
+    });
+    placed.push({ topId: 0, name: o.name, objSettings: o.settings, meshIds: ids });
+  });
+  for (const p of placed) p.topId = nextId++;
+  const materialId = nextId++;
+
+  const M: string[] = [];
+  M.push('<?xml version="1.0" encoding="UTF-8"?>');
+  M.push('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">');
+  M.push(' <metadata name="Application">MeshSlice</metadata>');
+  M.push(' <resources>');
+  M.push(...materialsXml(colorPlan, materialId, '  '));
+  for (const part of parts) {
+    const color = part.owner !== null ? colorPlan.objects[part.owner] : undefined;
+    const colorAttrs = color?.base ? ` pid="${materialId}" pindex="${color.baseIndex}"` : '';
+    M.push(`  <object id="${part.meshId}" type="model"${colorAttrs}>`);
+    M.push('   <mesh>');
+    M.push(...meshXml(part.positions, '    '));
+    M.push(...trianglesXml(part.positions, '    ', color, materialId));
+    M.push('   </mesh>');
+    M.push('  </object>');
+  }
+  for (const p of placed) {
+    M.push(`  <object id="${p.topId}" type="model">`);
+    M.push('   <components>');
+    for (const id of p.meshIds) M.push(`    <component objectid="${id}" transform="${IDENTITY12}"/>`);
+    M.push('   </components>');
+    M.push('  </object>');
+  }
+  M.push(' </resources>');
+  M.push(' <build>');
+  for (const p of placed) M.push(`  <item objectid="${p.topId}" transform="${IDENTITY12}"/>`);
+  M.push(' </build>');
+  M.push('</model>');
+
+  const C: string[] = [];
+  C.push('<?xml version="1.0" encoding="UTF-8"?>');
+  C.push('<config>');
+  for (const p of placed) {
+    C.push(` <object id="${p.topId}">`);
+    C.push(`  <metadata key="name" value="${esc(p.name)}"/>`);
+    for (const [k, v] of Object.entries(objectOverride('orca', p.objSettings, settings))) {
+      C.push(`  <metadata key="${k}" value="${esc(v)}"/>`);
+    }
+    for (const id of p.meshIds) {
+      const part = parts.find((x) => x.meshId === id)!;
+      C.push(`  <part id="${id}" subtype="${part.subtype}">`);
+      C.push(`   <metadata key="name" value="${esc(part.name)}"/>`);
+      C.push(`   <metadata key="matrix" value="${IDENTITY}"/>`);
+      C.push('  </part>');
+    }
+    C.push(' </object>');
+  }
+  C.push(' <plate>');
+  C.push('  <metadata key="plater_id" value="1"/>');
+  C.push('  <metadata key="plater_name" value=""/>');
+  for (const p of placed) {
+    C.push('  <model_instance>');
+    C.push(`   <metadata key="object_id" value="${p.topId}"/>`);
+    C.push('   <metadata key="instance_id" value="0"/>');
+    C.push(`   <metadata key="identify_id" value="${p.topId}"/>`);
+    C.push('  </model_instance>');
+  }
+  C.push(' </plate>');
+  C.push(' <assemble>');
+  for (const p of placed) {
+    C.push(`  <assemble_item object_id="${p.topId}" instance_id="0" transform="${IDENTITY12}" offset="0 0 0"/>`);
+  }
+  C.push(' </assemble>');
+  C.push('</config>');
+  return { model: M.join('\n') + '\n', config: C.join('\n') + '\n' };
+}
+
+/** Build the 3MF file bytes for the plate. */
+export function buildPlate3mf(input: MfInput): Buffer {
+  const files = input.engine === 'orca' ? orcaFiles(input) : prusaFiles(input);
+  const configPath = input.engine === 'orca' ? 'Metadata/model_settings.config' : 'Metadata/Slic3r_PE_model.config';
+  return buildZip([
+    { name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
+    { name: '_rels/.rels', data: Buffer.from(rels, 'utf8') },
+    { name: '3D/3dmodel.model', data: Buffer.from(files.model, 'utf8') },
+    { name: configPath, data: Buffer.from(files.config, 'utf8') },
+  ]);
+}

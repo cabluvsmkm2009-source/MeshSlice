@@ -1,0 +1,67 @@
+import Module from 'manifold-3d';
+import { setKernel } from '../core/kernel';
+import { manifoldFromTriangles } from '../core/stl';
+import { slice, type SliceStats } from '../core/slicer';
+import type { ObjectSettings, PrintSettings } from '../core/types';
+import type { PaintTriangles } from '../core/paint';
+
+interface MeshData {
+  positions: Float32Array;
+  indices: Uint32Array;
+}
+
+interface SliceRequest {
+  id: number;
+  wasmUrl: string;
+  objects: (
+    MeshData & {
+      id: string;
+      name: string;
+      settings?: Partial<ObjectSettings>;
+      color?: string;
+      paint?: PaintTriangles[];
+    }
+  )[];
+  blockers: MeshData[];
+  settings: PrintSettings;
+}
+
+interface SliceReply {
+  id: number;
+  ok: boolean;
+  gcode?: string;
+  stats?: SliceStats;
+  error?: string;
+}
+
+let ready: Promise<void> | null = null;
+
+function initKernel(url: string): Promise<void> {
+  return Module({ locateFile: () => url }).then((wasm) => {
+    wasm.setup();
+    setKernel(wasm);
+  });
+}
+
+self.onmessage = async (e: MessageEvent<SliceRequest>) => {
+  const req = e.data;
+  const reply = (res: Omit<SliceReply, 'id'>) => (self as unknown as Worker).postMessage({ id: req.id, ...res });
+  try {
+    if (!ready) ready = initKernel(req.wasmUrl);
+    await ready;
+    const objects = req.objects.map((o) => {
+      const manifold = manifoldFromTriangles(o.positions, o.indices);
+      if (!manifold) throw new Error(`Object "${o.name}" is not a closed solid.`);
+      return { id: o.id, name: o.name, manifold, settings: o.settings, color: o.color, paint: o.paint };
+    });
+    const blockers = req.blockers.map((b) => {
+      const manifold = manifoldFromTriangles(b.positions, b.indices);
+      if (!manifold) throw new Error('A support blocker is not a closed solid.');
+      return manifold;
+    });
+    const res = slice(objects, req.settings, blockers);
+    reply({ ok: true, gcode: res.gcode, stats: res.stats });
+  } catch (err) {
+    reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+};

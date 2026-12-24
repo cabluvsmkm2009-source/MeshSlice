@@ -1,0 +1,781 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Manifold } from 'manifold-3d';
+import { manifoldPositions } from '../../core/stl';
+import { SHAPE_DIMS, type ShapeKind } from '../scene';
+import type { Vec3 } from '../../core/types';
+import type { GizmoMode, PendingXform, SceneObject, TransformUpdate } from '../store-types';
+import { syncOverlays } from './overlays';
+import { buildPreview, applyPreviewRange } from './preview';
+import { aimRay, directPickAt, layFlatPick, paintPick, pointerPoint, selectPick, type MeshLookup } from './picking';
+import { disposeChildren } from './dispose';
+import type { ViewportCallbacks, ViewportState } from './types';
+
+const RAD2DEG = 180 / Math.PI;
+const DEG2RAD = Math.PI / 180;
+
+function geometryFromManifold(m: Manifold): THREE.BufferGeometry {
+  const { positions, indices } = manifoldPositions(m);
+  const base = new THREE.BufferGeometry();
+  base.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  base.setIndex(new THREE.BufferAttribute(indices, 1));
+  const creased = toCreasedNormals(base, Math.PI / 5);
+  base.dispose();
+  return creased;
+}
+
+function shapeGeometry(kind: ShapeKind): THREE.BufferGeometry {
+  const d = SHAPE_DIMS[kind];
+  switch (kind) {
+    case 'box':
+      return new THREE.BoxGeometry(d[0], d[1], d[2]);
+    case 'cylinder':
+      return new THREE.CylinderGeometry(d[0] / 2, d[0] / 2, d[2], 48).rotateX(Math.PI / 2);
+    case 'sphere':
+      return new THREE.SphereGeometry(d[0] / 2, 32, 20);
+    case 'cone':
+      return new THREE.CylinderGeometry(0.05, d[0] / 2, d[2], 48).rotateX(Math.PI / 2);
+  }
+}
+
+const OP_COLORS: Record<string, string> = {
+  add: '#4ade80',
+  subtract: '#f87171',
+  intersect: '#60a5fa',
+  blocker: '#94a3b8',
+};
+
+const sameVec = (a: readonly number[], b: readonly number[], eps = 1e-6) =>
+  Math.abs(a[0] - b[0]) < eps && Math.abs(a[1] - b[1]) < eps && Math.abs(a[2] - b[2]) < eps;
+
+interface MeshEntry {
+  mesh: THREE.Mesh;
+  manifold: Manifold;
+  material: THREE.MeshStandardMaterial;
+  paint?: SceneObject['paint'];
+  paintMeshes: THREE.Mesh[];
+}
+
+export class Viewport3D {
+  private container: HTMLElement;
+  private callbacks: ViewportCallbacks;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private orbit: OrbitControls;
+  private gizmo: TransformControls;
+  private plateGroup = new THREE.Group();
+  private objectsGroup = new THREE.Group();
+  private previewGroup = new THREE.Group();
+  private overlayGroup = new THREE.Group();
+  private dirLight: THREE.DirectionalLight;
+  private meshes = new Map<string, MeshEntry>();
+  private selectionBox: THREE.Box3Helper;
+  private groupDrag: {
+    primaryId: string;
+    primaryPos: THREE.Vector3;
+    primaryQuat: THREE.Quaternion;
+    mode: GizmoMode;
+    items: Map<string, { pos: THREE.Vector3; quat: THREE.Quaternion }>;
+  } | null = null;
+  private groupDragIds = new Set<string>();
+  private operandMesh: THREE.Mesh | null = null;
+  private operandShape: ShapeKind | null = null;
+  private operandMat: THREE.MeshStandardMaterial | null = null;
+  private cutGroup: THREE.Group | null = null;
+  private attached: THREE.Object3D | null = null;
+  private attachedKind: 'object' | 'operand' | 'cut' | null = null;
+  private dragging = false;
+  private painting = false;
+  private paintStroke = 0;
+  private lastPaintKey = '';
+  private bedX = 0;
+  private bedY = 0;
+  private raycaster = new THREE.Raycaster();
+  private pointerDown: { x: number; y: number } | null = null;
+  private resizeObs: ResizeObserver;
+  private animId = 0;
+  private disposed = false;
+  private state: ViewportState | null = null;
+
+  constructor(container: HTMLElement, callbacks: ViewportCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    this.scene.background = new THREE.Color('#101319');
+    this.camera = new THREE.PerspectiveCamera(42, 1, 1, 10000);
+    this.camera.up.set(0, 0, 1);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    container.appendChild(this.renderer.domElement);
+
+    this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+    this.orbit.enableDamping = true;
+    this.orbit.dampingFactor = 0.08;
+    this.orbit.screenSpacePanning = true;
+    this.orbit.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+
+    const hemi = new THREE.HemisphereLight(0xdbe7ff, 0x1c2130, 1.15);
+    this.scene.add(hemi);
+    this.dirLight = new THREE.DirectionalLight(0xffffff, 2.4);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.set(2048, 2048);
+    this.dirLight.shadow.bias = -0.0004;
+    this.scene.add(this.dirLight);
+    this.scene.add(this.dirLight.target);
+    const fill = new THREE.DirectionalLight(0x8fb4ff, 0.55);
+    fill.position.set(-200, 300, 150);
+    this.scene.add(fill);
+
+    this.scene.add(this.plateGroup);
+    this.scene.add(this.objectsGroup);
+    this.scene.add(this.previewGroup);
+    this.previewGroup.visible = false;
+    this.scene.add(this.overlayGroup);
+
+    this.selectionBox = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0xffd166));
+    this.selectionBox.visible = false;
+    this.scene.add(this.selectionBox);
+
+    this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
+    this.gizmo.setSize(0.85);
+    const helper = this.gizmo.getHelper();
+    this.scene.add(helper);
+
+    this.gizmo.addEventListener('dragging-changed', (e) => {
+      const value = Boolean((e as unknown as { value: boolean }).value);
+      this.dragging = value;
+      this.orbit.enabled = !value;
+      if (value) this.startGroupDrag();
+      else {
+        if (!this.groupDrag) this.emitFromAttached();
+        this.finishGroupDrag();
+      }
+    });
+    this.gizmo.addEventListener('objectChange', () => this.emitFromAttached());
+
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    dom.addEventListener('pointermove', this.onPointerMove);
+    dom.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('pointercancel', this.onPointerCancel);
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.resizeObs = new ResizeObserver(() => this.resize());
+    this.resizeObs.observe(container);
+    this.resize();
+
+    const tick = () => {
+      if (this.disposed) return;
+      this.animId = requestAnimationFrame(tick);
+      this.orbit.update();
+      this.renderer.render(this.scene, this.camera);
+    };
+    tick();
+  }
+
+  private meshOf: MeshLookup = (id) => this.meshes.get(id)?.mesh;
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
+    this.pointerDown = { x: e.clientX, y: e.clientY };
+    if (this.state?.mode === 'model' && this.state.tool?.kind === 'paint') {
+      this.painting = true;
+      this.paintStroke++;
+      this.lastPaintKey = '';
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Capture is optional; painting still works inside the canvas.
+      }
+      this.paintAt(e);
+    }
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (this.painting) this.paintAt(e);
+  };
+
+  /** Raycast under the cursor and send the flat face around the hit triangle to the paint tool. */
+  private paintAt(e: PointerEvent): void {
+    const st = this.state;
+    if (!st || st.tool?.kind !== 'paint') return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    aimRay(this.raycaster, this.camera, rect, e.clientX, e.clientY);
+    const hit = paintPick(this.raycaster, st.objects, this.meshOf, st.paintColor, st.tool.erase);
+    if (!hit || hit.key === this.lastPaintKey) return;
+    this.lastPaintKey = hit.key;
+    this.callbacks.onPaint(hit.id, hit.tris, st.paintColor, st.tool.erase, this.paintStroke);
+  }
+
+  private endPaint(): void {
+    this.painting = false;
+    this.lastPaintKey = '';
+    this.pointerDown = null;
+  }
+
+  private onPointerCancel = (): void => {
+    if (this.painting) this.endPaint();
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (this.painting) {
+      this.endPaint();
+      try {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      } catch {
+        // Capture may already be gone.
+      }
+      return;
+    }
+    const down = this.pointerDown;
+    this.pointerDown = null;
+    if (!down || e.button !== 0 || this.dragging || !this.state) return;
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+    if (this.state.mode !== 'model') return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    aimRay(this.raycaster, this.camera, rect, e.clientX, e.clientY);
+    const st = this.state;
+    const toolKind = st.tool?.kind ?? null;
+    if (toolKind === 'paint') return;
+
+    if (toolKind === 'direct') {
+      const pick = directPickAt(this.raycaster, st.objects, this.meshOf, this.camera, rect, e.clientX, e.clientY);
+      if (pick) this.callbacks.onDirectPick(pick.objectId, pick.faceIndex, pick.point, pick.nearEdge);
+      return;
+    }
+
+    if (toolKind === 'layflat') {
+      const pick = layFlatPick(this.raycaster, st.objects, this.meshOf);
+      if (pick) this.callbacks.onLayFlat(pick.id, pick.normal);
+      return;
+    }
+
+    if (toolKind === 'measure' || toolKind === 'sketch') {
+      const point = pointerPoint(this.raycaster, st.objects, this.meshOf, this.bedX, this.bedY, toolKind === 'measure');
+      if (!point) return;
+      if (toolKind === 'measure') this.callbacks.onMeasurePoint(point);
+      else this.callbacks.onSketchPoint([point[0], point[1]]);
+      return;
+    }
+
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const id = selectPick(this.raycaster, st.objects, this.meshOf);
+    if (id) this.callbacks.onSelect(id, additive);
+    else if (!additive) this.callbacks.onSelect(null, false);
+  };
+
+  /** Capture the transforms of all selected objects when a group drag starts. */
+  private startGroupDrag(): void {
+    this.groupDrag = null;
+    this.groupDragIds.clear();
+    if (this.attachedKind !== 'object' || !this.state || !this.attached) return;
+    if (this.state.selectedIds.length < 2) return;
+    const items = new Map<string, { pos: THREE.Vector3; quat: THREE.Quaternion }>();
+    for (const id of this.state.selectedIds) {
+      const mesh = this.meshes.get(id)?.mesh;
+      if (!mesh) continue;
+      items.set(id, { pos: mesh.position.clone(), quat: mesh.quaternion.clone() });
+    }
+    const primaryId = this.attached.userData.objectId as string;
+    const primaryMesh = this.meshes.get(primaryId)?.mesh;
+    if (!primaryMesh || items.size < 2) return;
+    this.groupDrag = {
+      primaryId,
+      primaryPos: primaryMesh.position.clone(),
+      primaryQuat: primaryMesh.quaternion.clone(),
+      mode: this.state.gizmoMode,
+      items,
+    };
+    this.groupDragIds = new Set(items.keys());
+  }
+
+  /** Move or turn the other selected objects together with the primary object (live preview). */
+  private applyGroupDrag(): void {
+    const g = this.groupDrag;
+    const a = this.attached;
+    if (!g || !a) return;
+    if (g.mode === 'scale') return; // size changes apply to the primary object only
+    const dPos = a.position.clone().sub(g.primaryPos);
+    const dQuat = a.quaternion.clone().multiply(g.primaryQuat.clone().invert());
+    for (const [id, item] of g.items) {
+      if (id === g.primaryId) continue;
+      const mesh = this.meshes.get(id)?.mesh;
+      if (!mesh) continue;
+      if (g.mode === 'translate') {
+        mesh.position.copy(item.pos).add(dPos);
+      } else {
+        mesh.position.copy(item.pos).sub(g.primaryPos).applyQuaternion(dQuat).add(g.primaryPos);
+        mesh.quaternion.copy(dQuat.clone().multiply(item.quat));
+      }
+    }
+  }
+
+  /** Send the final transforms of all selected objects to the store as one undo step. */
+  private finishGroupDrag(): void {
+    const g = this.groupDrag;
+    if (!g) return;
+    const updates: TransformUpdate[] = [];
+    for (const id of g.items.keys()) {
+      const mesh = this.meshes.get(id)?.mesh;
+      if (!mesh) continue;
+      const e = new THREE.Euler().setFromQuaternion(mesh.quaternion, 'XYZ');
+      updates.push({
+        id,
+        position: [mesh.position.x, mesh.position.y, mesh.position.z],
+        rotation: [e.x * RAD2DEG, e.y * RAD2DEG, e.z * RAD2DEG],
+        scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
+      });
+    }
+    this.groupDrag = null;
+    this.groupDragIds.clear();
+    if (updates.length) this.callbacks.onTransformsChange(updates);
+  }
+
+  private emitFromAttached(): void {
+    const a = this.attached;
+    if (!a || !this.attachedKind) return;
+    if (this.groupDrag && this.attachedKind === 'object') {
+      this.applyGroupDrag();
+      return;
+    }
+    const xf: PendingXform = {
+      position: [a.position.x, a.position.y, a.position.z],
+      rotation: [a.rotation.x * RAD2DEG, a.rotation.y * RAD2DEG, a.rotation.z * RAD2DEG],
+      scale: [a.scale.x, a.scale.y, a.scale.z],
+    };
+    if (this.attachedKind === 'object') {
+      const id = a.userData.objectId as string;
+      if (id) this.callbacks.onObjectChange(id, xf);
+    } else {
+      this.callbacks.onPendingChange(xf);
+    }
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private frame(): void {
+    const cx = this.bedX / 2;
+    const cy = this.bedY / 2;
+    const r = Math.hypot(this.bedX, this.bedY) / 2;
+    const target = new THREE.Vector3(cx, cy, Math.min(24, this.bedY * 0.1));
+    const dir = new THREE.Vector3(0.42, -1.0, 0.8).normalize();
+    this.camera.position.copy(target).addScaledVector(dir, r * 2.95);
+    this.camera.near = Math.max(0.1, r * 0.02);
+    this.camera.far = r * 30;
+    this.camera.updateProjectionMatrix();
+    this.orbit.target.copy(target);
+    this.orbit.maxDistance = r * 8;
+    this.orbit.minDistance = 5;
+    this.orbit.update();
+    this.dirLight.position.set(cx + r * 0.45, cy - r * 0.75, r * 1.5);
+    this.dirLight.target.position.set(cx, cy, 0);
+    const cam = this.dirLight.shadow.camera;
+    cam.left = -r * 1.25;
+    cam.right = r * 1.25;
+    cam.top = r * 1.25;
+    cam.bottom = -r * 1.25;
+    cam.near = 1;
+    cam.far = r * 6;
+    cam.updateProjectionMatrix();
+  }
+
+  private buildPlate(bedX: number, bedY: number): void {
+    this.bedX = bedX;
+    this.bedY = bedY;
+    disposeChildren(this.plateGroup);
+
+    const bedMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(bedX, bedY),
+      new THREE.MeshStandardMaterial({ color: '#1a2030', roughness: 0.95, metalness: 0.05 }),
+    );
+    bedMesh.position.set(bedX / 2, bedY / 2, -0.25);
+    bedMesh.receiveShadow = true;
+    this.plateGroup.add(bedMesh);
+
+    const minor: number[] = [];
+    const major: number[] = [];
+    const pushLine = (arr: number[], x1: number, y1: number, x2: number, y2: number) => arr.push(x1, y1, 0.02, x2, y2, 0.02);
+    for (let x = 0; x <= bedX + 1e-6; x += 10) {
+      pushLine(Math.round(x) % 50 === 0 ? major : minor, x, 0, x, bedY);
+    }
+    for (let y = 0; y <= bedY + 1e-6; y += 10) {
+      pushLine(Math.round(y) % 50 === 0 ? major : minor, 0, y, bedX, y);
+    }
+    const mk = (arr: number[], color: string, opacity: number) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      return new THREE.LineSegments(
+        g,
+        new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }),
+      );
+    };
+    this.plateGroup.add(mk(minor, '#2a3345', 1));
+    this.plateGroup.add(mk(major, '#3c4c69', 1));
+
+    const border = [
+      0, 0, 0.03, bedX, 0, 0.03,
+      bedX, 0, 0.03, bedX, bedY, 0.03,
+      bedX, bedY, 0.03, 0, bedY, 0.03,
+      0, bedY, 0.03, 0, 0, 0.03,
+    ];
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(border, 3));
+    this.plateGroup.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: '#6b83ad' })));
+  }
+
+  // -------------------------------------------------------------------------
+  // Sync from store state
+  // -------------------------------------------------------------------------
+
+  sync(state: ViewportState): void {
+    this.state = state;
+    if (state.bedX !== this.bedX || state.bedY !== this.bedY) {
+      this.buildPlate(state.bedX, state.bedY);
+      this.frame();
+    }
+
+    const isModel = state.mode === 'model';
+    this.objectsGroup.visible = isModel;
+    this.previewGroup.visible = !isModel;
+    // With the paint tool, left-drag paints instead of turning the view. Right-drag and scroll still work.
+    const paintTool = state.tool?.kind === 'paint';
+    this.orbit.mouseButtons.LEFT = (paintTool ? -1 : THREE.MOUSE.ROTATE) as unknown as THREE.MOUSE;
+
+    // Objects
+    const seen = new Set<string>();
+    for (const obj of state.objects) {
+      seen.add(obj.id);
+      let entry = this.meshes.get(obj.id);
+      if (!entry || entry.manifold !== obj.manifold) {
+        const geometry = geometryFromManifold(obj.manifold);
+        if (entry) {
+          entry.mesh.geometry.dispose();
+          entry.mesh.geometry = geometry;
+          entry.manifold = obj.manifold;
+        } else {
+          const material = new THREE.MeshStandardMaterial({
+            color: obj.color,
+            roughness: 0.58,
+            metalness: 0.08,
+            emissive: new THREE.Color(obj.color),
+            emissiveIntensity: 0,
+          });
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.userData.objectId = obj.id;
+          this.objectsGroup.add(mesh);
+          entry = { mesh, manifold: obj.manifold, material, paintMeshes: [] };
+          this.meshes.set(obj.id, entry);
+        }
+      }
+      entry.mesh.visible = obj.visible;
+      entry.material.color.set(obj.color);
+      // Support blockers show as a see-through box.
+      const isBlocker = obj.blocker === true;
+      entry.material.transparent = isBlocker;
+      entry.material.opacity = isBlocker ? 0.35 : 1;
+      entry.material.depthWrite = !isBlocker;
+      const selected = state.selectedIds.includes(obj.id) || obj.id === state.selectedId;
+      entry.material.emissive.set(obj.color);
+      entry.material.emissiveIntensity = selected ? 0.22 : 0;
+      this.syncPaint(entry, obj, selected);
+      const isDragged = this.dragging && (this.attached === entry.mesh || this.groupDragIds.has(obj.id));
+      if (!isDragged) {
+        if (!sameVec([entry.mesh.position.x, entry.mesh.position.y, entry.mesh.position.z], obj.position)) {
+          entry.mesh.position.set(obj.position[0], obj.position[1], obj.position[2]);
+        }
+        const rot: Vec3 = [
+          entry.mesh.rotation.x * RAD2DEG,
+          entry.mesh.rotation.y * RAD2DEG,
+          entry.mesh.rotation.z * RAD2DEG,
+        ];
+        if (!sameVec(rot, obj.rotation, 1e-4)) {
+          entry.mesh.rotation.set(obj.rotation[0] * DEG2RAD, obj.rotation[1] * DEG2RAD, obj.rotation[2] * DEG2RAD, 'XYZ');
+        }
+        const sc: Vec3 = [entry.mesh.scale.x, entry.mesh.scale.y, entry.mesh.scale.z];
+        if (!sameVec(sc, obj.scale)) entry.mesh.scale.set(obj.scale[0], obj.scale[1], obj.scale[2]);
+      }
+    }
+    for (const [id, entry] of [...this.meshes]) {
+      if (!seen.has(id)) {
+        this.objectsGroup.remove(entry.mesh);
+        for (const child of entry.paintMeshes) {
+          child.geometry.dispose();
+          (child.material as THREE.Material).dispose();
+        }
+        entry.mesh.geometry.dispose();
+        entry.material.dispose();
+        this.meshes.delete(id);
+      }
+    }
+
+    // Selection box: one box around all selected objects.
+    const selEntry = state.selectedId ? this.meshes.get(state.selectedId) : undefined;
+    const union = new THREE.Box3();
+    for (const id of state.selectedIds) {
+      const e = this.meshes.get(id);
+      if (e && e.mesh.visible) union.expandByObject(e.mesh);
+    }
+    if (isModel && !union.isEmpty()) {
+      this.selectionBox.box.copy(union);
+      this.selectionBox.visible = true;
+    } else {
+      this.selectionBox.visible = false;
+    }
+
+    // Tools (boolean operand / cut plane)
+    let target: THREE.Object3D | null = null;
+    let kind: 'object' | 'operand' | 'cut' | null = null;
+    if (state.tool && state.tool.kind === 'boolean') {
+      const mesh = this.ensureOperand(state.tool.shape, state.tool.op);
+      this.ensureCut(false);
+      target = mesh;
+      kind = 'operand';
+    } else if (state.tool && state.tool.kind === 'blocker') {
+      const mesh = this.ensureOperand('box', 'blocker');
+      this.ensureCut(false);
+      target = mesh;
+      kind = 'operand';
+    } else if (state.tool && state.tool.kind === 'cut') {
+      const group = this.ensureCut(true);
+      target = group;
+      kind = 'cut';
+    } else {
+      this.ensureOperand(null, null);
+      this.ensureCut(false);
+    }
+    if (target && kind) {
+      const pending = state.pending;
+      const isDragged = this.dragging && this.attached === target;
+      if (!isDragged) {
+        if (!sameVec([target.position.x, target.position.y, target.position.z], pending.position)) {
+          target.position.set(pending.position[0], pending.position[1], pending.position[2]);
+        }
+        const rot: Vec3 = [
+          target.rotation.x * RAD2DEG,
+          target.rotation.y * RAD2DEG,
+          target.rotation.z * RAD2DEG,
+        ];
+        if (!sameVec(rot, pending.rotation, 1e-4)) {
+          target.rotation.set(
+            pending.rotation[0] * DEG2RAD,
+            pending.rotation[1] * DEG2RAD,
+            pending.rotation[2] * DEG2RAD,
+            'XYZ',
+          );
+        }
+        if (kind === 'operand') {
+          const sc: Vec3 = [target.scale.x, target.scale.y, target.scale.z];
+          if (!sameVec(sc, pending.scale)) target.scale.set(pending.scale[0], pending.scale[1], pending.scale[2]);
+        }
+      }
+      if (this.attached !== target) {
+        this.gizmo.attach(target);
+        this.attached = target;
+        this.attachedKind = kind;
+      }
+    } else {
+      const nextTarget = isModel && !state.tool && state.selectedId && selEntry && selEntry.mesh.visible ? selEntry.mesh : null;
+      if (this.attached !== nextTarget) {
+        if (nextTarget) this.gizmo.attach(nextTarget);
+        else this.gizmo.detach();
+        this.attached = nextTarget;
+        this.attachedKind = nextTarget ? 'object' : null;
+      }
+    }
+
+    // Gizmo mode
+    const wantMode: GizmoMode = state.tool?.kind === 'cut' && state.gizmoMode === 'scale' ? 'rotate' : state.gizmoMode;
+    const currentMode = (this.gizmo as unknown as { mode: string }).mode;
+    if (currentMode !== wantMode) this.gizmo.setMode(wantMode);
+    const helper = this.gizmo.getHelper();
+    helper.visible = this.attached !== null && isModel;
+
+    // Preview
+    buildPreview(this.previewGroup, state.preview);
+    if (state.preview && isModel === false) applyPreviewRange(this.previewGroup, state.previewLayer, state.showTravel);
+
+    // Measurement line and sketch polygon overlays (model mode only)
+    this.overlayGroup.visible = isModel;
+    syncOverlays(this.overlayGroup, state);
+  }
+
+  /** Paint areas are child meshes of the object, drawn a little in front of its surface. */
+  private syncPaint(entry: MeshEntry, obj: SceneObject, selected: boolean): void {
+    if (entry.paint !== obj.paint) {
+      for (const child of entry.paintMeshes) {
+        entry.mesh.remove(child);
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+      entry.paintMeshes = [];
+      entry.paint = obj.paint;
+      for (const group of obj.paint ?? []) {
+        if (group.positions.length < 9) continue;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(group.positions, 3));
+        geometry.computeVertexNormals();
+        const material = new THREE.MeshStandardMaterial({
+          color: group.color,
+          roughness: 0.58,
+          metalness: 0.08,
+          // Paint triangles keep their file winding, which a mesh repair may have flipped.
+          side: THREE.DoubleSide,
+          emissive: new THREE.Color(group.color),
+          emissiveIntensity: 0,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.renderOrder = 1;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.raycast = () => {};
+        entry.mesh.add(mesh);
+        entry.paintMeshes.push(mesh);
+      }
+    }
+    for (const child of entry.paintMeshes) {
+      (child.material as THREE.MeshStandardMaterial).emissiveIntensity = selected ? 0.22 : 0;
+      child.visible = obj.visible;
+    }
+  }
+
+  private ensureOperand(shape: ShapeKind | null, op: string | null): THREE.Mesh | null {
+    if (!shape || !op) {
+      if (this.operandMesh) {
+        this.scene.remove(this.operandMesh);
+        this.operandMesh.geometry.dispose();
+        this.operandMat?.dispose();
+        if (this.attached === this.operandMesh) {
+          this.gizmo.detach();
+          this.attached = null;
+          this.attachedKind = null;
+        }
+        this.operandMesh = null;
+        this.operandMat = null;
+        this.operandShape = null;
+      }
+      return null;
+    }
+    if (!this.operandMesh) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: OP_COLORS[op] ?? '#4ade80',
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        roughness: 0.4,
+        emissive: new THREE.Color(OP_COLORS[op] ?? '#4ade80'),
+        emissiveIntensity: 0.35,
+      });
+      const mesh = new THREE.Mesh(shapeGeometry(shape), mat);
+      mesh.renderOrder = 5;
+      this.scene.add(mesh);
+      this.operandMesh = mesh;
+      this.operandMat = mat;
+      this.operandShape = shape;
+    } else if (this.operandShape !== shape) {
+      this.operandMesh.geometry.dispose();
+      this.operandMesh.geometry = shapeGeometry(shape);
+      this.operandShape = shape;
+    }
+    if (this.operandMat) {
+      const c = OP_COLORS[op] ?? '#4ade80';
+      this.operandMat.color.set(c);
+      this.operandMat.emissive.set(c);
+    }
+    return this.operandMesh;
+  }
+
+  private ensureCut(show: boolean): THREE.Group | null {
+    if (!show) {
+      if (this.cutGroup) {
+        this.scene.remove(this.cutGroup);
+        disposeChildren(this.cutGroup);
+        if (this.attached === this.cutGroup) {
+          this.gizmo.detach();
+          this.attached = null;
+          this.attachedKind = null;
+        }
+        this.cutGroup = null;
+      }
+      return null;
+    }
+    if (!this.cutGroup) {
+      const group = new THREE.Group();
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(60, 60),
+        new THREE.MeshStandardMaterial({
+          color: '#38bdf8',
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          emissive: new THREE.Color('#38bdf8'),
+          emissiveIntensity: 0.3,
+        }),
+      );
+      plane.renderOrder = 4;
+      group.add(plane);
+      const edgeGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(60, 60));
+      group.add(new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: '#7dd3fc' })));
+      // Normal indicator (local +Z is the cut normal).
+      const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0), 22, 0x7dd3fc, 5, 3);
+      group.add(arrow);
+      this.scene.add(group);
+      this.cutGroup = group;
+    }
+    return this.cutGroup;
+  }
+
+  resetView(): void {
+    this.frame();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.animId);
+    this.resizeObs.disconnect();
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    dom.removeEventListener('pointermove', this.onPointerMove);
+    dom.removeEventListener('pointerup', this.onPointerUp);
+    dom.removeEventListener('pointercancel', this.onPointerCancel);
+    this.gizmo.detach();
+    this.gizmo.dispose();
+    this.orbit.dispose();
+    for (const entry of this.meshes.values()) {
+      for (const child of entry.paintMeshes) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+      entry.mesh.geometry.dispose();
+      entry.material.dispose();
+    }
+    this.meshes.clear();
+    this.renderer.dispose();
+    dom.remove();
+  }
+}

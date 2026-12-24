@@ -1,0 +1,238 @@
+// Import settings from PrusaSlicer .ini profiles, OrcaSlicer-style .json profiles
+// and MeshSlice settings files. Export writes the MeshSlice settings file.
+import { sanitizeSettings } from './project';
+import type { GcodeFlavor, InfillPattern, PrintSettings } from './types';
+
+export interface ImportedProfile {
+  /** Settings found in the file. Keys that are not found stay unchanged. */
+  patch: Partial<PrintSettings>;
+  /** Number of settings found. */
+  count: number;
+  /** Where the settings came from, for the notice text. */
+  source: string;
+}
+
+export const SETTINGS_FILE_FORMAT = 'meshslice-settings';
+
+const NO_SETTINGS =
+  'The file has no settings that MeshSlice can read. Use a PrusaSlicer .ini, an OrcaSlicer .json or a MeshSlice settings file.';
+
+/** JSON text with all current settings; Import profile reads it back. */
+export function exportSettingsText(settings: PrintSettings): string {
+  return JSON.stringify(
+    { format: SETTINGS_FILE_FORMAT, version: 1, savedAt: new Date().toISOString(), settings },
+    null,
+    2,
+  );
+}
+
+type Out = Record<string, unknown>;
+
+function num(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (Array.isArray(v)) return v.length > 0 ? num(v[0]) : null;
+  if (typeof v === 'string') {
+    const m = /-?\d+(?:\.\d+)?/.exec(v.trim());
+    return m ? Number(m[0]) : null;
+  }
+  return null;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function setNum(out: Out, key: keyof PrintSettings, v: unknown, lo: number, hi: number, allowZero = false): void {
+  const n = num(v);
+  if (n === null) return;
+  if (n <= 0 && !allowZero) return;
+  out[key] = clamp(n, lo, hi);
+}
+
+/** Speeds given as a percent ("50%") depend on another speed; leave those out. */
+function setSpeed(out: Out, key: keyof PrintSettings, v: unknown, lo: number, hi: number): void {
+  if (typeof v === 'string' && v.trim().endsWith('%')) return;
+  setNum(out, key, v, lo, hi);
+}
+
+function setBool(out: Out, key: keyof PrintSettings, v: unknown): void {
+  if (typeof v === 'boolean') {
+    out[key] = v;
+    return;
+  }
+  if (typeof v === 'number') {
+    out[key] = v !== 0;
+    return;
+  }
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (s === '1' || s === 'true' || s === 'yes' || s === 'on') out[key] = true;
+    else if (s === '0' || s === 'false' || s === 'no' || s === 'off') out[key] = false;
+  }
+}
+
+function pick(map: Map<string, unknown>, keys: string[]): unknown {
+  for (const k of keys) {
+    if (map.has(k)) return map.get(k);
+  }
+  return undefined;
+}
+
+function mapFlavor(v: unknown): GcodeFlavor | null {
+  const f = String(v ?? '')
+    .trim()
+    .toLowerCase();
+  if (f.startsWith('marlin')) return 'marlin';
+  if (f === 'klipper') return 'klipper';
+  if (f.startsWith('reprap')) return 'reprap';
+  return null;
+}
+
+function mapPattern(v: unknown): InfillPattern | null {
+  const p = String(v ?? '')
+    .trim()
+    .toLowerCase();
+  if (p === 'grid') return 'grid';
+  if (p === 'lines' || p === 'line' || p === 'rectilinear') return 'lines';
+  if (p === 'concentric') return 'concentric';
+  return null;
+}
+
+/** Map plain key/value pairs (from an .ini or a .json) to MeshSlice settings. */
+function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
+  const out: Out = {};
+
+  // Bed size: PrusaSlicer bed_shape "0x0,250x0,250x210,0x210" or OrcaSlicer printable_area ["0x0","256x0",...].
+  const shape = pick(map, ['bed_shape', 'printable_area']);
+  if (shape !== undefined) {
+    const text = Array.isArray(shape) ? shape.join(',') : String(shape);
+    let maxX = 0;
+    let maxY = 0;
+    for (const m of text.matchAll(/(-?\d+(?:\.\d+)?)x(-?\d+(?:\.\d+)?)/gi)) {
+      maxX = Math.max(maxX, Number(m[1]));
+      maxY = Math.max(maxY, Number(m[2]));
+    }
+    if (maxX > 0 && maxY > 0) {
+      out.bedX = clamp(maxX, 20, 2000);
+      out.bedY = clamp(maxY, 20, 2000);
+    }
+  }
+
+  setNum(out, 'bedZ', pick(map, ['max_print_height', 'printable_height']), 10, 2000);
+  setNum(out, 'nozzle', pick(map, ['nozzle_diameter']), 0.1, 2);
+  setNum(out, 'filamentDiameter', pick(map, ['filament_diameter']), 0.5, 5);
+
+  const flavor = mapFlavor(pick(map, ['gcode_flavor']));
+  if (flavor) out.flavor = flavor;
+
+  setNum(
+    out,
+    'nozzleTemp',
+    pick(map, ['first_layer_temperature', 'nozzle_temperature_initial_layer', 'temperature', 'nozzle_temperature']),
+    0,
+    400,
+    true,
+  );
+  setNum(
+    out,
+    'bedTemp',
+    pick(map, [
+      'first_layer_bed_temperature',
+      'bed_temperature',
+      'hot_plate_temp_initial_layer',
+      'hot_plate_temp',
+      'textured_plate_temp',
+    ]),
+    0,
+    200,
+    true,
+  );
+
+  const flow = num(pick(map, ['extrusion_multiplier', 'print_flow_ratio']));
+  if (flow !== null && flow > 0) out.flow = clamp(flow * 100, 10, 300);
+
+  setNum(out, 'layerHeight', pick(map, ['layer_height']), 0.02, 2);
+  setNum(out, 'firstLayerHeight', pick(map, ['first_layer_height', 'initial_layer_print_height']), 0.02, 2);
+  setNum(out, 'lineWidth', pick(map, ['line_width', 'extrusion_width']), 0.1, 2);
+  setNum(out, 'perimeters', pick(map, ['perimeters', 'wall_loops']), 0, 20, true);
+  setNum(out, 'topLayers', pick(map, ['top_solid_layers', 'top_shell_layers']), 0, 50, true);
+  setNum(out, 'bottomLayers', pick(map, ['bottom_solid_layers', 'bottom_shell_layers']), 0, 50, true);
+  setNum(out, 'infillDensity', pick(map, ['fill_density', 'sparse_infill_density']), 0, 100, true);
+
+  const pattern = mapPattern(pick(map, ['fill_pattern', 'sparse_infill_pattern']));
+  if (pattern) out.infillPattern = pattern;
+
+  setBool(out, 'support', pick(map, ['support_material', 'enable_support']));
+  setNum(out, 'brimWidth', pick(map, ['brim_width']), 0, 50, true);
+  setNum(out, 'skirtLoops', pick(map, ['skirts', 'skirt_loops']), 0, 10, true);
+  setNum(out, 'skirtDistance', pick(map, ['skirt_distance']), 0.5, 40);
+  // Adhesion only follows the profile when the profile states a brim or skirt.
+  const brim = num(pick(map, ['brim_width']));
+  const skirts = num(pick(map, ['skirts', 'skirt_loops']));
+  if (brim !== null && brim > 0) out.adhesion = 'brim';
+  else if (skirts !== null && skirts > 0) out.adhesion = 'skirt';
+
+  setSpeed(out, 'wallSpeed', pick(map, ['perimeter_speed', 'inner_wall_speed', 'outer_wall_speed']), 5, 600);
+  setSpeed(out, 'infillSpeed', pick(map, ['infill_speed', 'sparse_infill_speed']), 5, 600);
+  setSpeed(out, 'solidSpeed', pick(map, ['solid_infill_speed', 'internal_solid_infill_speed']), 5, 600);
+  setSpeed(out, 'firstLayerSpeed', pick(map, ['first_layer_speed', 'initial_layer_speed']), 5, 300);
+  setSpeed(out, 'travelSpeed', pick(map, ['travel_speed']), 20, 1000);
+  setNum(out, 'acceleration', pick(map, ['default_acceleration']), 100, 20000);
+
+  setNum(out, 'retractLength', pick(map, ['retract_length', 'retraction_length']), 0, 20, true);
+  setNum(out, 'retractSpeed', pick(map, ['retract_speed', 'retraction_speed']), 5, 200);
+  setNum(out, 'zHop', pick(map, ['retract_lift', 'z_hop']), 0, 10, true);
+  setNum(out, 'retractMinTravel', pick(map, ['retract_before_travel', 'retraction_minimum_travel']), 0, 50, true);
+
+  return out as Partial<PrintSettings>;
+}
+
+/** Read a settings file. Accepts MeshSlice settings JSON, OrcaSlicer-style JSON, and PrusaSlicer-style .ini text. */
+export function parseProfileFile(text: string, _fileName = ''): ImportedProfile {
+  const src = String(text ?? '').trim();
+  if (!src) throw new Error('The file is empty.');
+
+  if (src.startsWith('{')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(src);
+    } catch {
+      throw new Error('The file is not valid JSON.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(NO_SETTINGS);
+    const rec = parsed as Record<string, unknown>;
+    if (rec.format === SETTINGS_FILE_FORMAT) {
+      const settings = sanitizeSettings(rec.settings);
+      const patch: Partial<PrintSettings> = { ...settings };
+      // The engine and the slicer program path belong to the machine, not to the settings file.
+      delete patch.engine;
+      delete patch.externalPath;
+      return { patch, count: Object.keys(patch).length, source: 'MeshSlice settings' };
+    }
+    const map = new Map<string, unknown>();
+    for (const [k, v] of Object.entries(rec)) {
+      if (v !== null && typeof v === 'object' && !Array.isArray(v)) continue;
+      map.set(k.toLowerCase(), v);
+    }
+    const patch = mapSettings(map);
+    const count = Object.keys(patch).length;
+    if (count === 0) throw new Error(NO_SETTINGS);
+    return { patch, count, source: 'OrcaSlicer profile' };
+  }
+
+  const map = new Map<string, unknown>();
+  for (const raw of src.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('[')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim().toLowerCase();
+    const value = line.slice(eq + 1).trim();
+    if (key && !map.has(key)) map.set(key, value);
+  }
+  const patch = mapSettings(map);
+  const count = Object.keys(patch).length;
+  if (count === 0) throw new Error(NO_SETTINGS);
+  return { patch, count, source: 'PrusaSlicer profile' };
+}

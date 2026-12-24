@@ -415,6 +415,14 @@ export default function App() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedIds.length > 0 && st.mode === 'model' && !st.tool) {
         st.removeMany(st.selectedIds);
       }
+      // F puts the selected object in full view (the whole plate when nothing is selected).
+      if ((e.key === 'f' || e.key === 'F') && !mod && !e.altKey && st.mode === 'model') {
+        const vp = getViewport();
+        if (vp) {
+          e.preventDefault();
+          vp.focusSelection();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -550,6 +558,7 @@ export default function App() {
         <span>Click: select</span>
         <span>Shift-click: add to selection</span>
         {mode === 'model' && selectedId && <span>Delete: remove</span>}
+        {mode === 'model' && selectedId && <span>F: focus selection</span>}
         <span className="status-right">
           {selectedCount > 1 ? `${selectedCount} selected · ` : ''}
           {objects.length} object{objects.length === 1 ? '' : 's'} on the plate

@@ -11,6 +11,7 @@ import { syncOverlays } from './overlays';
 import { buildPreview, applyPreviewRange } from './preview';
 import { aimRay, directPickAt, layFlatPick, paintPick, pointerPoint, selectPick, type MeshLookup } from './picking';
 import { disposeChildren } from './dispose';
+import { fitCamera } from './focus';
 import type { ViewportCallbacks, ViewportState } from './types';
 
 const RAD2DEG = 180 / Math.PI;
@@ -752,6 +753,41 @@ export class Viewport3D {
 
   resetView(): void {
     this.frame();
+  }
+
+  /** Put the selected objects in full view. With no selection, frame the whole plate. */
+  focusSelection(): void {
+    const state = this.state;
+    if (!state) return;
+    const ids = state.selectedIds.length > 0 ? state.selectedIds : state.selectedId ? [state.selectedId] : [];
+    const box = new THREE.Box3();
+    let found = false;
+    for (const id of ids) {
+      const entry = this.meshes.get(id);
+      if (!entry || !entry.mesh.visible) continue;
+      entry.mesh.updateWorldMatrix(true, false);
+      box.expandByObject(entry.mesh);
+      found = true;
+    }
+    if (!found) {
+      this.frame();
+      return;
+    }
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const fit = fitCamera(sphere.radius, this.camera.fov, this.camera.aspect, Math.hypot(this.bedX, this.bedY) / 2);
+    // Keep the current view direction, so the camera does not turn around.
+    const dir = this.camera.position.clone().sub(this.orbit.target);
+    if (dir.lengthSq() < 1e-8) dir.set(0.42, -1.0, 0.8);
+    dir.normalize();
+    const target = sphere.center.clone();
+    this.camera.position.copy(target).addScaledVector(dir, fit.distance);
+    this.camera.near = fit.near;
+    this.camera.far = fit.far;
+    this.camera.updateProjectionMatrix();
+    this.orbit.target.copy(target);
+    this.orbit.minDistance = fit.minDistance;
+    this.orbit.maxDistance = fit.maxDistance;
+    this.orbit.update();
   }
 
   dispose(): void {

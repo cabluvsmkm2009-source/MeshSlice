@@ -1,8 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type ShapeKind } from '../store';
 import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
 import type { InfillPattern, Vec3 } from '../../core/types';
+
+type RailIconName = 'import' | 'scene' | 'add' | 'transform' | 'edit' | 'tools' | 'export' | 'updates';
+
+const RAIL_ICONS: Record<RailIconName, ReactNode> = {
+  import: (
+    <>
+      <path d="M12 4v10" />
+      <path d="M8 10l4 4 4-4" />
+      <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+    </>
+  ),
+  scene: (
+    <>
+      <path d="M12 3l9 5-9 5-9-5 9-5z" />
+      <path d="M3 14l9 5 9-5" />
+    </>
+  ),
+  add: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+      <path d="M12 8v8" />
+      <path d="M8 12h8" />
+    </>
+  ),
+  transform: (
+    <>
+      <path d="M12 3v18" />
+      <path d="M3 12h18" />
+      <path d="M9 6l3-3 3 3" />
+      <path d="M9 18l3 3 3-3" />
+      <path d="M6 9l-3 3 3 3" />
+      <path d="M18 9l3 3-3 3" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z" />
+      <path d="M14 6.5l3.5 3.5" />
+    </>
+  ),
+  tools: <path d="M5 3l14 8-6.2 1.4L11 19 5 3z" />,
+  export: (
+    <>
+      <path d="M12 15V4" />
+      <path d="M8 8l4-4 4 4" />
+      <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+    </>
+  ),
+  updates: (
+    <>
+      <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+      <path d="M20 4v5h-5" />
+    </>
+  ),
+};
+
+function RailIcon({ name }: { name: RailIconName }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {RAIL_ICONS[name]}
+    </svg>
+  );
+}
+
+type RailGroup = Exclude<RailIconName, 'import'>;
+
+const RAIL_GROUPS: { id: RailGroup; label: string; title: string }[] = [
+  { id: 'scene', label: 'Scene', title: 'Plates and the objects on the current plate' },
+  { id: 'add', label: 'Add', title: 'Add shapes, parts, calibration tests, text or an OpenSCAD model' },
+  { id: 'transform', label: 'Transform', title: 'Position, rotation, size, align and space evenly' },
+  { id: 'edit', label: 'Edit', title: 'Edit the selected model, cut, combine shapes, support blocker, features and object settings' },
+  { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint, face and edge' },
+  { id: 'export', label: 'Export', title: 'Export STL, 3MF or OBJ' },
+  { id: 'updates', label: 'Updates', title: 'Update feed, check, download and install' },
+];
 
 const AXES = ['X', 'Y', 'Z'] as const;
 
@@ -399,7 +474,9 @@ export function LeftPanel() {
   const exportModel3mf = useStore((s) => s.exportModel3mf);
   const exportSelectedFiles = useStore((s) => s.exportSelectedFiles);
   const busy = useStore((s) => s.busy);
+  const importFiles = useStore((s) => s.importFiles);
 
+  const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
   const [wall, setWall] = useState(2);
@@ -410,6 +487,17 @@ export function LeftPanel() {
   const [textValue, setTextValue] = useState('Hello');
   const [textHeight, setTextHeight] = useState(10);
   const [textDepth, setTextDepth] = useState(2);
+
+  // Escape closes an open left menu, except while a tool is active (Escape cancels the tool first).
+  useEffect(() => {
+    if (!openGroup) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || useStore.getState().tool) return;
+      setOpenGroup(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openGroup]);
 
   const selectedBlocker = selected?.blocker === true;
   // Model edit tools work on exactly one selected model. A support blocker can be moved,
@@ -428,8 +516,57 @@ export function LeftPanel() {
   const partDef = PART_LIBRARY.find((p) => p.id === partId);
   const calDef = CALIBRATION_TOOLS.find((c) => c.id === calId);
 
+  const openImport = async () => {
+    const files = await window.api.openModels();
+    if (files.length) void importFiles(files);
+  };
+
   return (
-    <aside className="panel left">
+    <aside className="panel left rail-panel">
+      <nav className="rail" aria-label="Left panel menu">
+        <button
+          className="rail-btn"
+          onClick={() => void openImport()}
+          disabled={busy}
+          title="Import an STL, OBJ, 3MF, STEP or OpenSCAD model"
+        >
+          <span className="rail-icon">
+            <RailIcon name="import" />
+          </span>
+          <span className="rail-label">Import</span>
+        </button>
+        {RAIL_GROUPS.map((g) => (
+          <button
+            key={g.id}
+            className={`rail-btn ${openGroup === g.id ? 'active' : ''}`}
+            onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)}
+            title={g.title}
+            aria-pressed={openGroup === g.id}
+          >
+            <span className="rail-icon">
+              <RailIcon name={g.id} />
+            </span>
+            <span className="rail-label">{g.label}</span>
+          </button>
+        ))}
+      </nav>
+      {openGroup && (
+        <div className="rail-flyout">
+          <div className="rail-flyout-head">
+            <h2>{RAIL_GROUPS.find((g) => g.id === openGroup)?.label}</h2>
+            <button
+              className="rail-collapse"
+              onClick={() => setOpenGroup(null)}
+              title="Collapse this menu"
+              aria-label="Collapse this menu"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 6l-6 6 6 6" />
+              </svg>
+            </button>
+          </div>
+          <div className="rail-flyout-body">
+      {openGroup === 'scene' && (
       <section className="section">
         <div className="section-head">
           <h3>Plates</h3>
@@ -486,7 +623,9 @@ export function LeftPanel() {
           Each plate has its own objects and settings. Slice and export use the current plate only. Save keeps all plates.
         </p>
       </section>
+      )}
 
+      {openGroup === 'scene' && (
       <section className="section">
         <div className="section-head">
           <h3>Plate objects</h3>
@@ -525,8 +664,15 @@ export function LeftPanel() {
           ))}
         </ul>
       </section>
+      )}
 
-      {selected && !multi && (
+      {openGroup === 'transform' && !selected && (
+        <p className="muted small">
+          Select an object to change its position, rotation or size. Select two or more objects to align or space them.
+        </p>
+      )}
+
+      {openGroup === 'transform' && selected && !multi && (
         <section className="section">
           <div className="section-head">
             <h3>Transform</h3>
@@ -585,7 +731,7 @@ export function LeftPanel() {
         </section>
       )}
 
-      {multi && (
+      {openGroup === 'transform' && multi && (
         <section className="section">
           <div className="section-head">
             <h3>Selection</h3>
@@ -633,6 +779,7 @@ export function LeftPanel() {
         </section>
       )}
 
+      {openGroup === 'add' && (
       <section className="section">
         <div className="section-head">
           <h3>Add shape</h3>
@@ -645,7 +792,9 @@ export function LeftPanel() {
           ))}
         </div>
       </section>
+      )}
 
+      {openGroup === 'add' && (
       <section className="section">
         <div className="section-head">
           <h3>Part library</h3>
@@ -672,7 +821,9 @@ export function LeftPanel() {
           Add part
         </button>
       </section>
+      )}
 
+      {openGroup === 'add' && (
       <section className="section">
         <div className="section-head">
           <h3>Calibration</h3>
@@ -700,11 +851,13 @@ export function LeftPanel() {
         </button>
         <p className="muted small">Add one test per plate. Each test goes in the middle of the bed.</p>
       </section>
+      )}
 
-      <OpenScadSection />
+      {openGroup === 'add' && <OpenScadSection />}
 
-      <UpdateSection />
+      {openGroup === 'updates' && <UpdateSection />}
 
+      {openGroup === 'add' && (
       <section className="section">
         <div className="section-head">
           <h3>Text</h3>
@@ -778,7 +931,9 @@ export function LeftPanel() {
           the selected model.
         </p>
       </section>
+      )}
 
+      {openGroup === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Edit model</h3>
@@ -868,7 +1023,9 @@ export function LeftPanel() {
           Hollow, round and chamfer work on one model. Round and chamfer change the outer edges.
         </p>
       </section>
+      )}
 
+      {openGroup === 'tools' && (
       <section className="section">
         <div className="section-head">
           <h3>Tools</h3>
@@ -927,9 +1084,11 @@ export function LeftPanel() {
           Lay flat: click a face on a model. Measure: click two points on a model or the bed. Sketch: click corners on the bed, then extrude. Paint: click or drag on a model. A click colors the whole flat face. Pick the color and Erase in the bar above the plate. Face & edge: click a face to extrude it, or an edge to chamfer or round it. A curved rim or linked edge picks the whole edge chain.
         </p>
       </section>
+      )}
 
-      <FeatureSection />
+      {openGroup === 'edit' && <FeatureSection />}
 
+      {openGroup === 'export' && (
       <section className="section">
         <div className="section-head">
           <h3>Export</h3>
@@ -957,7 +1116,9 @@ export function LeftPanel() {
           STL, 3MF and OBJ take the selected models, or all models when nothing is selected. 3MF keeps object names and settings.
         </p>
       </section>
+      )}
 
+      {openGroup === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Cut</h3>
@@ -976,7 +1137,9 @@ export function LeftPanel() {
           </button>
         )}
       </section>
+      )}
 
+      {openGroup === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Combine shapes</h3>
@@ -1014,7 +1177,9 @@ export function LeftPanel() {
           Place {SHAPE_LABELS[shape].toLowerCase()} on model
         </button>
       </section>
+      )}
 
+      {openGroup === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Support blocker</h3>
@@ -1031,8 +1196,9 @@ export function LeftPanel() {
           A blocker box stops support inside it. Move, turn or resize it after you add it. Works with all engines.
         </p>
       </section>
+      )}
 
-      {selected && hasSelection && (
+      {openGroup === 'edit' && selected && hasSelection && (
         <section className="section">
           <div className="section-head">
             <h3>Object settings</h3>
@@ -1099,6 +1265,9 @@ export function LeftPanel() {
             </p>
           )}
         </section>
+      )}
+          </div>
+        </div>
       )}
     </aside>
   );

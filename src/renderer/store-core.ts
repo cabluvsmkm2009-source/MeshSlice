@@ -11,6 +11,7 @@ import {
   type PlateRecord,
   type SceneObject,
   type Snapshot,
+  SIM_OFF,
 } from './store-types';
 import { staleSlice } from './store-helpers';
 
@@ -179,6 +180,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       mode: 'model',
       preview: null,
       previewLayer: 0,
+      ...SIM_OFF,
       gcode: null,
       sliceStats: null,
       sliceSource: null,

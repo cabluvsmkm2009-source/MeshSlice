@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useStore } from '../store';
+import { useStore, worldDims } from '../store';
 import {
   GCODE_FLAVORS,
   type AdhesionType,
@@ -8,8 +8,10 @@ import {
   type InfillPattern,
   type SeamPosition,
   type SliceEngine,
+  type Vec3,
   type WallOrder,
 } from '../../core/types';
+import { defaultSupportDensity } from '../../shared/support';
 import { SLICER_NAMES, slicerPercent } from '../../shared/slicer';
 import { TEMPLATE_PLACEHOLDERS } from '../../core/gcode';
 import { allMaterialPresets, allPrinterPresets, flavorTemplates } from '../../core/presets';
@@ -159,6 +161,25 @@ export function RightPanel() {
   const setFlavor = useStore((st) => st.setFlavor);
   const importSettingsProfile = useStore((st) => st.importSettingsProfile);
   const exportSettingsProfile = useStore((st) => st.exportSettingsProfile);
+  const objects = useStore((st) => st.objects);
+  const selectedIds = useStore((st) => st.selectedIds);
+
+  // Size of the object used for the default support density: the selected object, else the largest visible one.
+  const supportDims = (() => {
+    const picked = selectedIds.length === 1 ? objects.find((o) => o.id === selectedIds[0]) : undefined;
+    const list = picked ? [picked] : objects.filter((o) => o.visible && !o.blocker);
+    let best: Vec3 | null = null;
+    let bestMax = 0;
+    for (const o of list) {
+      const d = worldDims(o);
+      const m = Math.max(d[0], d[1], d[2]);
+      if (m > bestMax) {
+        bestMax = m;
+        best = d;
+      }
+    }
+    return best;
+  })();
 
   const [printerName, setPrinterName] = useState('');
   const [materialName, setMaterialName] = useState('');
@@ -406,7 +427,19 @@ export function RightPanel() {
       </Group>
 
       <Group title="Support" open={false}>
-        <Check label="Generate support" value={s.support} onChange={(v) => set({ support: v })} />
+        <Check
+          label="Generate support"
+          value={s.support}
+          onChange={(v) => {
+            if (v && !s.support) {
+              // Default density from the object: 50% for small parts, 60% for parts 80 mm or larger.
+              const auto = s.supportDensity === 15 || s.supportDensity === 50 || s.supportDensity === 60;
+              set({ support: true, supportDensity: auto ? defaultSupportDensity(supportDims) : s.supportDensity });
+            } else {
+              set({ support: v });
+            }
+          }}
+        />
         <Num label="Overhang angle" value={s.supportOverhangAngle} min={5} max={85} step={5} unit="°" onChange={(v) => set({ supportOverhangAngle: v })} />
         <Num label="Density" value={s.supportDensity} min={5} max={100} step={5} unit="%" onChange={(v) => set({ supportDensity: v })} />
         <Num label="Wall gap" value={s.supportGap} min={0} max={5} step={0.1} unit="mm" onChange={(v) => set({ supportGap: v })} />
@@ -414,7 +447,8 @@ export function RightPanel() {
         <Num label="Speed" value={s.supportSpeed} min={5} max={300} step={5} unit="mm/s" onChange={(v) => set({ supportSpeed: v })} />
         <p className="muted small">
           Support grows from the build plate or from the model top up to overhangs that are flatter than the overhang
-          angle. The top layers print solid and sit one layer below the overhang.
+          angle. The top layers print solid and sit one layer below the overhang. When you turn support on, Density
+          starts at 50%, or 60% for an object 80 mm or larger.
         </p>
       </Group>
 

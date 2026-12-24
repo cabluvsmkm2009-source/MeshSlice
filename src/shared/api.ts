@@ -398,6 +398,8 @@ export interface MeshSliceApi {
   spoolmanSpools(url: string): Promise<SpoolmanListResult>;
   /** Subtract the filament used (grams) from a Spoolman spool. */
   spoolmanUse(url: string, spoolId: string, grams: number): Promise<SpoolmanUseResult>;
+  /** App version from package.json, for example 0.2.2. */
+  appVersion(): Promise<string>;
   /** Read the update feed address kept by the main process. */
   updateFeedGet(): Promise<string>;
   /** Ask in a main dialog before MeshSlice uses a new update feed address, then save it. */

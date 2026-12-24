@@ -5,7 +5,7 @@ import { safeExportBaseName } from '../core/exporters';
 import type { ThreeMfObject } from '../core/threemf';
 import type { PrintSettings, Vec3 } from '../core/types';
 import { objectFromWorld } from './scene';
-import type { AppState, DirectFeature, SceneObject } from './store-types';
+import { SIM_OFF, type AppState, type DirectFeature, type SceneObject } from './store-types';
 
 /** Clears toolpaths when the plate or the settings change, so old output cannot be shown or exported. */
 export function staleSlice(st: AppState): Partial<AppState> {
@@ -13,6 +13,7 @@ export function staleSlice(st: AppState): Partial<AppState> {
   return {
     preview: null,
     previewLayer: 0,
+    ...SIM_OFF,
     gcode: null,
     sliceStats: null,
     sliceSource: null,

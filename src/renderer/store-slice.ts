@@ -1,6 +1,7 @@
 // Store actions for slicing and preview controls.
 import { slice, type SliceStats } from '../core/slicer';
-import { parseGcode } from '../core/parseGcode';
+import { parseGcode, type ParsedGcode } from '../core/parseGcode';
+import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
 import { manifoldPositions, manifoldsToBinarySTL } from '../core/stl';
 import { checkPlate, thinWallWarnings } from '../core/plate';
 import { postProcessGcode } from '../core/gcode-post';
@@ -9,10 +10,27 @@ import {
   worldManifold,
   worldPaint,
 } from './scene';
-import { type AppState } from './store-types';
+import { SIM_OFF, type AppState } from './store-types';
 import type { StoreApi } from './store-core';
 
-export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'setPreviewLayer' | 'setShowTravel'> {
+/** Time line of a preview scaled to the time estimate when there is one. */
+function timelineOf(preview: ParsedGcode | null, stats: SliceStats | null) {
+  return preview ? getPrintTimeline(preview, stats?.timeSec) : null;
+}
+
+export function createSliceActions(c: StoreApi): Pick<
+  AppState,
+  | 'sliceNow'
+  | 'setPreviewLayer'
+  | 'setShowTravel'
+  | 'startSimulation'
+  | 'stopSimulation'
+  | 'setSimPlaying'
+  | 'setSimSpeed'
+  | 'seekSimulation'
+  | 'stepSimulation'
+  | 'advanceSimulation'
+> {
   const { set, get } = c;
   return {
     sliceNow: async () => {
@@ -121,6 +139,7 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'se
           sliceSource: source,
           mode: 'preview',
           previewLayer: parsed.layers.length - 1,
+          ...SIM_OFF,
           busy: false,
           busyText: '',
           notice: externalNote,
@@ -148,7 +167,83 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'se
       }
     },
 
-    setPreviewLayer: (previewLayer) => set({ previewLayer }),
-    setShowTravel: (showTravel) => set({ showTravel })
+    setPreviewLayer: (previewLayer) => {
+      const st = get();
+      if (st.simulating && st.preview) {
+        // During the simulation the layer slider jumps the simulated time to that layer.
+        const tl = timelineOf(st.preview, st.sliceStats);
+        const layer = Math.min(st.preview.layers.length - 1, Math.max(0, Math.round(previewLayer)));
+        set({ previewLayer: layer, simTime: tl ? layerStartTime(tl, layer) : 0 });
+        return;
+      }
+      set({ previewLayer });
+    },
+    setShowTravel: (showTravel) => set({ showTravel }),
+
+    startSimulation: () => {
+      const st = get();
+      if (!st.preview || st.preview.layers.length === 0) return;
+      const tl = timelineOf(st.preview, st.sliceStats);
+      if (!tl || tl.totalSec <= 0) return;
+      // Pick a speed that plays the whole print in about 15 to 30 seconds; the user can change it.
+      const speed = pickSimSpeed(tl.totalSec);
+      set({
+        simulating: true,
+        simPlaying: true,
+        simTime: 0,
+        simTotal: tl.totalSec,
+        simSpeed: speed,
+        previewLayer: 0,
+      });
+    },
+
+    stopSimulation: () => {
+      const st = get();
+      const last = st.preview ? Math.max(0, st.preview.layers.length - 1) : 0;
+      set({ ...SIM_OFF, previewLayer: last });
+    },
+
+    setSimPlaying: (simPlaying) => {
+      const st = get();
+      if (!st.simulating) return;
+      // Play starts again from the beginning when the print already reached the end.
+      if (simPlaying && st.simTotal > 0 && st.simTime >= st.simTotal) set({ simPlaying: true, simTime: 0, previewLayer: 0 });
+      else set({ simPlaying });
+    },
+
+    setSimSpeed: (simSpeed) => set({ simSpeed: Math.max(0.1, Number.isFinite(simSpeed) ? simSpeed : 60) }),
+
+    seekSimulation: (timeSec) => {
+      const st = get();
+      if (!st.simulating || !st.preview) return;
+      const tl = timelineOf(st.preview, st.sliceStats);
+      if (!tl) return;
+      const t = Math.min(tl.totalSec, Math.max(0, Number.isFinite(timeSec) ? timeSec : 0));
+      set({ simTime: t, previewLayer: layerAtTime(tl, st.preview, t) });
+    },
+
+    stepSimulation: (deltaSec) => {
+      const st = get();
+      if (!st.simulating) return;
+      get().seekSimulation(st.simTime + (Number.isFinite(deltaSec) ? deltaSec : 0));
+    },
+
+    advanceSimulation: (dtSec) => {
+      const st = get();
+      if (!st.simulating || !st.simPlaying || !st.preview) return;
+      const tl = timelineOf(st.preview, st.sliceStats);
+      if (!tl) return;
+      const dt = Number.isFinite(dtSec) ? Math.max(0, dtSec) : 0;
+      const t = st.simTime + dt * Math.max(0.1, st.simSpeed);
+      if (t >= tl.totalSec) {
+        set({
+          simTime: tl.totalSec,
+          previewLayer: Math.max(0, st.preview.layers.length - 1),
+          simPlaying: false,
+        });
+      } else {
+        set({ simTime: t, previewLayer: layerAtTime(tl, st.preview, t) });
+      }
+    }
   };
 }

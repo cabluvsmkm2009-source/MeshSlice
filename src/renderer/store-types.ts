@@ -154,6 +154,9 @@ export interface Snapshot {
   activePlateName: string;
 }
 
+/** Simulation state fields when no simulation runs. */
+export const SIM_OFF = { simulating: false, simPlaying: false, simTime: 0, simTotal: 0 };
+
 export interface AppState {
   objects: SceneObject[];
   selectedId: string | null;
@@ -166,6 +169,15 @@ export interface AppState {
   preview: ParsedGcode | null;
   previewLayer: number;
   showTravel: boolean;
+  /** Print simulation: true while the simulation controls are active. */
+  simulating: boolean;
+  simPlaying: boolean;
+  /** Simulated print time in seconds. */
+  simTime: number;
+  /** Total simulated print time in seconds. */
+  simTotal: number;
+  /** Playback speed: print seconds that pass per real second. */
+  simSpeed: number;
   gcode: string | null;
   sliceStats: SliceStats | null;
   sliceSource: string | null;
@@ -206,6 +218,8 @@ export interface AppState {
   downloadedUpdate: { filePath: string; version: string } | null;
   /** Text from the last install try (for example the file path in a dev copy). */
   updateInstallMessage: string;
+  /** New version found by the start check; the app asks if the user wants to install it. */
+  updatePrompt: { version: string; currentVersion: string } | null;
   /** Filament price per kilogram, used for job cost. */
   filamentPricePerKg: number;
   printHistory: PrintJob[];
@@ -352,6 +366,8 @@ export interface AppState {
   downloadUpdate: () => Promise<void>;
   /** Start the downloaded update installer and close the app. */
   installDownloadedUpdate: () => Promise<void>;
+  /** Close the start-up "update available" prompt. */
+  dismissUpdatePrompt: () => void;
   downloadSlicer: (engine: ExternalEngine) => Promise<void>;
   savePrinter: (cfg: PrinterConfig) => void;
   removePrinter: (id: string) => void;
@@ -373,6 +389,18 @@ export interface AppState {
   stopPrintWatch: () => void;
   printerAction: (action: PrinterAction) => Promise<void>;
   setPreviewLayer: (n: number) => void;
+  /** Start the print simulation from the first layer and play it. */
+  startSimulation: () => void;
+  /** Stop the simulation and show the full preview again. */
+  stopSimulation: () => void;
+  setSimPlaying: (playing: boolean) => void;
+  setSimSpeed: (speed: number) => void;
+  /** Jump to a print time in seconds (0..simTotal). */
+  seekSimulation: (timeSec: number) => void;
+  /** Move the simulated time by a number of seconds (negative = back). */
+  stepSimulation: (deltaSec: number) => void;
+  /** Advance the simulation while it plays; dt is real elapsed seconds. */
+  advanceSimulation: (dtSec: number) => void;
   setShowTravel: (v: boolean) => void;
 }
 

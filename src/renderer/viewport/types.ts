@@ -35,6 +35,10 @@ export interface ViewportState {
   preview: ParsedGcode | null;
   previewLayer: number;
   showTravel: boolean;
+  /** Print simulation is running: show the printed path up to simTime and the nozzle marker. */
+  simulating: boolean;
+  simTime: number;
+  simTotal: number;
   measurePoints: Vec3[];
   sketchPoints: [number, number][];
   paintColor: string;

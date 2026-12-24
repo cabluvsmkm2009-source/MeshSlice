@@ -6,6 +6,7 @@ import { RightPanel } from './components/RightPanel';
 import { PreviewPanel } from './components/PreviewPanel';
 import { PrintDialog } from './components/PrintDialog';
 import { RecoveryPrompt } from './components/RecoveryPrompt';
+import { UpdatePrompt } from './components/UpdatePrompt';
 import { getViewport } from './viewport/instance';
 import { SHAPE_LABELS } from './store';
 
@@ -412,6 +413,12 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape' && st.tool) st.cancelTool();
+      // Space plays and pauses the print simulation.
+      if (e.key === ' ' && st.simulating && st.mode === 'preview' && !mod) {
+        e.preventDefault();
+        st.setSimPlaying(!st.simPlaying);
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedIds.length > 0 && st.mode === 'model' && !st.tool) {
         st.removeMany(st.selectedIds);
       }
@@ -550,6 +557,7 @@ export default function App() {
 
       {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
       <RecoveryPrompt />
+      <UpdatePrompt />
 
       <footer className="statusbar">
         <span>Left-drag: orbit</span>

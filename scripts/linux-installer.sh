@@ -5,10 +5,28 @@ set -eu
 INSTALL_DIR="${MESHSLICE_INSTALL_DIR:-$HOME/.local/share/MeshSlice}"
 BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
+ICON_STATE="$INSTALL_DIR/.desktop-icon"
+
+# Desktop folder for the optional desktop icon (localized desktops use another name).
+DESKTOP_DIR=""
+if command -v xdg-user-dir >/dev/null 2>&1; then
+  DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+fi
+if [ -z "$DESKTOP_DIR" ] || [ "$DESKTOP_DIR" = "$HOME" ]; then
+  DESKTOP_DIR="$HOME/Desktop"
+fi
+DESKTOP_FILE="$DESKTOP_DIR/meshslice.desktop"
+
+# Desktop icon from an earlier install (the desktop folder may have changed since then).
+OLD_DESKTOP_FILE=""
+if [ -f "$ICON_STATE" ]; then
+  OLD_DESKTOP_FILE=$(cat "$ICON_STATE" 2>/dev/null || true)
+fi
 
 if [ "${1:-}" = "--uninstall" ]; then
+  if [ -n "$OLD_DESKTOP_FILE" ]; then rm -f "$OLD_DESKTOP_FILE"; fi
   rm -rf "$INSTALL_DIR"
-  rm -f "$BIN_DIR/meshslice" "$APPS_DIR/meshslice.desktop"
+  rm -f "$BIN_DIR/meshslice" "$APPS_DIR/meshslice.desktop" "$DESKTOP_FILE"
   echo "MeshSlice removed."
   exit 0
 fi
@@ -23,13 +41,14 @@ mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$APPS_DIR"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xzf - -C "$INSTALL_DIR" --strip-components=1
 chmod +x "$INSTALL_DIR/meshslice"
 
-cat > "$BIN_DIR/meshslice" <<EOF
+cat > "$BIN_DIR/meshslice" <<INNER
 #!/bin/sh
 exec "$INSTALL_DIR/meshslice" "\$@"
-EOF
+INNER
 chmod +x "$BIN_DIR/meshslice"
 
-cat > "$APPS_DIR/meshslice.desktop" <<EOF
+# The applications-menu entry is always added (the Linux start menu entry).
+cat > "$APPS_DIR/meshslice.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=MeshSlice
@@ -37,7 +56,50 @@ Comment=3D modeling and slicing
 Exec="$INSTALL_DIR/meshslice" %U
 Terminal=false
 Categories=Graphics;3DGraphics;
-EOF
+DESKTOP
+
+# Ask about a desktop icon. Without a terminal to ask in (for example an automatic update
+# or output sent to a file) an existing desktop icon is kept where it is, and a new one is
+# not added.
+if [ -t 0 ] && [ -t 1 ]; then
+  printf 'Add a MeshSlice icon to your desktop? [Y/n] '
+  ANSWER=""
+  read -r ANSWER || ANSWER=""
+  case "$ANSWER" in
+    [Nn]*) WANT_DESKTOP=0 ;;
+    *) WANT_DESKTOP=1 ;;
+  esac
+elif [ -n "$OLD_DESKTOP_FILE" ] && [ -f "$OLD_DESKTOP_FILE" ]; then
+  WANT_DESKTOP=1
+  DESKTOP_FILE="$OLD_DESKTOP_FILE"
+elif [ -f "$DESKTOP_FILE" ]; then
+  WANT_DESKTOP=1
+else
+  WANT_DESKTOP=0
+fi
+
+if [ "$WANT_DESKTOP" = "1" ]; then
+  if mkdir -p "$(dirname "$DESKTOP_FILE")" 2>/dev/null && cp "$APPS_DIR/meshslice.desktop" "$DESKTOP_FILE" 2>/dev/null; then
+    chmod +x "$DESKTOP_FILE" 2>/dev/null || true
+    # GNOME asks to trust a launcher on the desktop. Mark it trusted when gio can.
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$DESKTOP_FILE" metadata::trusted true 2>/dev/null || true
+    fi
+    if [ -n "$OLD_DESKTOP_FILE" ] && [ "$OLD_DESKTOP_FILE" != "$DESKTOP_FILE" ]; then
+      rm -f "$OLD_DESKTOP_FILE"
+    fi
+    printf '%s\n' "$DESKTOP_FILE" > "$ICON_STATE"
+    echo "Desktop icon added: $DESKTOP_FILE"
+  else
+    echo "Could not add the desktop icon in $DESKTOP_DIR."
+  fi
+else
+  rm -f "$DESKTOP_FILE"
+  if [ -n "$OLD_DESKTOP_FILE" ] && [ "$OLD_DESKTOP_FILE" != "$DESKTOP_FILE" ]; then
+    rm -f "$OLD_DESKTOP_FILE"
+  fi
+  rm -f "$ICON_STATE"
+fi
 
 if [ "$(id -u)" = "0" ]; then
   chown root:root "$INSTALL_DIR/chrome-sandbox" 2>/dev/null || true

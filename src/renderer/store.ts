@@ -3,8 +3,9 @@ import { create } from 'zustand';
 import { DEFAULT_SETTINGS } from '../core/types';
 import { MATERIAL_PRESETS, PRINTER_PRESETS } from '../core/presets';
 import { slicerBusyText } from '../shared/slicer';
+import { DEFAULT_UPDATE_FEED_URL } from '../shared/update';
 import { loadStoredState, saveStoredState } from './persist';
-import { plateUid, type AppState } from './store-types';
+import { plateUid, SIM_OFF, type AppState } from './store-types';
 import { attachRecoveryAutosave, setRecoveryStore } from './recovery';
 import { createStoreCore } from './store-core';
 import { setPrintStatusHandler } from './store-print-runtime';
@@ -56,6 +57,8 @@ export const useStore = create<AppState>((set, get) => {
     preview: null,
     previewLayer: 0,
     showTravel: true,
+    ...SIM_OFF,
+    simSpeed: 60,
     gcode: null,
     sliceStats: null,
     sliceSource: null,
@@ -73,7 +76,7 @@ export const useStore = create<AppState>((set, get) => {
     openScadParams: stored.openScadParams ?? '',
     openScadVersion: '',
     openScadChecked: false,
-    updateFeedUrl: stored.updateFeedUrl ?? '',
+    updateFeedUrl: stored.updateFeedUrl || DEFAULT_UPDATE_FEED_URL,
     updateAutoCheck: stored.updateAutoCheck ?? true,
     updateInfo: null,
     updateChecking: false,
@@ -81,6 +84,7 @@ export const useStore = create<AppState>((set, get) => {
     updateProgress: null,
     downloadedUpdate: null,
     updateInstallMessage: '',
+    updatePrompt: null,
     filamentPricePerKg: stored.filamentPricePerKg ?? 20,
     printHistory: stored.printHistory ?? [],
     printStatus: null,

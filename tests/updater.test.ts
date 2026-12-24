@@ -611,6 +611,7 @@ describe('store update actions', () => {
       updateProgress: null,
       downloadedUpdate: null,
       updateInstallMessage: '',
+      updatePrompt: null,
       dirty: false,
     });
   });
@@ -637,6 +638,18 @@ describe('store update actions', () => {
     await useStore.getState().checkForUpdate(false);
     expect(useStore.getState().notice?.kind).toBe('error');
     expect(useStore.getState().notice?.text).toContain('Could not reach');
+  });
+
+  test('the start check offers to install a newer version and can be dismissed', async () => {
+    await useStore.getState().checkForUpdate(true);
+    expect(useStore.getState().notice).toBeNull();
+    expect(useStore.getState().updatePrompt).toEqual({ version: '0.3.0', currentVersion: '0.2.0' });
+    useStore.getState().dismissUpdatePrompt();
+    expect(useStore.getState().updatePrompt).toBeNull();
+    // A manual check keeps the notice and does not open the prompt.
+    await useStore.getState().checkForUpdate(false);
+    expect(useStore.getState().updatePrompt).toBeNull();
+    expect(useStore.getState().notice?.text).toContain('MeshSlice 0.3.0 is available');
   });
 
   test('download stores the checked file and install starts it', async () => {

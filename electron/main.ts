@@ -552,6 +552,7 @@ function registerIpc(): void {
   let verifiedDownload: { filePath: string; version: string; sha256: string; host: string } | null = null;
   const checkGuard = new UpdateCheckGuard();
 
+  ipcMain.handle('app:version', async (): Promise<string> => app.getVersion());
   ipcMain.handle('update:feedGet', async (): Promise<string> => readUpdateFeedUrl(app.getPath('userData')));
 
   ipcMain.handle('update:feedSet', async (e, feedUrl: string): Promise<{ ok: boolean; url?: string; error?: string }> => {

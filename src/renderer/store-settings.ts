@@ -15,7 +15,7 @@ import {
   type PrinterPreset,
 } from '../core/presets';
 import { engineForPath } from '../shared/slicer';
-import { type AppState, type Snapshot } from './store-types';
+import { SIM_OFF, type AppState, type Snapshot } from './store-types';
 import { staleSlice, withLayerClamp } from './store-helpers';
 import type { StoreApi } from './store-core';
 
@@ -159,7 +159,16 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       );
     },
 
-    setMode: (mode) => set({ mode }),
+    setMode: (mode) => {
+      const st = get();
+      // Leaving Preview stops a running print simulation; the full preview shows when you come back.
+      if (mode === 'model' && st.simulating) {
+        const last = st.preview ? Math.max(0, st.preview.layers.length - 1) : 0;
+        set({ mode, ...SIM_OFF, previewLayer: last });
+      } else {
+        set({ mode });
+      }
+    },
     setGizmoMode: (gizmoMode) => set({ gizmoMode }),
 
     select: (id, additive = false) => {

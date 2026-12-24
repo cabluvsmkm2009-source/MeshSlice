@@ -613,9 +613,16 @@ export class Viewport3D {
     const helper = this.gizmo.getHelper();
     helper.visible = this.attached !== null && isModel;
 
-    // Preview
+    // Preview (with the print simulation by time when it is active)
     buildPreview(this.previewGroup, state.preview);
-    if (state.preview && isModel === false) applyPreviewRange(this.previewGroup, state.previewLayer, state.showTravel);
+    if (state.preview && isModel === false) {
+      applyPreviewRange(
+        this.previewGroup,
+        state.previewLayer,
+        state.showTravel,
+        state.simulating ? { time: state.simTime, totalSec: state.simTotal } : null,
+      );
+    }
 
     // Measurement line and sketch polygon overlays (model mode only)
     this.overlayGroup.visible = isModel;

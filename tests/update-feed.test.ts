@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeUpdateFeedUrl, readUpdateFeedUrl, saveUpdateFeedUrl } from '../electron/update-feed';
+import { DEFAULT_UPDATE_FEED_URL } from '../src/shared/update';
 
 let dir = '';
 beforeAll(async () => {
@@ -13,8 +14,11 @@ afterAll(async () => {
 });
 
 describe('main-owned update feed address', () => {
-  test('nothing is saved at first', async () => {
-    expect(await readUpdateFeedUrl(dir)).toBe('');
+  test('nothing is saved at first, so the GitHub feed is used', async () => {
+    expect(await readUpdateFeedUrl(dir)).toBe(DEFAULT_UPDATE_FEED_URL);
+    expect(DEFAULT_UPDATE_FEED_URL).toBe(
+      'https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json',
+    );
   });
 
   test('an https or localhost http address is saved and read back', async () => {
@@ -32,11 +36,11 @@ describe('main-owned update feed address', () => {
     expect(await readUpdateFeedUrl(dir)).toBe('http://127.0.0.1:8780/latest.json');
   });
 
-  test('a damaged file read gives an empty address', async () => {
+  test('a damaged file read falls back to the GitHub feed address', async () => {
     const bad = path.join(dir, 'bad');
     await fs.mkdir(bad, { recursive: true });
     await fs.writeFile(path.join(bad, 'update-feed.json'), JSON.stringify({ url: 'http://evil.example/latest.json' }));
-    expect(await readUpdateFeedUrl(bad)).toBe('');
+    expect(await readUpdateFeedUrl(bad)).toBe(DEFAULT_UPDATE_FEED_URL);
     expect(normalizeUpdateFeedUrl(42)).toBe('');
     expect(normalizeUpdateFeedUrl('  https://a.example/x  ')).toBe('https://a.example/x');
   });

@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isAllowedUpdateUrl } from './updater';
+import { DEFAULT_UPDATE_FEED_URL } from '../src/shared/update';
 
 const FILE_NAME = 'update-feed.json';
 
@@ -11,14 +12,14 @@ export function normalizeUpdateFeedUrl(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
 
-/** Saved update feed address, or '' when there is none or the saved value is not allowed. */
+/** Saved update feed address. The GitHub update feed is used when nothing is saved or the saved value is not allowed. */
 export async function readUpdateFeedUrl(userDataDir: string): Promise<string> {
   try {
     const raw: unknown = JSON.parse(await fs.readFile(path.join(userDataDir, FILE_NAME), 'utf8'));
     const url = raw && typeof raw === 'object' ? normalizeUpdateFeedUrl((raw as { url?: unknown }).url) : '';
-    return url && isAllowedUpdateUrl(url) ? url : '';
+    return url && isAllowedUpdateUrl(url) ? url : DEFAULT_UPDATE_FEED_URL;
   } catch {
-    return '';
+    return DEFAULT_UPDATE_FEED_URL;
   }
 }
 

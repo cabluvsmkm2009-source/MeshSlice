@@ -803,7 +803,7 @@ select {
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 232px;
+  width: 266px;
   background: rgba(18, 24, 37, 0.94);
   border: 1px solid var(--border-2);
   border-radius: 12px;
@@ -830,6 +830,182 @@ select {
   display: flex;
   gap: 4px;
   margin-bottom: 8px;
+}
+
+.layer-jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  color: #c0cce0;
+}
+
+.layer-jump label {
+  flex: 1;
+}
+
+.layer-jump input {
+  width: 60px;
+  padding: 3px 6px;
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.layer-jump input:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.layer-start-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 8px;
+  line-height: 1.35;
+}
+
+.start-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.7);
+}
+
+/* ---------- Print simulation controls (Preview panel) ---------- */
+
+.sim-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0 0 9px;
+  padding: 9px 10px;
+  background: rgba(10, 15, 26, 0.55);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.sim-idle {
+  gap: 6px;
+}
+
+.sim-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.sim-start svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.sim-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sim-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.sim-clock {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: #c6d2e6;
+  white-space: nowrap;
+}
+
+.sim-slider {
+  margin: 0;
+}
+
+.sim-btns {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.sim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 28px;
+  height: 30px;
+  padding: 0 5px;
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: #cdd8ea;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sim-btn:hover {
+  background: #27344a;
+  border-color: #3b4a68;
+  color: var(--text);
+}
+
+.sim-btn.primary {
+  flex: 1;
+  min-width: 0;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.sim-btn.primary:hover {
+  background: #5b97ff;
+  border-color: #5b97ff;
+  color: #fff;
+}
+
+.sim-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  flex: none;
+}
+
+.sim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: #c0cce0;
+}
+
+.sim-row select {
+  padding: 2px 4px;
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.sim-hint {
+  margin: 0;
+  line-height: 1.35;
 }
 
 .check-line {

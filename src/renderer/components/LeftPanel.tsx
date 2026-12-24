@@ -4,7 +4,7 @@ import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
 import type { InfillPattern, Vec3 } from '../../core/types';
 
-type RailIconName = 'import' | 'scene' | 'add' | 'transform' | 'edit' | 'tools' | 'export' | 'updates';
+type RailIconName = 'import' | 'scene' | 'add' | 'transform' | 'edit' | 'tools' | 'export' | 'updates' | 'help';
 
 const RAIL_ICONS: Record<RailIconName, ReactNode> = {
   import: (
@@ -57,6 +57,13 @@ const RAIL_ICONS: Record<RailIconName, ReactNode> = {
       <path d="M20 4v5h-5" />
     </>
   ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.3 1-1.3 1.9" />
+      <path d="M12 16.8h.01" />
+    </>
+  ),
 };
 
 function RailIcon({ name }: { name: RailIconName }) {
@@ -77,6 +84,7 @@ const RAIL_GROUPS: { id: RailGroup; label: string; title: string }[] = [
   { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint, face and edge' },
   { id: 'export', label: 'Export', title: 'Export STL, 3MF or OBJ' },
   { id: 'updates', label: 'Updates', title: 'Update feed, check, download and install' },
+  { id: 'help', label: 'Help', title: 'About MeshSlice and updates' },
 ];
 
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -421,6 +429,55 @@ function UpdateSection() {
   );
 }
 
+/** Small About window: app name, version and a short description. */
+function AboutDialog({ onClose }: { onClose: () => void }) {
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    void window.api
+      .appVersion()
+      .then((v) => setVersion(v))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div
+        className="modal-card narrow"
+        role="dialog"
+        aria-label="About MeshSlice"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-head">
+          <div className="modal-title">About MeshSlice</div>
+          <button className="icon-btn" onClick={onClose} title="Close">
+            ✕
+          </button>
+        </div>
+        <div className="modal-body">
+          <p className="small">
+            MeshSlice <strong>{version ? `version ${version}` : 'version…'}</strong>
+          </p>
+          <p className="muted small">3D modeling and slicing in one desktop app.</p>
+          <p className="muted small">
+            Built with Electron, React, Three.js and the open-source Manifold geometry kernel.
+          </p>
+          <div className="print-actions">
+            <button className="btn" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LeftPanel() {
   const objects = useStore((s) => s.objects);
   const selectedId = useStore((s) => s.selectedId);
@@ -477,6 +534,9 @@ export function LeftPanel() {
   const importFiles = useStore((s) => s.importFiles);
 
   const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const checkForUpdate = useStore((s) => s.checkForUpdate);
+  const updateChecking = useStore((s) => s.updateChecking);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
   const [wall, setWall] = useState(2);
@@ -1266,9 +1326,40 @@ export function LeftPanel() {
           )}
         </section>
       )}
+
+      {openGroup === 'help' && (
+        <section className="section">
+          <div className="section-head">
+            <h3>Help</h3>
+          </div>
+          <button
+            className="btn wide"
+            onClick={() => setAboutOpen(true)}
+            title="Show the MeshSlice version and information"
+          >
+            About MeshSlice
+          </button>
+          <button
+            className="btn wide"
+            disabled={updateChecking}
+            onClick={() => {
+              setOpenGroup('updates');
+              void checkForUpdate(false);
+            }}
+            title="Open the Updates menu and look for a newer version"
+          >
+            {updateChecking ? 'Checking…' : 'Check for updates'}
+          </button>
+          <p className="muted small">
+            About MeshSlice shows the app version. Check for updates opens the Updates menu and looks for a newer
+            version.
+          </p>
+        </section>
+      )}
           </div>
         </div>
       )}
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </aside>
   );
 }

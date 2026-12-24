@@ -13,7 +13,7 @@ import { type AppState } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' | 'setOpenScadParams' | 'detectOpenScad' | 'findOpenScad' | 'setUpdateFeedUrl' | 'setUpdateAutoCheck' | 'checkForUpdate' | 'downloadUpdate' | 'installDownloadedUpdate' | 'detectSlicers' | 'loadSlicerDownloads' | 'downloadSlicer' | 'importSettingsProfile'> {
+export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' | 'setOpenScadParams' | 'detectOpenScad' | 'findOpenScad' | 'setUpdateFeedUrl' | 'setUpdateAutoCheck' | 'checkForUpdate' | 'downloadUpdate' | 'installDownloadedUpdate' | 'dismissUpdatePrompt' | 'detectSlicers' | 'loadSlicerDownloads' | 'downloadSlicer' | 'importSettingsProfile'> {
   const { set, get, hist } = c;
   return {
     setOpenScadPath: (openScadPath) => set({ openScadPath, openScadVersion: '', openScadChecked: false }),
@@ -45,7 +45,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
     },
 
     setUpdateFeedUrl: (updateFeedUrl) =>
-      set({ updateFeedUrl, updateInfo: null, updateProgress: null, downloadedUpdate: null, updateInstallMessage: '' }),
+      set({ updateFeedUrl, updateInfo: null, updateProgress: null, downloadedUpdate: null, updateInstallMessage: '', updatePrompt: null }),
     setUpdateAutoCheck: (updateAutoCheck) => set({ updateAutoCheck }),
 
     checkForUpdate: async (silent = false) => {
@@ -56,7 +56,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         if (!silent) set({ notice: { kind: 'error', text: 'Set the update feed address first.' } });
         return;
       }
-      set({ updateChecking: true, updateInstallMessage: '', downloadedUpdate: null, updateProgress: null });
+      set({ updateChecking: true, updateInstallMessage: '', downloadedUpdate: null, updateProgress: null, updatePrompt: null });
       try {
         let savedUrl = url;
         if (!silent) {
@@ -77,12 +77,20 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         if (get().updateFeedUrl.trim() !== savedUrl) return;
         set({ updateInfo: res });
         if (res.ok && res.updateAvailable) {
-          set({
-            notice: {
-              kind: 'info',
-              text: `MeshSlice ${res.latestVersion} is available. Open the Updates section to download it.`,
-            },
-          });
+          if (silent && res.latestVersion) {
+            // At start: ask in a prompt if the user wants to install the new version.
+            set({
+              updatePrompt: { version: res.latestVersion, currentVersion: res.currentVersion },
+              notice: null,
+            });
+          } else {
+            set({
+              notice: {
+                kind: 'info',
+                text: `MeshSlice ${res.latestVersion} is available. Open the Updates section to download it.`,
+              },
+            });
+          }
         } else if (!res.ok && !silent) {
           set({ notice: { kind: 'error', text: res.error ?? 'The update check failed.' } });
         } else if (res.ok && !silent) {
@@ -94,6 +102,8 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         set({ updateChecking: false });
       }
     },
+
+    dismissUpdatePrompt: () => set({ updatePrompt: null }),
 
     downloadUpdate: async () => {
       const st = get();

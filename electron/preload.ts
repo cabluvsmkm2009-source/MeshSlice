@@ -36,6 +36,7 @@ const api: MeshSliceApi = {
   spoolmanTest: (url) => ipcRenderer.invoke('spoolman:test', url),
   spoolmanSpools: (url) => ipcRenderer.invoke('spoolman:spools', url),
   spoolmanUse: (url, spoolId, grams) => ipcRenderer.invoke('spoolman:use', url, spoolId, grams),
+  appVersion: () => ipcRenderer.invoke('app:version'),
   updateFeedGet: () => ipcRenderer.invoke('update:feedGet'),
   updateFeedSet: (feedUrl) => ipcRenderer.invoke('update:feedSet', feedUrl),
   updateCheck: () => ipcRenderer.invoke('update:check'),

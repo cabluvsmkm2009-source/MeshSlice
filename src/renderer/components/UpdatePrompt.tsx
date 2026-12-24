@@ -70,8 +70,8 @@ export function UpdatePrompt() {
             </p>
           ) : (
             <p className="muted small">
-              The update feed has no download for this system ({info?.platform ?? 'unknown'}). Use the Updates menu to
-              check again.
+              The update feed has no download for this system ({info?.platform ?? 'unknown'}). Use Help › Check for
+              Updates to check again.
             </p>
           )}
           <div className="print-actions">

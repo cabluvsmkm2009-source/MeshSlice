@@ -309,6 +309,9 @@ export interface UpdateProgress {
   total: number;
 }
 
+/** Item picked from the title bar Help menu. */
+export type MenuAction = 'about' | 'check-updates';
+
 export interface UpdateDownloadResult {
   ok: boolean;
   filePath?: string;
@@ -412,6 +415,8 @@ export interface MeshSliceApi {
   updateInstall(): Promise<UpdateInstallResult>;
   /** Progress of a running update download. Returns a function that stops listening. */
   onUpdateProgress(cb: (p: UpdateProgress) => void): () => void;
+  /** Items picked from the title bar Help menu. Returns a function that stops listening. */
+  onMenuAction(cb: (action: MenuAction) => void): () => void;
   saveProject(defaultName: string, content: string): Promise<string | null>;
   openProject(): Promise<OpenedProject | null>;
   openProjectPath(filePath: string): Promise<OpenedProject>;

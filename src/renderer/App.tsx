@@ -7,6 +7,8 @@ import { PreviewPanel } from './components/PreviewPanel';
 import { PrintDialog } from './components/PrintDialog';
 import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { AboutDialog } from './components/AboutDialog';
+import { UpdateDialog } from './components/UpdateDialog';
 import { getViewport } from './viewport/instance';
 import { SHAPE_LABELS } from './store';
 
@@ -373,6 +375,8 @@ export default function App() {
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   const [printOpen, setPrintOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
   const checkRecovery = useStore((s) => s.checkRecovery);
 
   useEffect(() => {
@@ -387,6 +391,21 @@ export default function App() {
     }, 1500);
     return () => clearTimeout(t);
     // Only at start: typing a new address must not run a check on every key.
+  }, []);
+
+  // Title bar Help menu: open the About window, or open the Updates window and check at once.
+  useEffect(() => {
+    if (typeof window.api.onMenuAction !== 'function') return;
+    return window.api.onMenuAction((action) => {
+      if (action === 'about') {
+        setAboutOpen(true);
+      } else if (action === 'check-updates') {
+        setUpdatesOpen(true);
+        const st = useStore.getState();
+        // Keep a verified download, a running download or a running check when the window reopens.
+        if (!st.downloadedUpdate && !st.updateDownloading && !st.updateChecking) void st.checkForUpdate(false);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -412,7 +431,10 @@ export default function App() {
         st.redo();
         return;
       }
-      if (e.key === 'Escape' && st.tool) st.cancelTool();
+      if (e.key === 'Escape' && st.tool) {
+        e.preventDefault();
+        st.cancelTool();
+      }
       // Space plays and pauses the print simulation.
       if (e.key === ' ' && st.simulating && st.mode === 'preview' && !mod) {
         e.preventDefault();
@@ -558,6 +580,8 @@ export default function App() {
       {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
       <RecoveryPrompt />
       <UpdatePrompt />
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
+      {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
 
       <footer className="statusbar">
         <span>Left-drag: orbit</span>

@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ExternalSliceRequest, MeshSliceApi, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
+import type { ExternalSliceRequest, MenuAction, MeshSliceApi, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
+
+// Help menu picks can arrive before the page has mounted (for example right after a new window opens).
+let menuActionCb: ((action: MenuAction) => void) | null = null;
+let pendingMenuAction: MenuAction | null = null;
+ipcRenderer.on('menu:action', (_e, action: MenuAction) => {
+  if (menuActionCb) menuActionCb(action);
+  else pendingMenuAction = action;
+});
 
 const api: MeshSliceApi = {
   openModels: () => ipcRenderer.invoke('dialog:openModels'),
@@ -47,6 +55,17 @@ const api: MeshSliceApi = {
     ipcRenderer.on('update:progress', listener);
     return () => {
       ipcRenderer.removeListener('update:progress', listener);
+    };
+  },
+  onMenuAction: (cb) => {
+    menuActionCb = cb;
+    if (pendingMenuAction) {
+      const action = pendingMenuAction;
+      pendingMenuAction = null;
+      cb(action);
+    }
+    return () => {
+      if (menuActionCb === cb) menuActionCb = null;
     };
   },
   importSettings: () => ipcRenderer.invoke('settings:import'),

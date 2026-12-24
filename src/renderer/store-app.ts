@@ -50,7 +50,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
 
     checkForUpdate: async (silent = false) => {
       const st = get();
-      if (st.updateChecking) return;
+      if (st.updateChecking || st.updateDownloading) return;
       const url = st.updateFeedUrl.trim();
       if (!url) {
         if (!silent) set({ notice: { kind: 'error', text: 'Set the update feed address first.' } });
@@ -87,7 +87,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
             set({
               notice: {
                 kind: 'info',
-                text: `MeshSlice ${res.latestVersion} is available. Open the Updates section to download it.`,
+                text: `MeshSlice ${res.latestVersion} is available. Use Help › Check for Updates… to download it.`,
               },
             });
           }
@@ -120,7 +120,10 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         }
         set({
           downloadedUpdate: { filePath: res.filePath, version },
-          notice: { kind: 'info', text: `MeshSlice ${version} is downloaded. Click Install update to finish.` },
+          notice: {
+            kind: 'info',
+            text: `MeshSlice ${version} is downloaded. Open Help › Check for Updates… and click Install update.`,
+          },
         });
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });

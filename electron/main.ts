@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
 import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -10,6 +10,7 @@ import type {
   ExternalSlicer,
   FontFile,
   ExternalSliceRequest,
+  MenuAction,
   ExternalSliceResponse,
   ExportFile,
   OpenedFile,
@@ -48,6 +49,7 @@ import { buildPlate3mf } from './three-mf';
 import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
 import { isKnownProject, rememberProject } from './project-paths';
 import { readUpdateFeedUrl, saveUpdateFeedUrl } from './update-feed';
+import { buildMenuTemplate } from './app-menu';
 
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 const devOrigin = isDev && process.env.VITE_DEV_SERVER_URL ? new URL(process.env.VITE_DEV_SERVER_URL).origin : '';
@@ -74,7 +76,7 @@ function isAppUrl(raw: string): boolean {
 let dirty = false;
 let forceClose = false;
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   // A new window starts with a clean editor; flags from an earlier window do not carry over.
   dirty = false;
   forceClose = false;
@@ -136,10 +138,38 @@ function createWindow(): void {
       });
     }
   });
+
+  return win;
+}
+
+/** Send a Help menu pick to the window; open one first on macOS when all windows are closed. */
+function sendMenuAction(action: MenuAction): void {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('menu:action', action);
+    return;
+  }
+  if (process.platform === 'darwin') {
+    const created = createWindow();
+    created.webContents.once('did-finish-load', () => {
+      if (!created.isDestroyed()) created.webContents.send('menu:action', action);
+    });
+  }
+}
+
+/** Menu bar for the title bar: standard menus plus Help > About MeshSlice and Check for Updates. */
+function buildAppMenu(): void {
+  const template = buildMenuTemplate({
+    appName: app.name,
+    isMac: process.platform === 'darwin',
+    onAction: sendMenuAction,
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 app.whenReady().then(() => {
   registerIpc();
+  buildAppMenu();
   createWindow();
   void cleanUpdateParts(path.join(app.getPath('userData'), 'updates'));
   app.on('activate', () => {

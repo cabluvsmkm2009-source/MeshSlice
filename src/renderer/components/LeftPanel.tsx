@@ -4,7 +4,7 @@ import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
 import type { InfillPattern, Vec3 } from '../../core/types';
 
-type RailIconName = 'import' | 'scene' | 'add' | 'transform' | 'edit' | 'tools' | 'export' | 'updates' | 'help';
+type RailIconName = 'import' | 'scene' | 'add' | 'edit' | 'export';
 
 const RAIL_ICONS: Record<RailIconName, ReactNode> = {
   import: (
@@ -27,41 +27,17 @@ const RAIL_ICONS: Record<RailIconName, ReactNode> = {
       <path d="M8 12h8" />
     </>
   ),
-  transform: (
-    <>
-      <path d="M12 3v18" />
-      <path d="M3 12h18" />
-      <path d="M9 6l3-3 3 3" />
-      <path d="M9 18l3 3 3-3" />
-      <path d="M6 9l-3 3 3 3" />
-      <path d="M18 9l3 3-3 3" />
-    </>
-  ),
   edit: (
     <>
       <path d="M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z" />
       <path d="M14 6.5l3.5 3.5" />
     </>
   ),
-  tools: <path d="M5 3l14 8-6.2 1.4L11 19 5 3z" />,
   export: (
     <>
       <path d="M12 15V4" />
       <path d="M8 8l4-4 4 4" />
       <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
-    </>
-  ),
-  updates: (
-    <>
-      <path d="M20 12a8 8 0 1 1-2.34-5.66" />
-      <path d="M20 4v5h-5" />
-    </>
-  ),
-  help: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.6 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.3 1-1.3 1.9" />
-      <path d="M12 16.8h.01" />
     </>
   ),
 };
@@ -79,12 +55,17 @@ type RailGroup = Exclude<RailIconName, 'import'>;
 const RAIL_GROUPS: { id: RailGroup; label: string; title: string }[] = [
   { id: 'scene', label: 'Scene', title: 'Plates and the objects on the current plate' },
   { id: 'add', label: 'Add', title: 'Add shapes, parts, calibration tests, text or an OpenSCAD model' },
-  { id: 'transform', label: 'Transform', title: 'Position, rotation, size, align and space evenly' },
-  { id: 'edit', label: 'Edit', title: 'Edit the selected model, cut, combine shapes, support blocker, features and object settings' },
-  { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint, face and edge' },
+  { id: 'edit', label: 'Edit', title: 'Transform, edit and tools' },
   { id: 'export', label: 'Export', title: 'Export STL, 3MF or OBJ' },
-  { id: 'updates', label: 'Updates', title: 'Update feed, check, download and install' },
-  { id: 'help', label: 'Help', title: 'About MeshSlice and updates' },
+];
+
+type EditTab = 'transform' | 'edit' | 'tools';
+
+/** Buttons at the top of the Edit menu: one for each tool group. */
+const EDIT_TABS: { id: EditTab; label: string; title: string }[] = [
+  { id: 'transform', label: 'Transform', title: 'Position, rotation, size, align and space evenly' },
+  { id: 'edit', label: 'Edit', title: 'Edit model, features, cut, combine shapes, support blocker and object settings' },
+  { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint, face and edge' },
 ];
 
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -321,163 +302,6 @@ function OpenScadSection() {
   );
 }
 
-/** Updates panel part: update feed address, check, download and install. */
-function UpdateSection() {
-  const updateFeedUrl = useStore((s) => s.updateFeedUrl);
-  const updateAutoCheck = useStore((s) => s.updateAutoCheck);
-  const updateInfo = useStore((s) => s.updateInfo);
-  const updateChecking = useStore((s) => s.updateChecking);
-  const updateDownloading = useStore((s) => s.updateDownloading);
-  const updateProgress = useStore((s) => s.updateProgress);
-  const downloadedUpdate = useStore((s) => s.downloadedUpdate);
-  const updateInstallMessage = useStore((s) => s.updateInstallMessage);
-  const setUpdateFeedUrl = useStore((s) => s.setUpdateFeedUrl);
-  const setUpdateAutoCheck = useStore((s) => s.setUpdateAutoCheck);
-  const checkForUpdate = useStore((s) => s.checkForUpdate);
-  const downloadUpdate = useStore((s) => s.downloadUpdate);
-  const installDownloadedUpdate = useStore((s) => s.installDownloadedUpdate);
-  const mb = (n: number) => `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  const status = (() => {
-    if (updateChecking) return <p className="muted small update-status">Checking for updates…</p>;
-    if (!updateInfo) return null;
-    if (!updateInfo.ok) {
-      return <p className="update-status err small">{updateInfo.error ?? 'The update check failed.'}</p>;
-    }
-    if (!updateInfo.updateAvailable) {
-      return <p className="muted small update-status">MeshSlice {updateInfo.currentVersion} is up to date.</p>;
-    }
-    return (
-      <>
-        <p className="update-status small">
-          MeshSlice <strong>{updateInfo.latestVersion}</strong> is available (you have {updateInfo.currentVersion}).
-        </p>
-        {updateInfo.notes && <p className="muted small update-notes">{updateInfo.notes}</p>}
-        {!updateInfo.asset ? (
-          <p className="muted small update-status">
-            The update feed has no download for this system ({updateInfo.platform}).
-          </p>
-        ) : downloadedUpdate ? (
-          <button className="btn wide primary" onClick={() => void installDownloadedUpdate()}>
-            Install update
-          </button>
-        ) : updateDownloading ? (
-          <>
-            <div className="update-bar">
-              <div
-                className="update-bar-fill"
-                style={{
-                  width: updateProgress?.total ? `${Math.min(100, (100 * updateProgress.received) / updateProgress.total)}%` : '100%',
-                }}
-              />
-            </div>
-            <p className="muted small update-status">
-              Downloading… {updateProgress ? mb(updateProgress.received) : '0.0 MB'}
-              {updateProgress?.total ? ` of ${mb(updateProgress.total)}` : ''}
-            </p>
-          </>
-        ) : (
-          <button className="btn wide" onClick={() => void downloadUpdate()}>
-            Download update
-          </button>
-        )}
-      </>
-    );
-  })();
-  return (
-    <section className="section">
-      <div className="section-head">
-        <h3>Updates</h3>
-      </div>
-      <label className="field col">
-        <span className="field-label">Update feed address</span>
-        <input
-          type="text"
-          value={updateFeedUrl}
-          placeholder="https://example.com/meshslice/latest.json"
-          onChange={(e) => setUpdateFeedUrl(e.target.value)}
-        />
-      </label>
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={updateAutoCheck}
-          onChange={(e) => setUpdateAutoCheck(e.target.checked)}
-        />
-        <span className="small">Check when MeshSlice starts</span>
-      </label>
-      <button
-        className="btn wide"
-        disabled={updateChecking || updateDownloading || !updateFeedUrl.trim()}
-        onClick={() => void checkForUpdate(false)}
-        title="Read the update feed and look for a newer version"
-      >
-        {updateChecking ? 'Checking…' : 'Check for updates'}
-      </button>
-      {status}
-      {downloadedUpdate && !updateInstallMessage && (
-        <p className="muted small update-status">
-          MeshSlice {downloadedUpdate.version} is downloaded and checked.
-        </p>
-      )}
-      {updateInstallMessage && <p className="update-status err small">{updateInstallMessage}</p>}
-      <p className="muted small">
-        The feed is a small JSON file (latest.json) with the version, notes and download links. A new address
-        needs your OK in a MeshSlice dialog before MeshSlice uses it. Downloads are checked with SHA-256, and the
-        install asks before it starts.
-      </p>
-    </section>
-  );
-}
-
-/** Small About window: app name, version and a short description. */
-function AboutDialog({ onClose }: { onClose: () => void }) {
-  const [version, setVersion] = useState('');
-  useEffect(() => {
-    void window.api
-      .appVersion()
-      .then((v) => setVersion(v))
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div
-        className="modal-card narrow"
-        role="dialog"
-        aria-label="About MeshSlice"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-head">
-          <div className="modal-title">About MeshSlice</div>
-          <button className="icon-btn" onClick={onClose} title="Close">
-            ✕
-          </button>
-        </div>
-        <div className="modal-body">
-          <p className="small">
-            MeshSlice <strong>{version ? `version ${version}` : 'version…'}</strong>
-          </p>
-          <p className="muted small">3D modeling and slicing in one desktop app.</p>
-          <p className="muted small">
-            Built with Electron, React, Three.js and the open-source Manifold geometry kernel.
-          </p>
-          <div className="print-actions">
-            <button className="btn" onClick={onClose}>
-              Close
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function LeftPanel() {
   const objects = useStore((s) => s.objects);
   const selectedId = useStore((s) => s.selectedId);
@@ -534,9 +358,7 @@ export function LeftPanel() {
   const importFiles = useStore((s) => s.importFiles);
 
   const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const checkForUpdate = useStore((s) => s.checkForUpdate);
-  const updateChecking = useStore((s) => s.updateChecking);
+  const [editTab, setEditTab] = useState<EditTab>('edit');
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
   const [wall, setWall] = useState(2);
@@ -552,13 +374,15 @@ export function LeftPanel() {
   useEffect(() => {
     if (!openGroup) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || useStore.getState().tool) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || useStore.getState().tool) return;
       setOpenGroup(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [openGroup]);
 
+  // The Transform, Edit and Tools groups share one rail button; editTab picks which one shows.
+  const editPage = openGroup === 'edit' ? editTab : null;
   const selectedBlocker = selected?.blocker === true;
   // Model edit tools work on exactly one selected model. A support blocker can be moved,
   // turned, resized and deleted, but not edited as a model.
@@ -626,6 +450,25 @@ export function LeftPanel() {
             </button>
           </div>
           <div className="rail-flyout-body">
+      {editPage !== null && (
+        <div className="rail-tabs">
+          <div className="seg" role="tablist" aria-label="Edit menu">
+            {EDIT_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`seg-btn ${editTab === t.id ? 'active' : ''}`}
+                role="tab"
+                aria-selected={editTab === t.id}
+                onClick={() => setEditTab(t.id)}
+                title={t.title}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {openGroup === 'scene' && (
       <section className="section">
         <div className="section-head">
@@ -726,13 +569,13 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'transform' && !selected && (
+      {editPage === 'transform' && !selected && (
         <p className="muted small">
           Select an object to change its position, rotation or size. Select two or more objects to align or space them.
         </p>
       )}
 
-      {openGroup === 'transform' && selected && !multi && (
+      {editPage === 'transform' && selected && !multi && (
         <section className="section">
           <div className="section-head">
             <h3>Transform</h3>
@@ -791,7 +634,7 @@ export function LeftPanel() {
         </section>
       )}
 
-      {openGroup === 'transform' && multi && (
+      {editPage === 'transform' && multi && (
         <section className="section">
           <div className="section-head">
             <h3>Selection</h3>
@@ -915,8 +758,6 @@ export function LeftPanel() {
 
       {openGroup === 'add' && <OpenScadSection />}
 
-      {openGroup === 'updates' && <UpdateSection />}
-
       {openGroup === 'add' && (
       <section className="section">
         <div className="section-head">
@@ -993,7 +834,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'edit' && (
+      {editPage === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Edit model</h3>
@@ -1085,7 +926,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'tools' && (
+      {editPage === 'tools' && (
       <section className="section">
         <div className="section-head">
           <h3>Tools</h3>
@@ -1146,7 +987,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'edit' && <FeatureSection />}
+      {editPage === 'edit' && <FeatureSection />}
 
       {openGroup === 'export' && (
       <section className="section">
@@ -1178,7 +1019,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'edit' && (
+      {editPage === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Cut</h3>
@@ -1199,7 +1040,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'edit' && (
+      {editPage === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Combine shapes</h3>
@@ -1239,7 +1080,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'edit' && (
+      {editPage === 'edit' && (
       <section className="section">
         <div className="section-head">
           <h3>Support blocker</h3>
@@ -1258,7 +1099,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {openGroup === 'edit' && selected && hasSelection && (
+      {editPage === 'edit' && selected && hasSelection && (
         <section className="section">
           <div className="section-head">
             <h3>Object settings</h3>
@@ -1327,39 +1168,9 @@ export function LeftPanel() {
         </section>
       )}
 
-      {openGroup === 'help' && (
-        <section className="section">
-          <div className="section-head">
-            <h3>Help</h3>
-          </div>
-          <button
-            className="btn wide"
-            onClick={() => setAboutOpen(true)}
-            title="Show the MeshSlice version and information"
-          >
-            About MeshSlice
-          </button>
-          <button
-            className="btn wide"
-            disabled={updateChecking}
-            onClick={() => {
-              setOpenGroup('updates');
-              void checkForUpdate(false);
-            }}
-            title="Open the Updates menu and look for a newer version"
-          >
-            {updateChecking ? 'Checking…' : 'Check for updates'}
-          </button>
-          <p className="muted small">
-            About MeshSlice shows the app version. Check for updates opens the Updates menu and looks for a newer
-            version.
-          </p>
-        </section>
-      )}
           </div>
         </div>
       )}
-      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </aside>
   );
 }

@@ -14,7 +14,7 @@ import {
 import { defaultSupportDensity } from '../../shared/support';
 import { SLICER_NAMES, slicerPercent } from '../../shared/slicer';
 import { TEMPLATE_PLACEHOLDERS } from '../../core/gcode';
-import { allMaterialPresets, allPrinterPresets, flavorTemplates } from '../../core/presets';
+import { allMaterialPresets, allPrinterPresets, flavorTemplates, printerChoices } from '../../core/presets';
 
 function Num(props: {
   label: string;
@@ -171,6 +171,7 @@ export function RightPanel() {
   const applyMaterialPreset = useStore((st) => st.applyMaterialPreset);
   const userPrinters = useStore((st) => st.userPrinterPresets);
   const userMaterials = useStore((st) => st.userMaterialPresets);
+  const recentPrinters = useStore((st) => st.recentPrinterPresets);
   const savePrinterPreset = useStore((st) => st.savePrinterPreset);
   const saveMaterialPreset = useStore((st) => st.saveMaterialPreset);
   const deletePrinterPreset = useStore((st) => st.deletePrinterPreset);
@@ -200,9 +201,18 @@ export function RightPanel() {
 
   const [printerName, setPrinterName] = useState('');
   const [materialName, setMaterialName] = useState('');
+  const [printerQuery, setPrinterQuery] = useState('');
   const printerUserIds = new Set(userPrinters.map((p) => p.id));
   const printerIsUser = printerUserIds.has(printerPreset);
   const materialIsUser = userMaterials.some((p) => p.id === materialPreset);
+  // Printer drop-down: a text search filters the list, and the last picked printers show under Recent.
+  const printerList = allPrinterPresets(userPrinters).map((p) => ({
+    id: p.id,
+    label: p.label,
+    group: printerUserIds.has(p.id) ? 'My presets' : (p.group ?? 'Other printers'),
+  }));
+  const { options: printerOptions, matched: printerMatchCount } = printerChoices(printerList, printerPreset, recentPrinters, printerQuery);
+  const printerQueryText = printerQuery.trim();
 
   useEffect(() => {
     void loadSlicerDownloads();
@@ -213,18 +223,23 @@ export function RightPanel() {
       <div className="panel-title">Slicer settings</div>
 
       <Group title="Presets">
+        <input
+          type="search"
+          className="printer-search"
+          placeholder="Find printer…"
+          aria-label="Find printer"
+          value={printerQuery}
+          onChange={(e) => setPrinterQuery(e.target.value)}
+        />
+        {printerQueryText && printerMatchCount === 0 && <p className="muted small">No printer matches “{printerQueryText}”.</p>}
         <Select
           label="Printer"
           value={printerPreset}
-          options={[
-            { id: '', label: 'Custom' },
-            ...allPrinterPresets(userPrinters).map((p) => ({
-              id: p.id,
-              label: p.label,
-              group: printerUserIds.has(p.id) ? 'My presets' : (p.group ?? 'Other printers'),
-            })),
-          ]}
-          onChange={applyPrinterPreset}
+          options={printerOptions}
+          onChange={(id) => {
+            applyPrinterPreset(id);
+            setPrinterQuery('');
+          }}
         />
         <div className="preset-row">
           <input

@@ -9,6 +9,7 @@ import {
 import {
   MATERIAL_PRESETS,
   PRINTER_PRESETS,
+  addRecentPrinter,
   materialPatchFrom,
   printerPatchFrom,
   type MaterialPreset,
@@ -30,7 +31,9 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
     set((st) => ({
       ...hist(st),
       ...staleSlice(st),
-      ...(kind === 'printer' ? { printerPreset: id } : { materialPreset: id }),
+      ...(kind === 'printer'
+        ? { printerPreset: id, recentPrinterPresets: addRecentPrinter(st.recentPrinterPresets, id) }
+        : { materialPreset: id }),
       settings: withLayerClamp({ ...st.settings, ...preset.patch }),
     }));
   };
@@ -42,8 +45,13 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
     const id = `${kind}_user_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
     const patch = kind === 'printer' ? printerPatchFrom(st.settings) : materialPatchFrom(st.settings);
     const preset = { id, label, patch };
-    if (kind === 'printer') set({ userPrinterPresets: [...st.userPrinterPresets, preset], printerPreset: id });
-    else set({ userMaterialPresets: [...st.userMaterialPresets, preset], materialPreset: id });
+    if (kind === 'printer') {
+      set({
+        userPrinterPresets: [...st.userPrinterPresets, preset],
+        printerPreset: id,
+        recentPrinterPresets: addRecentPrinter(st.recentPrinterPresets, id),
+      });
+    } else set({ userMaterialPresets: [...st.userMaterialPresets, preset], materialPreset: id });
   };
   /** Remove a user preset; the active preset becomes empty when it was that preset. */
   const deletePreset = (kind: 'printer' | 'material', id: string) => {
@@ -52,6 +60,7 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       set({
         userPrinterPresets: st.userPrinterPresets.filter((p) => p.id !== id),
         printerPreset: st.printerPreset === id ? '' : st.printerPreset,
+        recentPrinterPresets: st.recentPrinterPresets.filter((p) => p !== id),
       });
     } else {
       set({

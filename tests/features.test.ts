@@ -8,7 +8,14 @@ import { deserializeProject, serializeProject } from '../src/core/project';
 import { expandTemplate } from '../src/core/gcode';
 import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
 import { DEFAULT_SETTINGS, FEATURE_COLORS, type Feature, type PrintSettings } from '../src/core/types';
-import { MATERIAL_PRESETS, PRINTER_PRESETS } from '../src/core/presets';
+import {
+  MATERIAL_PRESETS,
+  MAX_RECENT_PRINTERS,
+  PRINTER_PRESETS,
+  addRecentPrinter,
+  printerChoices,
+  printerMatches,
+} from '../src/core/presets';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -684,6 +691,62 @@ describe('printer and material presets', () => {
     expect(byId.get('creality-k2-plus')?.resin).toBeUndefined();
     expect(new Set(PRINTER_PRESETS.map((p) => p.id)).size).toBe(PRINTER_PRESETS.length);
     expect(new Set(PRINTER_PRESETS.map((p) => p.group)).size).toBeGreaterThan(20);
+  });
+
+  test('printer search matches names and brands, and recent printers sit at the top', () => {
+    const all = PRINTER_PRESETS.map((p) => ({ id: p.id, label: p.label, group: p.group }));
+    // No search text and no history: Custom first, then every preset in its brand group.
+    const full = printerChoices(all, 'generic-220', [], '');
+    expect(full.options[0]).toEqual({ id: '', label: 'Custom' });
+    expect(full.options.length).toBe(PRINTER_PRESETS.length + 1);
+    expect(full.matched).toBe(PRINTER_PRESETS.length);
+    expect(full.options.some((p) => p.group === 'Recent')).toBe(false);
+    // Recent printers come next, newest first, once each; ids that no longer exist (a deleted user preset) are skipped.
+    const withRecent = printerChoices(all, 'generic-220', ['voron-0', 'gone-id', 'voron-0', 'prusa-mk4'], '');
+    expect(withRecent.options.slice(1, 3)).toEqual([
+      { id: 'voron-0', label: 'Voron 0 (Klipper) 120 × 120 × 120', group: 'Recent' },
+      { id: 'prusa-mk4', label: 'Prusa MK4 250 × 210 × 220', group: 'Recent' },
+    ]);
+    // Search by name or brand, with words in any order; Custom is hidden while searching.
+    const prusa = printerChoices(all, 'prusa-mk4', [], 'prusa');
+    expect(prusa.matched).toBe(PRINTER_PRESETS.filter((p) => p.group === 'Prusa').length);
+    expect(prusa.options.length).toBe(prusa.matched);
+    expect(prusa.options.every((p) => p.id !== '' && printerMatches('prusa', p))).toBe(true);
+    expect(prusa.options.some((p) => p.id === 'prusa-xl')).toBe(true);
+    expect(printerChoices(all, 'generic-220', [], '  XL   prusa ').options.map((p) => p.id)).toContain('prusa-xl');
+    expect(printerChoices(all, 'voron-0', [], 'voron klipper').options.map((p) => p.id).sort()).toEqual(
+      PRINTER_PRESETS.filter((p) => p.patch.flavor === 'klipper').map((p) => p.id).sort(),
+    );
+    // A number must be a whole number: "ender 3" finds the Ender 3 models, not the Ender 5 or Ender 2.
+    const ender3 = printerChoices(all, 'voron-350', [], 'ender 3').options.map((p) => p.id);
+    expect(ender3).toContain('ender-3');
+    expect(ender3).toContain('creality-ender-3-v3-plus');
+    expect(ender3.some((id) => id.includes('ender-5') || id.includes('ender-2'))).toBe(false);
+    expect(printerMatches('ender 3', { label: 'Creality Ender-3 220 × 220 × 250', group: 'Creality' })).toBe(true);
+    expect(printerMatches('ender 3', { label: 'Creality Ender-5 220 × 220 × 300', group: 'Creality' })).toBe(false);
+    const bed350 = printerChoices(all, 'voron-350', [], '350').options.map((p) => p.id);
+    expect(bed350).toContain('creality-k2-plus');
+    const presetById = new Map(PRINTER_PRESETS.map((p) => [p.id, p]));
+    expect(
+      bed350.every((id) => {
+        const p = presetById.get(id)!;
+        return p.patch.bedX === 350 || p.patch.bedY === 350 || p.patch.bedZ === 350;
+      }),
+    ).toBe(true);
+    // The current preset stays in the list when it does not match, so the closed drop-down keeps its name.
+    expect(printerChoices(all, 'prusa-mk4', [], 'bambu h3c').options.map((p) => p.id)).toEqual(['bambu-h3c', 'prusa-mk4']);
+    // No match: only the current preset (Custom when the printer is Custom) and the hint count is zero.
+    const none = printerChoices(all, '', [], 'zzz');
+    expect(none.options.map((p) => p.id)).toEqual(['']);
+    expect(none.matched).toBe(0);
+    expect(printerChoices(all, 'voron-0', [], 'zzz').options.map((p) => p.id)).toEqual(['voron-0']);
+    // Recent list helper: newest first, no duplicates, at most five.
+    let recent: string[] = [];
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) recent = addRecentPrinter(recent, id);
+    expect(recent).toEqual(['f', 'e', 'd', 'c', 'b']);
+    expect(recent.length).toBe(MAX_RECENT_PRINTERS);
+    expect(addRecentPrinter(recent, 'c')).toEqual(['c', 'f', 'e', 'd', 'b']);
+    expect(addRecentPrinter(recent, '')).toEqual(recent);
   });
 
   test('a preset patch keeps other settings as they are', () => {

@@ -688,15 +688,30 @@ select {
   margin-bottom: 8px;
 }
 
-.preset-row input {
-  flex: 1;
-  min-width: 0;
+.preset-row input,
+.printer-search {
   background: #121824;
   color: #dbe4f5;
   border: 1px solid #2d3a52;
   border-radius: 6px;
   padding: 5px 8px;
   font-size: 12px;
+}
+
+.preset-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Text search above the Printer drop-down: filters the long printer list. */
+.printer-search {
+  width: 100%;
+  margin: 2px 0 6px;
+  outline: none;
+}
+
+.printer-search:focus {
+  border-color: var(--accent);
 }
 
 .recent-select {

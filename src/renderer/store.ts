@@ -98,6 +98,7 @@ export const useStore = create<AppState>((set, get) => {
     materialPreset: stored.materialPreset ?? defaultMaterialId,
     userPrinterPresets: stored.userPrinterPresets ?? [],
     userMaterialPresets: stored.userMaterialPresets ?? [],
+    recentPrinterPresets: stored.recentPrinterPresets ?? [],
     recentProjects: stored.recentProjects ?? [],
     otherPlates: [],
     activePlateId: plateUid(),
@@ -139,6 +140,7 @@ if (typeof localStorage !== 'undefined') {
       s.materialPreset !== prev.materialPreset ||
       s.userPrinterPresets !== prev.userPrinterPresets ||
       s.userMaterialPresets !== prev.userMaterialPresets ||
+      s.recentPrinterPresets !== prev.recentPrinterPresets ||
       s.recentProjects !== prev.recentProjects ||
       s.printers !== prev.printers ||
       s.activePrinterId !== prev.activePrinterId ||
@@ -157,6 +159,7 @@ if (typeof localStorage !== 'undefined') {
         materialPreset: s.materialPreset,
         userPrinterPresets: s.userPrinterPresets,
         userMaterialPresets: s.userMaterialPresets,
+        recentPrinterPresets: s.recentPrinterPresets,
         recentProjects: s.recentProjects,
         printers: s.printers,
         activePrinterId: s.activePrinterId,

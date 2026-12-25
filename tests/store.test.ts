@@ -4,6 +4,7 @@ import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 import { useStore } from '../src/renderer/store';
+import { loadStoredState, saveStoredState } from '../src/renderer/persist';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -38,6 +39,7 @@ beforeEach(() => {
     materialPreset: 'pla',
     userPrinterPresets: [],
     userMaterialPresets: [],
+    recentPrinterPresets: [],
     recentProjects: [],
     otherPlates: [],
     activePlateId: 'plate_test',
@@ -179,6 +181,58 @@ describe('presets, flavors and persistence state', () => {
     expect(s().settings.bedX).toBe(300);
     expect(s().settings.flavor).toBe('klipper');
     expect(s().settings.startGcode).toContain('SET_HEATER_TEMPERATURE');
+  });
+
+  test('picked printer presets go to the recent list, newest first', () => {
+    const s = () => useStore.getState();
+    s().applyPrinterPreset('prusa-mk4');
+    s().applyPrinterPreset('creality-k2-plus');
+    expect(s().recentPrinterPresets).toEqual(['creality-k2-plus', 'prusa-mk4']);
+    // The same printer again moves to the front; undo keeps the list as history.
+    s().applyPrinterPreset('prusa-mk4');
+    expect(s().recentPrinterPresets).toEqual(['prusa-mk4', 'creality-k2-plus']);
+    s().undo();
+    expect(s().printerPreset).toBe('creality-k2-plus');
+    expect(s().recentPrinterPresets).toEqual(['prusa-mk4', 'creality-k2-plus']);
+    // At most five printers are kept.
+    for (const id of ['elegoo-mars-5-ultra', 'voron-0', 'bambu-h3c', 'elegoo-orangestorm-giga', 'flsun-v400-round-bed']) {
+      s().applyPrinterPreset(id);
+    }
+    expect(s().recentPrinterPresets).toEqual(['flsun-v400-round-bed', 'elegoo-orangestorm-giga', 'bambu-h3c', 'voron-0', 'elegoo-mars-5-ultra']);
+    // Custom and unknown ids add nothing.
+    s().applyPrinterPreset('');
+    s().applyPrinterPreset('no-such-printer');
+    expect(s().recentPrinterPresets.length).toBe(5);
+    expect(s().recentPrinterPresets[0]).toBe('flsun-v400-round-bed');
+  });
+
+  test('a saved printer preset joins the recent list and leaves it on delete', () => {
+    const s = () => useStore.getState();
+    s().savePrinterPreset('Shop printer');
+    const id = s().userPrinterPresets[0].id;
+    expect(s().recentPrinterPresets[0]).toBe(id);
+    s().deletePrinterPreset(id);
+    expect(s().recentPrinterPresets).not.toContain(id);
+  });
+
+  test('the recent printer list is kept between starts and cleaned on load', () => {
+    const had = 'localStorage' in globalThis;
+    const saved = (globalThis as { localStorage?: unknown }).localStorage;
+    const mem = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) },
+    });
+    try {
+      saveStoredState({
+        recentPrinterPresets: ['voron-0', 'voron-0', 7, '', 'prusa-mk4', 'a', 'b', 'c', 'd'],
+      } as unknown as Parameters<typeof saveStoredState>[0]);
+      expect(loadStoredState().recentPrinterPresets).toEqual(['voron-0', 'prusa-mk4', 'a', 'b', 'c']);
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'localStorage', { value: saved, configurable: true, writable: true });
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 
   test('changing the flavor keeps custom start G-code', () => {

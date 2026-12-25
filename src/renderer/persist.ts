@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type PrintSettings } from '../core/types';
-import type { MaterialPreset, PrinterPreset } from '../core/presets';
+import { MAX_RECENT_PRINTERS, type MaterialPreset, type PrinterPreset } from '../core/presets';
 import { sanitizeSettings } from '../core/project';
 import type { FontFile, PrinterConfig } from '../shared/api';
 import { isFontExt, isFontId, MAX_FONT_NAME } from '../shared/fonts';
@@ -12,6 +12,8 @@ export interface StoredState {
   materialPreset: string;
   userPrinterPresets: PrinterPreset[];
   userMaterialPresets: MaterialPreset[];
+  /** Printer preset ids picked last, newest first. */
+  recentPrinterPresets: string[];
   recentProjects: string[];
   printers: PrinterConfig[];
   activePrinterId: string;
@@ -139,6 +141,12 @@ export function loadStoredState(): Partial<StoredState> {
     if (typeof raw.materialPreset === 'string') out.materialPreset = raw.materialPreset;
     out.userPrinterPresets = cleanPresets<PrinterPreset>(raw.userPrinterPresets);
     out.userMaterialPresets = cleanPresets<MaterialPreset>(raw.userMaterialPresets);
+    out.recentPrinterPresets = Array.isArray(raw.recentPrinterPresets)
+      ? [...new Set(raw.recentPrinterPresets.filter((id): id is string => typeof id === 'string' && id.length > 0))].slice(
+          0,
+          MAX_RECENT_PRINTERS,
+        )
+      : [];
     out.recentProjects = Array.isArray(raw.recentProjects)
       ? raw.recentProjects.filter((p): p is string => typeof p === 'string' && p.length > 0).slice(0, MAX_RECENT)
       : [];

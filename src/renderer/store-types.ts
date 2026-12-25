@@ -236,6 +236,8 @@ export interface AppState {
   materialPreset: string;
   userPrinterPresets: PrinterPreset[];
   userMaterialPresets: MaterialPreset[];
+  /** Printer preset ids picked last, newest first (shown in the Recent group of the Printer list). */
+  recentPrinterPresets: string[];
   recentProjects: string[];
   /** Plates other than the active plate. The active plate uses objects and settings. */
   otherPlates: PlateRecord[];

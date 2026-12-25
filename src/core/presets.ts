@@ -222,6 +222,68 @@ export function allPrinterPresets(user: PrinterPreset[]): PrinterPreset[] {
   return [...user, ...PRINTER_PRESETS];
 }
 
+/** Number of picked printers kept in the Recent group of the Printer list. */
+export const MAX_RECENT_PRINTERS = 5;
+
+/** Recent printer ids, newest first, without duplicates, at most MAX_RECENT_PRINTERS. */
+export function addRecentPrinter(list: string[], id: string): string[] {
+  if (!id) return list;
+  return [id, ...list.filter((p) => p !== id)].slice(0, MAX_RECENT_PRINTERS);
+}
+
+export interface PrinterChoice {
+  id: string;
+  label: string;
+  group?: string;
+}
+
+/**
+ * True when every word of the search text is in the printer name or its brand.
+ * A number must be a whole number: "ender 3" finds Ender-3 but not Ender-5 or a 300 mm bed.
+ */
+export function printerMatches(query: string, choice: { label: string; group?: string }): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = `${choice.group ?? ''} ${choice.label}`.toLowerCase();
+  const numbers = new Set(text.match(/\d+/g) ?? []);
+  return words.every((w) => (/^\d+$/.test(w) ? numbers.has(w) : text.includes(w)));
+}
+
+export interface PrinterChoiceList {
+  options: PrinterChoice[];
+  /** Number of presets that match the search text (all presets when the text is empty). */
+  matched: number;
+}
+
+/**
+ * Options of the Printer drop-down, in display order.
+ * Empty search: Custom first, then "Recent" (the last picked printers), then every preset in its brand group.
+ * Search text: only matching presets; the current preset stays in the list so the closed drop-down keeps its name.
+ */
+export function printerChoices(all: PrinterChoice[], current: string, recent: string[], query: string): PrinterChoiceList {
+  const custom: PrinterChoice = { id: '', label: 'Custom' };
+  if (!query.trim()) {
+    const byId = new Map(all.map((p) => [p.id, p]));
+    const seen = new Set<string>();
+    const recentChoices: PrinterChoice[] = [];
+    for (const id of recent) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const p = byId.get(id);
+      if (p) recentChoices.push({ id: p.id, label: p.label, group: 'Recent' });
+    }
+    return { options: [custom, ...recentChoices, ...all], matched: all.length };
+  }
+  const matches = all.filter((p) => printerMatches(query, p));
+  const options: PrinterChoice[] = current === '' ? [custom] : [];
+  options.push(...matches);
+  if (current !== '' && !matches.some((p) => p.id === current)) {
+    const cur = all.find((p) => p.id === current);
+    if (cur) options.push(cur);
+  }
+  return { options, matched: matches.length };
+}
+
 export function allMaterialPresets(user: MaterialPreset[]): MaterialPreset[] {
   return [...user, ...MATERIAL_PRESETS];
 }

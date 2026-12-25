@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type ShapeKind, type Tool } from '../store';
+import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type GizmoMode, type ShapeKind, type Tool } from '../store';
 import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
 import { PAINT_SWATCHES, measureText } from '../tool-options';
+import { GIZMO_MODES, ToolIcon, type ToolIconName } from '../tool-icons';
 import type { InfillPattern, Vec3 } from '../../core/types';
 
 type RailIconName = 'import' | 'scene' | 'add' | 'edit' | 'export';
@@ -60,25 +61,91 @@ const RAIL_GROUPS: { id: RailGroup; label: string; title: string }[] = [
   { id: 'export', label: 'Export', title: 'Export STL, 3MF or OBJ' },
 ];
 
-type EditTab = 'transform' | 'edit' | 'tools';
+type ModelAction = 'hollow' | 'round' | 'chamfer' | 'combine';
 
-/** Buttons at the top of the Edit menu: one for each tool group. */
-const EDIT_TABS: { id: EditTab; label: string; title: string }[] = [
-  { id: 'transform', label: 'Transform', title: 'Position, rotation, size, align and space evenly' },
-  { id: 'edit', label: 'Edit', title: 'Edit model, features, cut, combine shapes, support blocker and object settings' },
-  { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint, face and edge' },
+/** Icon tiles in the Edit model grid that open a small settings box below the grid. */
+const MODEL_ACTIONS: { id: ModelAction; label: string; title: string; icon: ToolIconName }[] = [
+  { id: 'hollow', label: 'Hollow', title: 'Remove the inside and keep a wall', icon: 'hollow' },
+  { id: 'round', label: 'Round', title: 'Round the sharp outer edges', icon: 'round' },
+  { id: 'chamfer', label: 'Chamfer', title: 'Cut the sharp outer edges at 45 degrees', icon: 'chamfer' },
+  { id: 'combine', label: 'Combine', title: 'Combine the model with a box, cylinder, sphere or cone', icon: 'combine' },
 ];
 
 type ToolKind = 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct';
 
-/** Buttons in the Tools tab: one for each tool. Click a tool to turn it on; click it again to stop it. */
-const RAIL_TOOLS: { id: ToolKind; label: string; title: string; needsModel: boolean; tool: NonNullable<Tool> }[] = [
-  { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', needsModel: true, tool: { kind: 'layflat' } },
-  { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', needsModel: false, tool: { kind: 'measure' } },
-  { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', needsModel: false, tool: { kind: 'sketch' } },
-  { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', needsModel: true, tool: { kind: 'paint', erase: false } },
-  { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', needsModel: true, tool: { kind: 'direct' } },
+/** Icon tiles in the Tools section: one for each tool. Click a tool to turn it on; click it again to stop it. */
+const RAIL_TOOLS: { id: ToolKind; label: string; title: string; icon: ToolIconName; needsModel: boolean; tool: NonNullable<Tool> }[] = [
+  { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', icon: 'layflat', needsModel: true, tool: { kind: 'layflat' } },
+  { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', icon: 'measure', needsModel: false, tool: { kind: 'measure' } },
+  { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', icon: 'sketch', needsModel: false, tool: { kind: 'sketch' } },
+  { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', icon: 'paint', needsModel: true, tool: { kind: 'paint', erase: false } },
+  { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', icon: 'direct', needsModel: true, tool: { kind: 'direct' } },
 ];
+
+/** Icon buttons for the gizmo: Move, Rotate and Scale. Click one to set what dragging the gizmo does. */
+function GizmoModeRow() {
+  const gizmoMode = useStore((s) => s.gizmoMode);
+  const setGizmoMode = useStore((s) => s.setGizmoMode);
+  const tool = useStore((s) => s.tool);
+  const cancelTool = useStore((s) => s.cancelTool);
+  // The cut, combine shapes and support blocker tools use the gizmo. The other tools hide it.
+  const usesGizmo = tool !== null && (tool.kind === 'cut' || tool.kind === 'boolean' || tool.kind === 'blocker');
+  const modalTool = tool !== null && !usesGizmo;
+  const pick = (mode: GizmoMode) => {
+    if (modalTool) cancelTool();
+    setGizmoMode(mode);
+  };
+  return (
+    <div className="tool-grid" role="group" aria-label="Move, rotate and scale">
+      {GIZMO_MODES.map((m) => {
+        const isActive = (tool === null || usesGizmo) && gizmoMode === m.id;
+        const blocked = tool?.kind === 'cut' && m.id === 'scale';
+        return (
+          <button
+            key={m.id}
+            type="button"
+            className={`tool-tile gizmo-tile ${isActive ? 'active' : ''}`}
+            aria-pressed={isActive}
+            disabled={blocked}
+            onClick={() => pick(m.id)}
+            title={blocked ? 'The cut plane can turn, but it cannot scale. Use Rotate.' : m.title}
+          >
+            <span className="tool-tile-icon">
+              <ToolIcon name={m.icon} />
+            </span>
+            <span className="tool-tile-label">{m.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One icon tile of the Edit menu: click to run the action or open its settings. */
+function ActionTile(props: {
+  icon: ToolIconName;
+  label: string;
+  title: string;
+  disabled?: boolean;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`tool-tile ${props.active ? 'active' : ''}`}
+      aria-pressed={props.active === undefined ? undefined : props.active}
+      disabled={props.disabled}
+      onClick={props.onClick}
+      title={props.title}
+    >
+      <span className="tool-tile-icon">
+        <ToolIcon name={props.icon} />
+      </span>
+      <span className="tool-tile-label">{props.label}</span>
+    </button>
+  );
+}
 
 const AXES = ['X', 'Y', 'Z'] as const;
 
@@ -143,31 +210,6 @@ function NumField(props: {
       <span className="field-label">{props.label}</span>
       {input}
     </label>
-  );
-}
-
-/** One shape edit row: an amount field and the button that runs the edit on the selected model. */
-function OpRow(props: {
-  label: string;
-  title: string;
-  button: string;
-  tip: string;
-  value: number;
-  min: number;
-  disabled: boolean;
-  onChange: (v: number) => void;
-  onRun: () => void;
-}) {
-  return (
-    <>
-      <div className="row-label">{props.label}</div>
-      <div className="inline-op">
-        <NumField value={props.value} min={props.min} max={100} step={0.2} onChange={props.onChange} title={props.title} />
-        <button className="btn" disabled={props.disabled} onClick={props.onRun} title={props.tip}>
-          {props.button}
-        </button>
-      </div>
-    </>
   );
 }
 
@@ -319,8 +361,6 @@ export function LeftPanel() {
   const selectedId = useStore((s) => s.selectedId);
   const selectedIds = useStore((s) => s.selectedIds);
   const tool = useStore((s) => s.tool);
-  const gizmoMode = useStore((s) => s.gizmoMode);
-  const setGizmoMode = useStore((s) => s.setGizmoMode);
   const select = useStore((s) => s.select);
   const addShape = useStore((s) => s.addShape);
   const toggleVisible = useStore((s) => s.toggleVisible);
@@ -381,7 +421,7 @@ export function LeftPanel() {
   const importFiles = useStore((s) => s.importFiles);
 
   const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
-  const [editTab, setEditTab] = useState<EditTab>('edit');
+  const [modelAction, setModelAction] = useState<ModelAction | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
   const [wall, setWall] = useState(2);
@@ -404,9 +444,7 @@ export function LeftPanel() {
     return () => window.removeEventListener('keydown', onKey);
   }, [openGroup]);
 
-  // The Transform, Edit and Tools groups share one rail button; editTab picks which one shows.
-  const editPage = openGroup === 'edit' ? editTab : null;
-  // The tool that runs now, when it is one of the tools in the Tools tab.
+  // The tool that runs now, when it is one of the tools in the Tools section.
   const activeToolKind: ToolKind | null =
     tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct'
       ? tool.kind
@@ -416,7 +454,10 @@ export function LeftPanel() {
   // One click turns a tool on at once. A click on the same tool again stops it; another tool takes its place.
   const pickRailTool = (t: (typeof RAIL_TOOLS)[number]) => {
     if (activeToolKind === t.id) cancelTool();
-    else if (!t.needsModel || hasVisibleModel) startTool(t.tool.kind === 'paint' ? { kind: 'paint', erase: paintErase } : t.tool);
+    else if (!t.needsModel || hasVisibleModel) {
+      setModelAction(null);
+      startTool(t.tool.kind === 'paint' ? { kind: 'paint', erase: paintErase } : t.tool);
+    }
   };
   const measureHelp = measureText(measurePoints, 'Click two points on a model or on the bed to measure the distance.');
   const selectedBlocker = selected?.blocker === true;
@@ -426,6 +467,19 @@ export function LeftPanel() {
   const hasSelection = selectedIds.length === 1 && !!selectedId && !selectedBlocker;
   const toolActive = tool !== null;
   const canEdit = hasSelection && !toolActive;
+  // The open Edit model settings box belongs to the selected model: close it when the selection changes or editing stops.
+  useEffect(() => {
+    setModelAction(null);
+  }, [selectedId, selectedIds.length, canEdit]);
+  // Amount settings for the Hollow, Round and Chamfer tiles: one settings box for all three.
+  const amountAction =
+    modelAction === 'hollow'
+      ? { label: 'Hollow', field: 'Wall thickness (mm)', title: 'Wall thickness in mm', value: wall, min: 0.4, tip: 'Remove the inside and keep a wall of this thickness', onChange: setWall, run: (id: string, v: number) => hollow(id, v) }
+      : modelAction === 'round'
+        ? { label: 'Round', field: 'Radius (mm)', title: 'Radius in mm', value: roundRadius, min: 0.2, tip: 'Round the sharp outer edges', onChange: setRoundRadius, run: (id: string, v: number) => fillet(id, v) }
+        : modelAction === 'chamfer'
+          ? { label: 'Chamfer', field: 'Size (mm)', title: 'Chamfer size in mm', value: bevel, min: 0.2, tip: 'Cut the sharp outer edges at 45 degrees', onChange: setBevel, run: (id: string, v: number) => chamfer(id, v) }
+          : null;
   const plates = 1 + otherPlates.length;
   const modelIds = selectedIds.filter((id) => objects.some((o) => o.id === id && !o.blocker));
   const localBox = selected ? selected.manifold.boundingBox() : null;
@@ -486,24 +540,396 @@ export function LeftPanel() {
             </button>
           </div>
           <div className="rail-flyout-body">
-      {editPage !== null && (
-        <div className="rail-tabs">
-          <div className="seg" role="tablist" aria-label="Edit menu">
-            {EDIT_TABS.map((t) => (
+      {openGroup === 'edit' && (
+      <>
+      <section className="section">
+        <div className="section-head">
+          <h3>Transform</h3>
+        </div>
+        <GizmoModeRow />
+        {!selected && (
+          <p className="muted small">
+            Select a model on the plate to move, rotate or scale it. Its position, rotation and size fields show here too. Select two or more objects to align or space them.
+          </p>
+        )}
+        {selected && !multi && (
+          <>
+            <div className="row-label">Position (mm)</div>
+            <div className="vec-row">
+              {AXES.map((label, i) => (
+                <NumField
+                  key={label}
+                  label={label}
+                  value={selected.position[i]}
+                  step={1}
+                  disabled={toolActive}
+                  title={`Position on ${label} in mm`}
+                  onChange={(v) => updateTransform(selected.id, { position: replaceAxis(selected.position, i, v) })}
+                />
+              ))}
+            </div>
+            <div className="row-label">Rotation (degrees)</div>
+            <div className="vec-row">
+              {AXES.map((label, i) => (
+                <NumField
+                  key={label}
+                  label={label}
+                  value={selected.rotation[i]}
+                  step={5}
+                  disabled={toolActive}
+                  title={`Rotation around ${label} in degrees`}
+                  onChange={(v) => updateTransform(selected.id, { rotation: replaceAxis(selected.rotation, i, v) })}
+                />
+              ))}
+            </div>
+            <div className="row-label">Size (mm)</div>
+            <div className="vec-row">
+              {AXES.map((label, i) => (
+                <NumField
+                  key={label}
+                  label={label}
+                  value={localDims[i] * selected.scale[i]}
+                  min={0.1}
+                  step={1}
+                  disabled={toolActive}
+                  title={`Size along the object ${label} axis in mm`}
+                  onChange={(v) =>
+                    updateTransform(selected.id, {
+                      scale: replaceAxis(selected.scale, i, Math.max(0.1, v) / localDims[i]),
+                    })
+                  }
+                />
+              ))}
+            </div>
+            <p className="muted small">
+              {worldSize ? `On plate: ${worldSize[0].toFixed(1)} × ${worldSize[1].toFixed(1)} × ${worldSize[2].toFixed(1)} mm. ` : ''}
+              {selectedBlocker ? 'Support blocker.' : 'Size uses the object axes before rotation.'}
+            </p>
+          </>
+        )}
+        {multi && (
+          <>
+            <div className="row-label">Selection ({selectedIds.length})</div>
+            <p className="muted small">
+              Drag the gizmo to move all selected objects. In Rotate mode they turn around the first one.
+            </p>
+            <div className="btn-row">
+              <button className="btn" disabled={toolActive} onClick={() => duplicateMany(selectedIds)}>
+                Duplicate
+              </button>
+              <button className="btn" disabled={toolActive} onClick={() => removeMany(selectedIds)}>
+                Delete
+              </button>
+            </div>
+            <div className="row-label">Align centers to the first selected</div>
+            <div className="btn-row">
+              {AXES.map((label, i) => (
+                <button
+                  key={label}
+                  className="btn"
+                  disabled={toolActive || modelIds.length < 2}
+                  title={`Align the centers of the selected models on ${label}`}
+                  onClick={() => alignSelection(i as 0 | 1 | 2)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="row-label">Space evenly</div>
+            <div className="btn-row">
+              {(['X', 'Y'] as const).map((label, i) => (
+                <button
+                  key={label}
+                  className="btn"
+                  disabled={toolActive || modelIds.length < 3}
+                  title={`Space the selected models evenly on ${label} (needs 3 or more models)`}
+                  onClick={() => distributeSelection(i as 0 | 1)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3>Tools</h3>
+        </div>
+        <div className="tool-grid">
+          {RAIL_TOOLS.map((t) => {
+            const isActive = activeToolKind === t.id;
+            const blocked = !isActive && t.needsModel && !hasVisibleModel;
+            return (
               <button
                 key={t.id}
                 type="button"
-                className={`seg-btn ${editTab === t.id ? 'active' : ''}`}
-                role="tab"
-                aria-selected={editTab === t.id}
-                onClick={() => setEditTab(t.id)}
-                title={t.title}
+                className={`tool-tile ${isActive ? 'active' : ''}`}
+                aria-pressed={isActive}
+                aria-controls={isActive ? 'tool-settings' : undefined}
+                aria-label={isActive ? `${t.label} (tool is on)` : undefined}
+                disabled={blocked}
+                onClick={() => pickRailTool(t)}
+                title={
+                  isActive
+                    ? `${t.label} is on. Click again to stop it.`
+                    : blocked
+                      ? 'Add or show a model on the plate first.'
+                      : t.title
+                }
               >
-                {t.label}
+                <span className="tool-tile-icon">
+                  <ToolIcon name={t.icon} />
+                </span>
+                <span className="tool-tile-label">{t.label}</span>
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
+        {!hasVisibleModel && !toolDef && (
+          <p className="muted small">Add or show a model on the plate first. Lay flat, Paint and Face &amp; edge need a model.</p>
+        )}
+        {!toolDef && <p className="muted small">Click a tool to turn it on. Click the same tool again to stop it.</p>}
+        {toolDef && (
+          <div className="tool-settings" id="tool-settings" role="region" aria-label={`${toolDef.label} settings`}>
+            <div className="tool-settings-head">
+              <span className="tool-settings-title">{toolDef.label}</span>
+              <span className="tool-running">On</span>
+            </div>
+            {activeToolKind === 'layflat' && (
+              <p className="muted small tool-help">
+                Click a face on a model to lay it flat on the bed. The clicked face goes down.
+              </p>
+            )}
+            {activeToolKind === 'measure' && <p className="muted small tool-help">{measureHelp}</p>}
+            {activeToolKind === 'sketch' && (
+              <>
+                <NumField
+                  label="Height (mm)"
+                  value={sketchHeight}
+                  min={0.2}
+                  max={1000}
+                  step={1}
+                  title="Height of the extruded sketch in mm"
+                  onChange={setSketchHeight}
+                />
+                <p className="muted small tool-help">
+                  Click corners on the bed to draw the outline, then click Extrude in the bar at the bottom of the view. The bar also has Undo point.
+                </p>
+              </>
+            )}
+            {activeToolKind === 'paint' && (
+              <>
+                <div className="row-label">Color</div>
+                <div className="swatches tool-swatches">
+                  {PAINT_SWATCHES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`swatch ${!paintErase && paintColor === c ? 'active' : ''}`}
+                      style={{ background: c }}
+                      title={c}
+                      onClick={() => {
+                        setPaintColor(c);
+                        setPaintErase(false);
+                      }}
+                    />
+                  ))}
+                </div>
+                <label className="field">
+                  <span className="field-label">Custom color</span>
+                  <input
+                    type="color"
+                    value={paintColor}
+                    title="Paint color"
+                    onChange={(e) => setPaintColor(e.target.value)}
+                  />
+                </label>
+                <div className="seg compact tool-seg">
+                  <button type="button" className={`seg-btn ${!paintErase ? 'active' : ''}`} onClick={() => setPaintErase(false)}>
+                    Paint
+                  </button>
+                  <button type="button" className={`seg-btn ${paintErase ? 'active' : ''}`} onClick={() => setPaintErase(true)}>
+                    Erase
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn wide subtle"
+                  disabled={!hasSelection || !selected?.paint?.length}
+                  onClick={() => selectedId && clearPaint(selectedId)}
+                  title="Remove all paint from the selected model"
+                >
+                  Clear paint
+                </button>
+                <p className="muted small tool-help">
+                  {paintErase
+                    ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
+                    : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
+                </p>
+              </>
+            )}
+            {activeToolKind === 'direct' && (
+              <>
+                <NumField
+                  label="Extrude distance (mm)"
+                  value={directDist}
+                  step={1}
+                  title="Distance to push or pull a face along its normal. Positive goes out, negative goes in."
+                  onChange={setDirectDist}
+                />
+                <NumField
+                  label="Edge size (mm)"
+                  value={directSize}
+                  min={0.2}
+                  step={0.5}
+                  title="Chamfer size or round radius for an edge in mm"
+                  onChange={setDirectSize}
+                />
+                <p className="muted small tool-help">
+                  Click a flat face to extrude it, or an edge to chamfer or round it. Curved rims and linked edges pick the whole edge chain.
+                </p>
+              </>
+            )}
+            <button type="button" className="btn wide" onClick={cancelTool} title="Stop this tool">
+              Done
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3>Edit model</h3>
+        </div>
+        {!hasSelection && <p className="muted small">Select an object to edit it.</p>}
+        <div className="tool-grid">
+          <ActionTile icon="smooth" label="Smooth" title="Soften the surface" disabled={!canEdit} onClick={() => selectedId && smooth(selectedId)} />
+          <ActionTile icon="simplify" label="Simplify" title="Reduce triangle count" disabled={!canEdit} onClick={() => selectedId && simplify(selectedId)} />
+          <ActionTile icon="drop" label="Drop to bed" title="Move the model down onto the bed" disabled={!canEdit} onClick={() => selectedId && dropToBed(selectedId)} />
+          <ActionTile icon="center" label="Center" title="Move the model to the middle of the plate" disabled={!canEdit} onClick={() => selectedId && centerOnPlate(selectedId)} />
+          {AXES.map((label, i) => (
+            <ActionTile
+              key={label}
+              icon="mirror"
+              label={`Mirror ${label}`}
+              title={`Mirror the model on ${label}`}
+              disabled={!canEdit}
+              onClick={() => selectedId && mirror(selectedId, i as 0 | 1 | 2)}
+            />
+          ))}
+          <ActionTile icon="arrange" label="Auto-arrange" title="Lay objects out on the plate" disabled={objects.length < 2 || toolActive} onClick={autoArrange} />
+          {MODEL_ACTIONS.map((a) => (
+            <ActionTile
+              key={a.id}
+              icon={a.icon}
+              label={a.label}
+              title={modelAction === a.id ? `${a.label} is open. Click again to close it.` : a.title}
+              disabled={!canEdit}
+              active={modelAction === a.id && canEdit}
+              onClick={() => setModelAction(modelAction === a.id ? null : a.id)}
+            />
+          ))}
+          <ActionTile
+            icon="cut"
+            label="Plane cut"
+            title="Split the selected object in two with a plane"
+            disabled={!canEdit}
+            active={tool?.kind === 'cut'}
+            onClick={() => {
+              setModelAction(null);
+              startTool({ kind: 'cut' });
+            }}
+          />
+          <ActionTile
+            icon="blocker"
+            label="Blocker"
+            title="Add a box that stops support where it sits. Move, turn or resize it after you add it."
+            disabled={!canEdit}
+            active={tool?.kind === 'blocker'}
+            onClick={() => {
+              setModelAction(null);
+              startTool({ kind: 'blocker' });
+            }}
+          />
+        </div>
+        {canEdit && amountAction && (
+          <div className="tool-settings">
+            <div className="tool-settings-head">
+              <span className="tool-settings-title">{amountAction.label}</span>
+            </div>
+            <NumField
+              label={amountAction.field}
+              value={amountAction.value}
+              min={amountAction.min}
+              max={100}
+              step={0.2}
+              title={amountAction.title}
+              onChange={amountAction.onChange}
+            />
+            <button
+              type="button"
+              className="btn primary wide"
+              onClick={() => selectedId && amountAction.run(selectedId, amountAction.value)}
+              title={amountAction.tip}
+            >
+              Apply
+            </button>
+          </div>
+        )}
+        {modelAction === 'combine' && canEdit && (
+          <div className="tool-settings">
+            <div className="tool-settings-head">
+              <span className="tool-settings-title">Combine shapes</span>
+            </div>
+            <div className="seg">
+              {OPS.map((o) => (
+                <button
+                  key={o.id}
+                  className={`seg-btn ${op === o.id ? 'active' : ''}`}
+                  onClick={() => setOp(o.id)}
+                  disabled={toolActive}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            <div className="row-label">Shape</div>
+            <div className="seg">
+              {SHAPES.map((k) => (
+                <button
+                  key={k}
+                  className={`seg-btn ${shape === k ? 'active' : ''}`}
+                  onClick={() => setShape(k)}
+                  disabled={toolActive}
+                >
+                  {SHAPE_LABELS[k]}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn primary wide"
+              onClick={() => {
+                setModelAction(null);
+                startTool({ kind: 'boolean', shape, op });
+              }}
+            >
+              Place {SHAPE_LABELS[shape].toLowerCase()} on model
+            </button>
+          </div>
+        )}
+        {toolActive && !toolDef && (
+          <button type="button" className="btn wide subtle" onClick={cancelTool} title="Stop the active tool">
+            Cancel active tool
+          </button>
+        )}
+        <p className="muted small">
+          Hollow, round and chamfer work on one model. Round and chamfer change the outer edges.
+        </p>
+      </section>
+      </>
       )}
       {openGroup === 'scene' && (
       <section className="section">
@@ -603,119 +1029,6 @@ export function LeftPanel() {
           ))}
         </ul>
       </section>
-      )}
-
-      {editPage === 'transform' && !selected && (
-        <p className="muted small">
-          Select an object to change its position, rotation or size. Select two or more objects to align or space them.
-        </p>
-      )}
-
-      {editPage === 'transform' && selected && !multi && (
-        <section className="section">
-          <div className="section-head">
-            <h3>Transform</h3>
-          </div>
-          <div className="row-label">Position (mm)</div>
-          <div className="vec-row">
-            {AXES.map((label, i) => (
-              <NumField
-                key={label}
-                label={label}
-                value={selected.position[i]}
-                step={1}
-                disabled={toolActive}
-                title={`Position on ${label} in mm`}
-                onChange={(v) => updateTransform(selected.id, { position: replaceAxis(selected.position, i, v) })}
-              />
-            ))}
-          </div>
-          <div className="row-label">Rotation (degrees)</div>
-          <div className="vec-row">
-            {AXES.map((label, i) => (
-              <NumField
-                key={label}
-                label={label}
-                value={selected.rotation[i]}
-                step={5}
-                disabled={toolActive}
-                title={`Rotation around ${label} in degrees`}
-                onChange={(v) => updateTransform(selected.id, { rotation: replaceAxis(selected.rotation, i, v) })}
-              />
-            ))}
-          </div>
-          <div className="row-label">Size (mm)</div>
-          <div className="vec-row">
-            {AXES.map((label, i) => (
-              <NumField
-                key={label}
-                label={label}
-                value={localDims[i] * selected.scale[i]}
-                min={0.1}
-                step={1}
-                disabled={toolActive}
-                title={`Size along the object ${label} axis in mm`}
-                onChange={(v) =>
-                  updateTransform(selected.id, {
-                    scale: replaceAxis(selected.scale, i, Math.max(0.1, v) / localDims[i]),
-                  })
-                }
-              />
-            ))}
-          </div>
-          <p className="muted small">
-            {worldSize ? `On plate: ${worldSize[0].toFixed(1)} × ${worldSize[1].toFixed(1)} × ${worldSize[2].toFixed(1)} mm. ` : ''}
-            {selectedBlocker ? 'Support blocker.' : 'Size uses the object axes before rotation.'}
-          </p>
-        </section>
-      )}
-
-      {editPage === 'transform' && multi && (
-        <section className="section">
-          <div className="section-head">
-            <h3>Selection</h3>
-            <span className="count">{selectedIds.length}</span>
-          </div>
-          <p className="muted small">
-            Drag the gizmo to move all selected objects. In turn mode they turn around the first one.
-          </p>
-          <div className="btn-row">
-            <button className="btn" disabled={toolActive} onClick={() => duplicateMany(selectedIds)}>
-              Duplicate
-            </button>
-            <button className="btn" disabled={toolActive} onClick={() => removeMany(selectedIds)}>
-              Delete
-            </button>
-          </div>
-          <div className="row-label">Align centers to the first selected</div>
-          <div className="btn-row">
-            {AXES.map((label, i) => (
-              <button
-                key={label}
-                className="btn"
-                disabled={toolActive || modelIds.length < 2}
-                title={`Align the centers of the selected models on ${label}`}
-                onClick={() => alignSelection(i as 0 | 1 | 2)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="row-label">Space evenly</div>
-          <div className="btn-row">
-            {(['X', 'Y'] as const).map((label, i) => (
-              <button
-                key={label}
-                className="btn"
-                disabled={toolActive || modelIds.length < 3}
-                title={`Space the selected models evenly on ${label} (needs 3 or more models)`}
-                onClick={() => distributeSelection(i as 0 | 1)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </section>
       )}
 
       {openGroup === 'add' && (
@@ -870,244 +1183,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {editPage === 'edit' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Edit model</h3>
-        </div>
-        {!hasSelection && <p className="muted small">Select an object to edit it.</p>}
-        <div className="btn-grid">
-          <button className="btn" disabled={!canEdit} onClick={() => selectedId && smooth(selectedId)} title="Soften the surface">
-            Smooth
-          </button>
-          <button className="btn" disabled={!canEdit} onClick={() => selectedId && simplify(selectedId)} title="Reduce triangle count">
-            Simplify
-          </button>
-          <button className="btn" disabled={!canEdit} onClick={() => selectedId && dropToBed(selectedId)}>
-            Drop to bed
-          </button>
-          <button className="btn" disabled={!canEdit} onClick={() => selectedId && centerOnPlate(selectedId)}>
-            Center
-          </button>
-        </div>
-        {selectedIds.length > 0 && !toolActive && (
-          <>
-            <div className="row-label">Gizmo</div>
-            <div className="seg compact">
-              <button className={`seg-btn ${gizmoMode === 'translate' ? 'active' : ''}`} onClick={() => setGizmoMode('translate')}>
-                Move
-              </button>
-              <button className={`seg-btn ${gizmoMode === 'rotate' ? 'active' : ''}`} onClick={() => setGizmoMode('rotate')}>
-                Turn
-              </button>
-              <button className={`seg-btn ${gizmoMode === 'scale' ? 'active' : ''}`} onClick={() => setGizmoMode('scale')}>
-                Size
-              </button>
-            </div>
-          </>
-        )}
-        <div className="row-label">Mirror</div>
-        <div className="btn-row">
-          {(['X', 'Y', 'Z'] as const).map((label, i) => (
-            <button
-              key={label}
-              className="btn"
-              disabled={!canEdit}
-              onClick={() => selectedId && mirror(selectedId, i as 0 | 1 | 2)}
-            >
-              {label}
-            </button>
-          ))}
-          <button className="btn" disabled={objects.length < 2 || toolActive} onClick={autoArrange} title="Lay objects out on the plate">
-            Auto-arrange
-          </button>
-        </div>
-
-        <OpRow
-          label="Hollow (wall thickness, mm)"
-          title="Wall thickness in mm"
-          button="Hollow"
-          tip="Remove the inside and keep a wall of this thickness"
-          value={wall}
-          min={0.4}
-          disabled={!canEdit}
-          onChange={setWall}
-          onRun={() => selectedId && hollow(selectedId, wall)}
-        />
-        <OpRow
-          label="Round edges (radius, mm)"
-          title="Radius in mm"
-          button="Round"
-          tip="Round the sharp outer edges"
-          value={roundRadius}
-          min={0.2}
-          disabled={!canEdit}
-          onChange={setRoundRadius}
-          onRun={() => selectedId && fillet(selectedId, roundRadius)}
-        />
-        <OpRow
-          label="Chamfer edges (size, mm)"
-          title="Chamfer size in mm"
-          button="Chamfer"
-          tip="Cut the sharp outer edges at 45 degrees"
-          value={bevel}
-          min={0.2}
-          disabled={!canEdit}
-          onChange={setBevel}
-          onRun={() => selectedId && chamfer(selectedId, bevel)}
-        />
-        <p className="muted small">
-          Hollow, round and chamfer work on one model. Round and chamfer change the outer edges.
-        </p>
-      </section>
-      )}
-
-      {editPage === 'tools' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Tools</h3>
-        </div>
-        <div className="btn-grid">
-          {RAIL_TOOLS.map((t) => {
-            const isActive = activeToolKind === t.id;
-            const blocked = !isActive && t.needsModel && !hasVisibleModel;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                className={`btn tool-btn ${isActive ? 'active' : ''}`}
-                aria-pressed={isActive}
-                aria-controls={isActive ? 'tool-settings' : undefined}
-                aria-label={isActive ? `${t.label} (tool is on)` : undefined}
-                disabled={blocked}
-                onClick={() => pickRailTool(t)}
-                title={
-                  isActive
-                    ? `${t.label} is on. Click again to stop it.`
-                    : blocked
-                      ? 'Add or show a model on the plate first.'
-                      : t.title
-                }
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-        {!hasVisibleModel && !toolDef && (
-          <p className="muted small">Add or show a model on the plate first. Lay flat, Paint and Face &amp; edge need a model.</p>
-        )}
-        {!toolDef && <p className="muted small">Click a tool to turn it on. Click the same tool again to stop it.</p>}
-        {toolDef && (
-          <div className="tool-settings" id="tool-settings" role="region" aria-label={`${toolDef.label} settings`}>
-            <div className="tool-settings-head">
-              <span className="tool-settings-title">{toolDef.label}</span>
-              <span className="tool-running">On</span>
-            </div>
-            {activeToolKind === 'layflat' && (
-              <p className="muted small tool-help">
-                Click a face on a model to lay it flat on the bed. The clicked face goes down.
-              </p>
-            )}
-            {activeToolKind === 'measure' && <p className="muted small tool-help">{measureHelp}</p>}
-            {activeToolKind === 'sketch' && (
-              <>
-                <NumField
-                  label="Height (mm)"
-                  value={sketchHeight}
-                  min={0.2}
-                  max={1000}
-                  step={1}
-                  title="Height of the extruded sketch in mm"
-                  onChange={setSketchHeight}
-                />
-                <p className="muted small tool-help">
-                  Click corners on the bed to draw the outline, then click Extrude in the bar at the bottom of the view. The bar also has Undo point.
-                </p>
-              </>
-            )}
-            {activeToolKind === 'paint' && (
-              <>
-                <div className="row-label">Color</div>
-                <div className="swatches tool-swatches">
-                  {PAINT_SWATCHES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`swatch ${!paintErase && paintColor === c ? 'active' : ''}`}
-                      style={{ background: c }}
-                      title={c}
-                      onClick={() => {
-                        setPaintColor(c);
-                        setPaintErase(false);
-                      }}
-                    />
-                  ))}
-                </div>
-                <label className="field">
-                  <span className="field-label">Custom color</span>
-                  <input
-                    type="color"
-                    value={paintColor}
-                    title="Paint color"
-                    onChange={(e) => setPaintColor(e.target.value)}
-                  />
-                </label>
-                <div className="seg compact tool-seg">
-                  <button type="button" className={`seg-btn ${!paintErase ? 'active' : ''}`} onClick={() => setPaintErase(false)}>
-                    Paint
-                  </button>
-                  <button type="button" className={`seg-btn ${paintErase ? 'active' : ''}`} onClick={() => setPaintErase(true)}>
-                    Erase
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="btn wide subtle"
-                  disabled={!hasSelection || !selected?.paint?.length}
-                  onClick={() => selectedId && clearPaint(selectedId)}
-                  title="Remove all paint from the selected model"
-                >
-                  Clear paint
-                </button>
-                <p className="muted small tool-help">
-                  {paintErase
-                    ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
-                    : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
-                </p>
-              </>
-            )}
-            {activeToolKind === 'direct' && (
-              <>
-                <NumField
-                  label="Extrude distance (mm)"
-                  value={directDist}
-                  step={1}
-                  title="Distance to push or pull a face along its normal. Positive goes out, negative goes in."
-                  onChange={setDirectDist}
-                />
-                <NumField
-                  label="Edge size (mm)"
-                  value={directSize}
-                  min={0.2}
-                  step={0.5}
-                  title="Chamfer size or round radius for an edge in mm"
-                  onChange={setDirectSize}
-                />
-                <p className="muted small tool-help">
-                  Click a flat face to extrude it, or an edge to chamfer or round it. Curved rims and linked edges pick the whole edge chain.
-                </p>
-              </>
-            )}
-            <button type="button" className="btn wide" onClick={cancelTool} title="Stop this tool">
-              Done
-            </button>
-          </div>
-        )}
-      </section>
-      )}
-
-      {editPage === 'edit' && <FeatureSection />}
+      {openGroup === 'edit' && <FeatureSection />}
 
       {openGroup === 'export' && (
       <section className="section">
@@ -1139,87 +1215,7 @@ export function LeftPanel() {
       </section>
       )}
 
-      {editPage === 'edit' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Cut</h3>
-        </div>
-        <button
-          className="btn wide"
-          disabled={!canEdit}
-          onClick={() => startTool({ kind: 'cut' })}
-          title="Split the selected object in two with a plane"
-        >
-          Plane cut
-        </button>
-        {toolActive && (
-          <button className="btn wide subtle" onClick={cancelTool}>
-            Cancel active tool
-          </button>
-        )}
-      </section>
-      )}
-
-      {editPage === 'edit' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Combine shapes</h3>
-        </div>
-        <div className="seg">
-          {OPS.map((o) => (
-            <button
-              key={o.id}
-              className={`seg-btn ${op === o.id ? 'active' : ''}`}
-              onClick={() => setOp(o.id)}
-              disabled={toolActive}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-        <div className="row-label">Shape</div>
-        <div className="seg">
-          {SHAPES.map((k) => (
-            <button
-              key={k}
-              className={`seg-btn ${shape === k ? 'active' : ''}`}
-              onClick={() => setShape(k)}
-              disabled={toolActive}
-            >
-              {SHAPE_LABELS[k]}
-            </button>
-          ))}
-        </div>
-        <button
-          className="btn primary wide"
-          disabled={!canEdit}
-          onClick={() => startTool({ kind: 'boolean', shape, op })}
-        >
-          Place {SHAPE_LABELS[shape].toLowerCase()} on model
-        </button>
-      </section>
-      )}
-
-      {editPage === 'edit' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Support blocker</h3>
-        </div>
-        <button
-          className="btn wide"
-          disabled={!canEdit}
-          onClick={() => startTool({ kind: 'blocker' })}
-          title="Add a box that stops support where it sits"
-        >
-          Place support blocker
-        </button>
-        <p className="muted small">
-          A blocker box stops support inside it. Move, turn or resize it after you add it. Works with all engines.
-        </p>
-      </section>
-      )}
-
-      {editPage === 'edit' && selected && hasSelection && (
+      {openGroup === 'edit' && selected && hasSelection && (
         <section className="section">
           <div className="section-head">
             <h3>Object settings</h3>

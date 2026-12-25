@@ -12,6 +12,7 @@ import { UpdateDialog } from './components/UpdateDialog';
 import { getViewport } from './viewport/instance';
 import { SHAPE_LABELS } from './store';
 import { PAINT_SWATCHES, measureText } from './tool-options';
+import { GIZMO_MODES, ToolIcon } from './tool-icons';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
@@ -266,17 +267,17 @@ function ToolBar() {
     <div className="toolbar">
       <span className="toolbar-hint">{hint}</span>
       <div className="seg compact">
-        <button className={`seg-btn ${gizmoMode === 'translate' ? 'active' : ''}`} onClick={() => setGizmoMode('translate')}>
-          Move
-        </button>
-        <button className={`seg-btn ${gizmoMode === 'rotate' ? 'active' : ''}`} onClick={() => setGizmoMode('rotate')}>
-          Turn
-        </button>
-        {!isCut && (
-          <button className={`seg-btn ${gizmoMode === 'scale' ? 'active' : ''}`} onClick={() => setGizmoMode('scale')}>
-            Size
+        {GIZMO_MODES.filter((m) => !isCut || m.id !== 'scale').map((m) => (
+          <button
+            key={m.id}
+            className={`seg-btn ${gizmoMode === m.id ? 'active' : ''}`}
+            onClick={() => setGizmoMode(m.id)}
+            title={m.title}
+          >
+            <ToolIcon name={m.icon} />
+            {m.label}
           </button>
-        )}
+        ))}
       </div>
       {isCut && (
         <div className="seg compact">

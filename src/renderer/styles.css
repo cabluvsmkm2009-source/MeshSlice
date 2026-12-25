@@ -559,15 +559,16 @@ select {
   gap: 6px;
 }
 
-/* Tools tab: each tool is a button that shows its settings below the grid. */
-.tool-btn.selected {
-  background: rgba(79, 140, 255, 0.16);
-  border-color: rgba(79, 140, 255, 0.65);
+/* Tools tab: each tool button turns its tool on at once. The active tool stays lit. */
+.tool-btn.active,
+.tool-btn.active:hover:not(:disabled) {
+  background: rgba(79, 140, 255, 0.2);
+  border-color: rgba(79, 140, 255, 0.75);
   color: #ffffff;
 }
 
-.tool-btn.active {
-  border-color: var(--accent-2);
+.tool-btn.active:active:not(:disabled) {
+  background: rgba(79, 140, 255, 0.28);
 }
 
 .tool-settings {

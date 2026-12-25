@@ -91,6 +91,22 @@ describe('paint tool', () => {
     expect(s().tool).toEqual({ kind: 'paint', erase: false });
   });
 
+  test('starting another tool replaces the running one at once', () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    s().startTool({ kind: 'paint', erase: false });
+    s().startTool({ kind: 'direct' });
+    expect(s().tool).toEqual({ kind: 'direct' });
+    s().startTool({ kind: 'measure' });
+    expect(s().tool).toEqual({ kind: 'measure' });
+    s().startTool({ kind: 'sketch' });
+    expect(s().tool).toEqual({ kind: 'sketch' });
+    s().startTool({ kind: 'layflat' });
+    expect(s().tool).toEqual({ kind: 'layflat' });
+    s().cancelTool();
+    expect(s().tool).toBeNull();
+  });
+
   test('painting a triangle adds a group, another triangle joins it, and undo works', () => {
     const s = () => useStore.getState();
     s().addShape('box');

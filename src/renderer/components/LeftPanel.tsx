@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type ShapeKind } from '../store';
+import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type ShapeKind, type Tool } from '../store';
 import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
 import { PAINT_SWATCHES, measureText } from '../tool-options';
@@ -71,13 +71,13 @@ const EDIT_TABS: { id: EditTab; label: string; title: string }[] = [
 
 type ToolKind = 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct';
 
-/** Buttons in the Tools tab: one for each tool. Click a tool to show its settings. */
-const RAIL_TOOLS: { id: ToolKind; label: string; title: string; start: string }[] = [
-  { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', start: 'Start lay flat' },
-  { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', start: 'Start measuring' },
-  { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', start: 'Start sketch' },
-  { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', start: 'Start paint' },
-  { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', start: 'Start face & edge' },
+/** Buttons in the Tools tab: one for each tool. Click a tool to turn it on; click it again to stop it. */
+const RAIL_TOOLS: { id: ToolKind; label: string; title: string; needsModel: boolean; tool: NonNullable<Tool> }[] = [
+  { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', needsModel: true, tool: { kind: 'layflat' } },
+  { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', needsModel: false, tool: { kind: 'measure' } },
+  { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', needsModel: false, tool: { kind: 'sketch' } },
+  { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', needsModel: true, tool: { kind: 'paint', erase: false } },
+  { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', needsModel: true, tool: { kind: 'direct' } },
 ];
 
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -382,7 +382,6 @@ export function LeftPanel() {
 
   const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
   const [editTab, setEditTab] = useState<EditTab>('edit');
-  const [selTool, setSelTool] = useState<ToolKind | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
   const [wall, setWall] = useState(2);
@@ -407,25 +406,19 @@ export function LeftPanel() {
 
   // The Transform, Edit and Tools groups share one rail button; editTab picks which one shows.
   const editPage = openGroup === 'edit' ? editTab : null;
-  // A Tools button picked in the menu, or the tool that runs now when none was picked.
+  // The tool that runs now, when it is one of the tools in the Tools tab.
   const activeToolKind: ToolKind | null =
     tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct'
       ? tool.kind
       : null;
-  const shownTool = selTool ?? activeToolKind;
-  const toolDef = shownTool ? RAIL_TOOLS.find((t) => t.id === shownTool) ?? null : null;
-  const toolRunning = shownTool !== null && activeToolKind === shownTool;
-  const startRailTool = (id: ToolKind) => {
-    if (id === 'paint') startTool({ kind: 'paint', erase: paintErase });
-    else if (id === 'layflat') startTool({ kind: 'layflat' });
-    else if (id === 'measure') startTool({ kind: 'measure' });
-    else if (id === 'sketch') startTool({ kind: 'sketch' });
-    else startTool({ kind: 'direct' });
+  const toolDef = activeToolKind ? RAIL_TOOLS.find((t) => t.id === activeToolKind) ?? null : null;
+  const hasVisibleModel = objects.some((o) => !o.blocker && o.visible);
+  // One click turns a tool on at once. A click on the same tool again stops it; another tool takes its place.
+  const pickRailTool = (t: (typeof RAIL_TOOLS)[number]) => {
+    if (activeToolKind === t.id) cancelTool();
+    else if (!t.needsModel || hasVisibleModel) startTool(t.tool.kind === 'paint' ? { kind: 'paint', erase: paintErase } : t.tool);
   };
   const measureHelp = measureText(measurePoints, 'Click two points on a model or on the bed to measure the distance.');
-  const hasVisibleModel = objects.some((o) => !o.blocker && o.visible);
-  const needsModel = shownTool === 'layflat' || shownTool === 'paint' || shownTool === 'direct';
-  const canStartTool = !needsModel || hasVisibleModel;
   const selectedBlocker = selected?.blocker === true;
   // Model edit tools work on exactly one selected model. A support blocker can be moved,
   // turned, resized and deleted, but not edited as a model.
@@ -977,37 +970,47 @@ export function LeftPanel() {
         <div className="btn-grid">
           {RAIL_TOOLS.map((t) => {
             const isActive = activeToolKind === t.id;
-            const isSelected = shownTool === t.id;
+            const blocked = !isActive && t.needsModel && !hasVisibleModel;
             return (
               <button
                 key={t.id}
                 type="button"
-                className={`btn tool-btn ${isSelected ? 'selected' : ''} ${isActive ? 'active' : ''}`}
-                aria-pressed={isSelected}
-                aria-controls={isSelected ? 'tool-settings' : undefined}
+                className={`btn tool-btn ${isActive ? 'active' : ''}`}
+                aria-pressed={isActive}
+                aria-controls={isActive ? 'tool-settings' : undefined}
                 aria-label={isActive ? `${t.label} (tool is on)` : undefined}
-                onClick={() => setSelTool(t.id)}
-                title={t.title}
+                disabled={blocked}
+                onClick={() => pickRailTool(t)}
+                title={
+                  isActive
+                    ? `${t.label} is on. Click again to stop it.`
+                    : blocked
+                      ? 'Add or show a model on the plate first.'
+                      : t.title
+                }
               >
                 {t.label}
               </button>
             );
           })}
         </div>
-        {!toolDef && <p className="muted small">Click a tool to see its settings.</p>}
-        {toolDef && shownTool && (
+        {!hasVisibleModel && !toolDef && (
+          <p className="muted small">Add or show a model on the plate first. Lay flat, Paint and Face &amp; edge need a model.</p>
+        )}
+        {!toolDef && <p className="muted small">Click a tool to turn it on. Click the same tool again to stop it.</p>}
+        {toolDef && (
           <div className="tool-settings" id="tool-settings" role="region" aria-label={`${toolDef.label} settings`}>
             <div className="tool-settings-head">
               <span className="tool-settings-title">{toolDef.label}</span>
-              {toolRunning && <span className="tool-running">Running</span>}
+              <span className="tool-running">On</span>
             </div>
-            {shownTool === 'layflat' && (
+            {activeToolKind === 'layflat' && (
               <p className="muted small tool-help">
                 Click a face on a model to lay it flat on the bed. The clicked face goes down.
               </p>
             )}
-            {shownTool === 'measure' && <p className="muted small tool-help">{measureHelp}</p>}
-            {shownTool === 'sketch' && (
+            {activeToolKind === 'measure' && <p className="muted small tool-help">{measureHelp}</p>}
+            {activeToolKind === 'sketch' && (
               <>
                 <NumField
                   label="Height (mm)"
@@ -1023,7 +1026,7 @@ export function LeftPanel() {
                 </p>
               </>
             )}
-            {shownTool === 'paint' && (
+            {activeToolKind === 'paint' && (
               <>
                 <div className="row-label">Color</div>
                 <div className="swatches tool-swatches">
@@ -1074,7 +1077,7 @@ export function LeftPanel() {
                 </p>
               </>
             )}
-            {shownTool === 'direct' && (
+            {activeToolKind === 'direct' && (
               <>
                 <NumField
                   label="Extrude distance (mm)"
@@ -1096,17 +1099,8 @@ export function LeftPanel() {
                 </p>
               </>
             )}
-            {!toolRunning && !canStartTool && (
-              <p className="muted small tool-help">Add or show a model on the plate first.</p>
-            )}
-            <button
-              type="button"
-              className={`btn wide ${toolRunning ? '' : 'primary'}`}
-              disabled={!toolRunning && !canStartTool}
-              onClick={() => (toolRunning ? cancelTool() : startRailTool(shownTool))}
-              title={toolRunning ? 'Stop this tool' : undefined}
-            >
-              {toolRunning ? 'Done' : toolDef.start}
+            <button type="button" className="btn wide" onClick={cancelTool} title="Stop this tool">
+              Done
             </button>
           </div>
         )}

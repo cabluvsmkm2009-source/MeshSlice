@@ -639,9 +639,16 @@ describe('printer and material presets', () => {
       }
     }
     for (const p of PRINTER_PRESETS) {
-      expect(p.patch.bedX!).toBeGreaterThanOrEqual(180);
-      expect(p.patch.bedY!).toBeGreaterThanOrEqual(180);
-      expect(p.patch.bedZ!).toBeGreaterThanOrEqual(180);
+      // Small FDM beds (Voron 0: 120 mm) and resin printers (72 mm on the short side) go below 180 mm.
+      expect(p.patch.bedX!).toBeGreaterThanOrEqual(70);
+      expect(p.patch.bedY!).toBeGreaterThanOrEqual(70);
+      expect(p.patch.bedZ!).toBeGreaterThanOrEqual(70);
+      expect(p.patch.bedX!).toBeLessThanOrEqual(1100);
+      expect(p.patch.bedY!).toBeLessThanOrEqual(1100);
+      expect(p.patch.bedZ!).toBeLessThanOrEqual(1100);
+      expect(p.label.endsWith(`${p.patch.bedX} × ${p.patch.bedY} × ${p.patch.bedZ}`)).toBe(true);
+      expect(p.group).toBeTruthy();
+      expect(p.label.includes('(resin)')).toBe(Boolean(p.resin));
     }
     for (const p of MATERIAL_PRESETS) {
       expect(p.patch.nozzleTemp!).toBeGreaterThanOrEqual(180);
@@ -653,6 +660,30 @@ describe('printer and material presets', () => {
     }
     const ids = [...PRINTER_PRESETS, ...MATERIAL_PRESETS].map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('the printer list covers the plate list and marks resin printers', () => {
+    const byId = new Map(PRINTER_PRESETS.map((p) => [p.id, p]));
+    expect(PRINTER_PRESETS[0].id).toBe('generic-220');
+    expect(PRINTER_PRESETS[0].label).toBe('Generic 220 × 220 × 250');
+    expect(byId.get('prusa-mk3s')?.label).toBe('Prusa MK3S+ 250 × 210 × 210');
+    expect(byId.get('bambu-x1')?.label).toBe('Bambu Lab X1 / P1 256 × 256 × 256');
+    expect(byId.get('ender-3')?.label).toBe('Creality Ender-3 (RepRap) 220 × 220 × 250');
+    expect(byId.get('bambu-h3c')?.patch).toMatchObject({ bedX: 330, bedY: 320, bedZ: 325 });
+    expect(byId.get('prusa-xl')?.patch).toMatchObject({ bedX: 360, bedY: 360, bedZ: 360 });
+    expect(byId.get('creality-k2-plus')?.patch).toMatchObject({ bedX: 350, bedY: 350, bedZ: 350 });
+    expect(byId.get('elegoo-orangestorm-giga')?.patch).toMatchObject({ bedX: 800, bedY: 800, bedZ: 1000 });
+    expect(byId.get('voron-0')?.patch).toMatchObject({ bedX: 120, bedY: 120, bedZ: 120, flavor: 'klipper' });
+    expect(byId.get('flsun-v400-round-bed')?.label).toBe('FLSun V400 (round bed) 300 × 300 × 410');
+    expect(byId.get('elegoo-mars-5-ultra')?.patch).toMatchObject({ bedX: 153, bedY: 78, bedZ: 165 });
+    expect(byId.get('elegoo-mars-5-ultra')?.label).toBe('Elegoo Mars 5 Ultra (resin) 153 × 78 × 165');
+    expect(byId.get('elegoo-mars-5-ultra')?.resin).toBe(true);
+    expect(byId.get('prusa-sl1s')?.label).toBe('Prusa SL1S (resin) 127 × 80 × 150');
+    expect(PRINTER_PRESETS.filter((p) => p.resin).length).toBe(11);
+    expect(PRINTER_PRESETS.filter((p) => !p.resin).length).toBe(129);
+    expect(byId.get('creality-k2-plus')?.resin).toBeUndefined();
+    expect(new Set(PRINTER_PRESETS.map((p) => p.id)).size).toBe(PRINTER_PRESETS.length);
+    expect(new Set(PRINTER_PRESETS.map((p) => p.group)).size).toBeGreaterThan(20);
   });
 
   test('a preset patch keeps other settings as they are', () => {

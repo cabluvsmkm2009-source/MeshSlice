@@ -1346,6 +1346,12 @@ select {
   max-width: 172px;
 }
 
+/* The printer list has long names: keep the drop-down inside the right panel. */
+.panel.right .field select {
+  max-width: 205px;
+  text-overflow: ellipsis;
+}
+
 .toolbar-field {
   display: flex;
   align-items: center;

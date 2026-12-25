@@ -54,19 +54,36 @@ function Num(props: {
 function Select<T extends string>(props: {
   label: string;
   value: T;
-  options: { id: T; label: string }[];
+  options: { id: T; label: string; group?: string }[];
   onChange: (v: T) => void;
 }) {
+  // Options with the same group name share one group in the list; options without a group stay at the top.
+  const groups = new Map<string, { id: T; label: string }[]>();
+  const option = (o: { id: T; label: string }) => (
+    <option key={o.id} value={o.id}>
+      {o.label}
+    </option>
+  );
+  for (const o of props.options) {
+    const key = o.group ?? '';
+    const list = groups.get(key);
+    if (list) list.push({ id: o.id, label: o.label });
+    else groups.set(key, [{ id: o.id, label: o.label }]);
+  }
   return (
     <label className="field">
       <span className="field-label">{props.label}</span>
       <span className="field-input">
         <select value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
-          {props.options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
+          {Array.from(groups.entries()).map(([name, items]) =>
+            name ? (
+              <optgroup key={name} label={name}>
+                {items.map(option)}
+              </optgroup>
+            ) : (
+              items.map(option)
+            ),
+          )}
         </select>
       </span>
     </label>
@@ -183,7 +200,8 @@ export function RightPanel() {
 
   const [printerName, setPrinterName] = useState('');
   const [materialName, setMaterialName] = useState('');
-  const printerIsUser = userPrinters.some((p) => p.id === printerPreset);
+  const printerUserIds = new Set(userPrinters.map((p) => p.id));
+  const printerIsUser = printerUserIds.has(printerPreset);
   const materialIsUser = userMaterials.some((p) => p.id === materialPreset);
 
   useEffect(() => {
@@ -198,7 +216,14 @@ export function RightPanel() {
         <Select
           label="Printer"
           value={printerPreset}
-          options={[{ id: '', label: 'Custom' }, ...allPrinterPresets(userPrinters).map((p) => ({ id: p.id, label: p.label }))]}
+          options={[
+            { id: '', label: 'Custom' },
+            ...allPrinterPresets(userPrinters).map((p) => ({
+              id: p.id,
+              label: p.label,
+              group: printerUserIds.has(p.id) ? 'My presets' : (p.group ?? 'Other printers'),
+            })),
+          ]}
           onChange={applyPrinterPreset}
         />
         <div className="preset-row">

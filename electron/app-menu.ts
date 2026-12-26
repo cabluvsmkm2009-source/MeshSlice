@@ -1,8 +1,8 @@
-// Title bar menu: standard menus plus Help > About MeshSlice and Check for Updates…
+// Title bar menu: File (import and export), standard menus, and Help > About MeshSlice and Check for Updates…
 import type { MenuItemConstructorOptions } from 'electron';
 import type { MenuAction } from '../src/shared/api';
 
-/** Menu bar template: the app menu on macOS, the window menu bar elsewhere, and the Help menu. */
+/** Menu bar template: the app menu on macOS, the File menu, the standard menus and the Help menu. */
 export function buildMenuTemplate(opts: {
   appName: string;
   isMac: boolean;
@@ -25,12 +25,23 @@ export function buildMenuTemplate(opts: {
         },
       ]
     : [];
-  const fileMenu: MenuItemConstructorOptions[] = isMac
-    ? []
-    : [{ label: 'File', submenu: [{ role: 'quit' }] }];
+  const fileMenu: MenuItemConstructorOptions = {
+    label: 'File',
+    submenu: [
+      { label: 'Import model…', click: () => onAction('import') },
+      { type: 'separator' },
+      { label: 'Export STL', click: () => onAction('export-stl') },
+      { label: 'Export 3MF', click: () => onAction('export-3mf') },
+      { label: 'Export OBJ', click: () => onAction('export-obj') },
+      { label: 'Export selected as files…', click: () => onAction('export-selected') },
+      { label: 'Export G-code', click: () => onAction('export-gcode') },
+      // Quit lives in the app menu on macOS; elsewhere it stays at the end of File.
+      ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const }]),
+    ],
+  };
   return [
     ...appMenu,
-    ...fileMenu,
+    fileMenu,
     { role: 'editMenu' },
     { role: 'viewMenu' },
     { role: 'windowMenu' },

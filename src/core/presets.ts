@@ -8,8 +8,10 @@ import {
 export interface PrinterPreset {
   id: string;
   label: string;
-  /** Brand group in the printer list. Not set for user presets. */
+  /** Group in the printer list: "Filament" or "Resin". Not set for user presets. */
   group?: string;
+  /** Brand, used to sort the list and to match brand searches. Not set for user presets. */
+  brand?: string;
   /** True for resin printers: the plate size applies, but MeshSlice makes filament (FDM) G-code only. */
   resin?: boolean;
   patch: Partial<PrintSettings>;
@@ -25,10 +27,12 @@ export interface MaterialPreset {
 type PrinterRow = [id: string, name: string, group: string, bedX: number, bedY: number, bedZ: number, option?: 'klipper' | 'reprap' | 'resin'];
 
 /**
- * Printer beds in mm (X × Y × Z), grouped by brand: the generic bed, then the printers from the
+ * Printer beds in mm (X × Y × Z), listed by brand: the generic bed, then the printers from the
  * 3dprinterlist.com plate list (Nov 2026; most rows there are marked manufacturer spec, verify).
  * Voron presets use Klipper, the Ender-3 preset uses RepRap, all others Marlin. Resin printers fill the
  * same fields as the others, but MeshSlice makes filament (FDM) G-code only, not resin print files.
+ * In the printer list, filament printers are in the "Filament" group and resin printers in the "Resin"
+ * group; inside each group the printers are sorted by brand, A to Z (the generic bed stays first).
  */
 const PRINTER_ROWS: PrinterRow[] = [
   ['generic-220', 'Generic', 'Generic', 220, 220, 250],
@@ -181,7 +185,9 @@ function printerPreset([id, name, group, bedX, bedY, bedZ, option]: PrinterRow):
   return {
     id,
     label: `${name}${resin ? ' (resin)' : ''} ${bedX} × ${bedY} × ${bedZ}`,
-    group,
+    // Printers sit in the Filament or Resin group, so resin printers stay apart from filament printers.
+    group: resin ? 'Resin' : 'Filament',
+    brand: group,
     ...(resin ? { resin: true } : {}),
     patch: {
       bedX, bedY, bedZ, nozzle: 0.4, filamentDiameter: 1.75,
@@ -190,8 +196,21 @@ function printerPreset([id, name, group, bedX, bedY, bedZ, option]: PrinterRow):
   };
 }
 
+/** Sort rows by brand (case does not matter); rows of the same brand keep their list order. */
+function sortRowsByBrand(rows: PrinterRow[]): PrinterRow[] {
+  return [...rows].sort((a, b) => a[2].toLowerCase().localeCompare(b[2].toLowerCase()));
+}
+
+// The default Generic bed stays first in the Filament group; the other filament brands follow A to Z.
+const GENERIC_ROW: PrinterRow[] = PRINTER_ROWS.filter((r) => r[0] === 'generic-220');
+const FILAMENT_ROWS: PrinterRow[] = [
+  ...GENERIC_ROW,
+  ...sortRowsByBrand(PRINTER_ROWS.filter((r) => r[6] !== 'resin' && r[0] !== 'generic-220')),
+];
+const RESIN_ROWS: PrinterRow[] = sortRowsByBrand(PRINTER_ROWS.filter((r) => r[6] === 'resin'));
+
 /** Common printer beds. Applying a preset fills in the printer fields and G-code. */
-export const PRINTER_PRESETS: PrinterPreset[] = PRINTER_ROWS.map(printerPreset);
+export const PRINTER_PRESETS: PrinterPreset[] = [...FILAMENT_ROWS, ...RESIN_ROWS].map(printerPreset);
 
 /** Common filaments. Applying a preset fills in the material fields. */
 export const MATERIAL_PRESETS: MaterialPreset[] = [
@@ -235,16 +254,17 @@ export interface PrinterChoice {
   id: string;
   label: string;
   group?: string;
+  brand?: string;
 }
 
 /**
  * True when every word of the search text is in the printer name or its brand.
  * A number must be a whole number: "ender 3" finds Ender-3 but not Ender-5 or a 300 mm bed.
  */
-export function printerMatches(query: string, choice: { label: string; group?: string }): boolean {
+export function printerMatches(query: string, choice: { label: string; group?: string; brand?: string }): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const text = `${choice.group ?? ''} ${choice.label}`.toLowerCase();
+  const text = `${choice.brand ?? ''} ${choice.group ?? ''} ${choice.label}`.toLowerCase();
   const numbers = new Set(text.match(/\d+/g) ?? []);
   return words.every((w) => (/^\d+$/.test(w) ? numbers.has(w) : text.includes(w)));
 }
@@ -257,7 +277,7 @@ export interface PrinterChoiceList {
 
 /**
  * Options of the Printer drop-down, in display order.
- * Empty search: Custom first, then "Recent" (the last picked printers), then every preset in its brand group.
+ * Empty search: Custom first, then "Recent" (the last picked printers), then every preset in its group (Filament, then Resin).
  * Search text: only matching presets; the current preset stays in the list so the closed drop-down keeps its name.
  */
 export function printerChoices(all: PrinterChoice[], current: string, recent: string[], query: string): PrinterChoiceList {

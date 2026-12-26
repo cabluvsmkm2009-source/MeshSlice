@@ -1,65 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { formatDims, SHAPE_LABELS, useStore, worldDims, type BoolOp, type GizmoMode, type ShapeKind, type Tool } from '../store';
+import { useEffect, useState } from 'react';
+import { formatDims, SHAPE_LABELS, useStore, type BoolOp, type ShapeKind, type Tool } from '../store';
 import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
 import { PAINT_SWATCHES, measureText } from '../tool-options';
-import { GIZMO_MODES, ToolIcon, type ToolIconName } from '../tool-icons';
-import type { InfillPattern, Vec3 } from '../../core/types';
-
-type RailIconName = 'import' | 'scene' | 'add' | 'edit' | 'export';
-
-const RAIL_ICONS: Record<RailIconName, ReactNode> = {
-  import: (
-    <>
-      <path d="M12 4v10" />
-      <path d="M8 10l4 4 4-4" />
-      <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
-    </>
-  ),
-  scene: (
-    <>
-      <path d="M12 3l9 5-9 5-9-5 9-5z" />
-      <path d="M3 14l9 5 9-5" />
-    </>
-  ),
-  add: (
-    <>
-      <rect x="4" y="4" width="16" height="16" rx="3" />
-      <path d="M12 8v8" />
-      <path d="M8 12h8" />
-    </>
-  ),
-  edit: (
-    <>
-      <path d="M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z" />
-      <path d="M14 6.5l3.5 3.5" />
-    </>
-  ),
-  export: (
-    <>
-      <path d="M12 15V4" />
-      <path d="M8 8l4-4 4 4" />
-      <path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
-    </>
-  ),
-};
-
-function RailIcon({ name }: { name: RailIconName }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {RAIL_ICONS[name]}
-    </svg>
-  );
-}
-
-type RailGroup = Exclude<RailIconName, 'import'>;
-
-const RAIL_GROUPS: { id: RailGroup; label: string; title: string }[] = [
-  { id: 'scene', label: 'Scene', title: 'Plates and the objects on the current plate' },
-  { id: 'add', label: 'Add', title: 'Add shapes, parts, calibration tests, text or an OpenSCAD model' },
-  { id: 'edit', label: 'Edit', title: 'Transform, edit and tools' },
-  { id: 'export', label: 'Export', title: 'Export STL, 3MF or OBJ' },
-];
+import { ToolIcon, type ToolIconName } from '../tool-icons';
+import type { InfillPattern } from '../../core/types';
 
 type ModelAction = 'hollow' | 'round' | 'chamfer' | 'combine';
 
@@ -81,45 +26,6 @@ const RAIL_TOOLS: { id: ToolKind; label: string; title: string; icon: ToolIconNa
   { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', icon: 'paint', needsModel: true, tool: { kind: 'paint', erase: false } },
   { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', icon: 'direct', needsModel: true, tool: { kind: 'direct' } },
 ];
-
-/** Icon buttons for the gizmo: Move, Rotate and Scale. Click one to set what dragging the gizmo does. */
-function GizmoModeRow() {
-  const gizmoMode = useStore((s) => s.gizmoMode);
-  const setGizmoMode = useStore((s) => s.setGizmoMode);
-  const tool = useStore((s) => s.tool);
-  const cancelTool = useStore((s) => s.cancelTool);
-  // The cut, combine shapes and support blocker tools use the gizmo. The other tools hide it.
-  const usesGizmo = tool !== null && (tool.kind === 'cut' || tool.kind === 'boolean' || tool.kind === 'blocker');
-  const modalTool = tool !== null && !usesGizmo;
-  const pick = (mode: GizmoMode) => {
-    if (modalTool) cancelTool();
-    setGizmoMode(mode);
-  };
-  return (
-    <div className="tool-grid" role="group" aria-label="Move, rotate and scale">
-      {GIZMO_MODES.map((m) => {
-        const isActive = (tool === null || usesGizmo) && gizmoMode === m.id;
-        const blocked = tool?.kind === 'cut' && m.id === 'scale';
-        return (
-          <button
-            key={m.id}
-            type="button"
-            className={`tool-tile gizmo-tile ${isActive ? 'active' : ''}`}
-            aria-pressed={isActive}
-            disabled={blocked}
-            onClick={() => pick(m.id)}
-            title={blocked ? 'The cut plane can turn, but it cannot scale. Use Rotate.' : m.title}
-          >
-            <span className="tool-tile-icon">
-              <ToolIcon name={m.icon} />
-            </span>
-            <span className="tool-tile-label">{m.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 /** One icon tile of the Edit menu: click to run the action or open its settings. */
 function ActionTile(props: {
@@ -211,12 +117,6 @@ function NumField(props: {
       {input}
     </label>
   );
-}
-
-function replaceAxis(vec: Vec3, index: number, value: number): Vec3 {
-  const next = [...vec] as Vec3;
-  next[index] = value;
-  return next;
 }
 
 /** Feature list of the selected model: change an amount or remove a step, and the model rebuilds. */
@@ -356,7 +256,7 @@ function OpenScadSection() {
   );
 }
 
-export function LeftPanel() {
+export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
   const objects = useStore((s) => s.objects);
   const selectedId = useStore((s) => s.selectedId);
   const selectedIds = useStore((s) => s.selectedIds);
@@ -391,7 +291,6 @@ export function LeftPanel() {
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
   const toggleObjectCustom = useStore((s) => s.toggleObjectCustom);
   const patchObjectSettings = useStore((s) => s.patchObjectSettings);
-  const updateTransform = useStore((s) => s.updateTransform);
   const otherPlates = useStore((s) => s.otherPlates);
   const activePlateId = useStore((s) => s.activePlateId);
   const activePlateName = useStore((s) => s.activePlateName);
@@ -418,9 +317,7 @@ export function LeftPanel() {
   const exportModel3mf = useStore((s) => s.exportModel3mf);
   const exportSelectedFiles = useStore((s) => s.exportSelectedFiles);
   const busy = useStore((s) => s.busy);
-  const importFiles = useStore((s) => s.importFiles);
 
-  const [openGroup, setOpenGroup] = useState<RailGroup | null>(null);
   const [modelAction, setModelAction] = useState<ModelAction | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
@@ -432,17 +329,6 @@ export function LeftPanel() {
   const [textValue, setTextValue] = useState('Hello');
   const [textHeight, setTextHeight] = useState(10);
   const [textDepth, setTextDepth] = useState(2);
-
-  // Escape closes an open left menu, except while a tool is active (Escape cancels the tool first).
-  useEffect(() => {
-    if (!openGroup) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || useStore.getState().tool) return;
-      setOpenGroup(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [openGroup]);
 
   // The tool that runs now, when it is one of the tools in the Tools section.
   const activeToolKind: ToolKind | null =
@@ -482,130 +368,276 @@ export function LeftPanel() {
           : null;
   const plates = 1 + otherPlates.length;
   const modelIds = selectedIds.filter((id) => objects.some((o) => o.id === id && !o.blocker));
-  const localBox = selected ? selected.manifold.boundingBox() : null;
-  const localDims: Vec3 = localBox
-    ? [localBox.max[0] - localBox.min[0], localBox.max[1] - localBox.min[1], localBox.max[2] - localBox.min[2]]
-    : [1, 1, 1];
-  const worldSize = selected ? worldDims(selected) : null;
   const partDef = PART_LIBRARY.find((p) => p.id === partId);
   const calDef = CALIBRATION_TOOLS.find((c) => c.id === calId);
 
-  const openImport = async () => {
-    const files = await window.api.openModels();
-    if (files.length) void importFiles(files);
-  };
-
   return (
-    <aside className="panel left rail-panel">
-      <nav className="rail" aria-label="Left panel menu">
+    <aside className="panel left menu-panel">
+      <div className="menu-head">
+        <h2>Menu</h2>
         <button
-          className="rail-btn"
-          onClick={() => void openImport()}
-          disabled={busy}
-          title="Import an STL, OBJ, 3MF, STEP or OpenSCAD model"
+          className="menu-collapse"
+          onClick={onCollapse}
+          title="Collapse this menu"
+          aria-label="Collapse this menu"
         >
-          <span className="rail-icon">
-            <RailIcon name="import" />
-          </span>
-          <span className="rail-label">Import</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14 6l-6 6 6 6" />
+          </svg>
         </button>
-        {RAIL_GROUPS.map((g) => (
-          <button
-            key={g.id}
-            className={`rail-btn ${openGroup === g.id ? 'active' : ''}`}
-            onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)}
-            title={g.title}
-            aria-pressed={openGroup === g.id}
-          >
-            <span className="rail-icon">
-              <RailIcon name={g.id} />
-            </span>
-            <span className="rail-label">{g.label}</span>
-          </button>
-        ))}
-      </nav>
-      {openGroup && (
-        <div className="rail-flyout">
-          <div className="rail-flyout-head">
-            <h2>{RAIL_GROUPS.find((g) => g.id === openGroup)?.label}</h2>
-            <button
-              className="rail-collapse"
-              onClick={() => setOpenGroup(null)}
-              title="Collapse this menu"
-              aria-label="Collapse this menu"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14 6l-6 6 6 6" />
-              </svg>
-            </button>
-          </div>
-          <div className="rail-flyout-body">
-      {openGroup === 'edit' && (
-      <>
+      </div>
+      <div className="menu-body">
+      <div className="menu-group-label">Scene</div>
       <section className="section">
         <div className="section-head">
-          <h3>Transform</h3>
+          <h3>Plates</h3>
+          <span className="count">{plates}</span>
         </div>
-        <GizmoModeRow />
-        {!selected && (
+        <label className="field">
+          <span className="field-label">Current plate</span>
+          <span className="field-input">
+            <select
+              value={activePlateId}
+              onChange={(e) => switchPlate(e.target.value)}
+              disabled={toolActive || busy}
+              title="Switch to another plate"
+            >
+              <option value={activePlateId}>
+                {activePlateName.trim() || 'Plate'} ({objects.length} object{objects.length === 1 ? '' : 's'})
+              </option>
+              {otherPlates.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name.trim() || 'Plate'} ({p.objects.length} object{p.objects.length === 1 ? '' : 's'})
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="field">
+          <span className="field-label">Plate name</span>
+          <span className="field-input">
+            <input
+              type="text"
+              value={activePlateName}
+              disabled={busy}
+              onChange={(e) => renamePlate(e.target.value)}
+              onBlur={() => {
+                if (!activePlateName.trim()) renamePlate('Plate');
+              }}
+            />
+          </span>
+        </label>
+        <div className="btn-row">
+          <button className="btn" onClick={addPlate} disabled={toolActive || busy} title="Start a new empty plate and keep this one">
+            Add plate
+          </button>
+          <button
+            className="btn"
+            onClick={() => deletePlate(activePlateId)}
+            disabled={toolActive || busy || plates === 1}
+            title={plates === 1 ? 'A project needs at least one plate' : 'Delete the current plate. Undo can bring it back.'}
+          >
+            Delete plate
+          </button>
+        </div>
+        <p className="muted small">
+          Each plate has its own objects and settings. Slice and export use the current plate only. Save keeps all plates.
+        </p>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3>Plate objects</h3>
+          <span className="count">{objects.length}</span>
+        </div>
+        {objects.length === 0 && <p className="muted small">No models yet. Import a file or add a shape.</p>}
+        <ul className="object-list">
+          {objects.map((o) => (
+            <li
+              key={o.id}
+              className={`object-row ${selectedIds.includes(o.id) ? 'selected' : ''}`}
+              onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
+            >
+              <span className="dot" style={{ background: o.color }} />
+              <div className="object-meta">
+                <div className="object-name" title={o.name}>
+                  {o.name}
+                </div>
+                <div className="object-dims">
+                  {formatDims(o.manifold)}
+                  {o.paint && o.paint.length > 0 ? ` · ${o.paint.length + 1} colors` : ''}
+                </div>
+              </div>
+              <div className="object-actions" onClick={(e) => e.stopPropagation()}>
+                <button className="icon-btn" title={o.visible ? 'Hide' : 'Show'} onClick={() => toggleVisible(o.id)}>
+                  {o.visible ? '◉' : '○'}
+                </button>
+                <button className="icon-btn" title="Duplicate" onClick={() => duplicate(o.id)}>
+                  ⧉
+                </button>
+                <button className="icon-btn danger" title="Delete" onClick={() => remove(o.id)}>
+                  ✕
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="menu-group-label">Add</div>
+      <section className="section">
+        <div className="section-head">
+          <h3>Add shape</h3>
+        </div>
+        <div className="btn-grid">
+          {SHAPES.map((k) => (
+            <button key={k} className="btn" onClick={() => addShape(k)} disabled={toolActive}>
+              {SHAPE_LABELS[k]}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3>Part library</h3>
+        </div>
+        <label className="field">
+          <span className="field-label">Part</span>
+          <span className="field-input">
+            <select value={partId} onChange={(e) => setPartId(e.target.value)} disabled={toolActive}>
+              {PART_LIBRARY.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <p className="muted small">{partDef?.description}</p>
+        <button
+          className="btn wide"
+          disabled={toolActive}
+          onClick={() => addPart(partId)}
+          title="Add the part to the current plate"
+        >
+          Add part
+        </button>
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h3>Calibration</h3>
+        </div>
+        <label className="field">
+          <span className="field-label">Test</span>
+          <span className="field-input">
+            <select value={calId} onChange={(e) => setCalId(e.target.value)} disabled={toolActive}>
+              {CALIBRATION_TOOLS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <p className="muted small">{calDef?.description}</p>
+        <button
+          className="btn wide"
+          disabled={toolActive}
+          onClick={() => addCalibration(calId)}
+          title="Add the calibration test to the center of the plate"
+        >
+          Add test
+        </button>
+        <p className="muted small">Add one test per plate. Each test goes in the middle of the bed.</p>
+      </section>
+
+      <OpenScadSection />
+
+      <section className="section">
+        <div className="section-head">
+          <h3>Text</h3>
+        </div>
+        <label className="field col">
+          <span className="field-label">Text</span>
+          <input
+            type="text"
+            value={textValue}
+            maxLength={120}
+            placeholder="Hello"
+            onChange={(e) => setTextValue(e.target.value)}
+          />
+        </label>
+        <NumField label="Height (mm)" value={textHeight} min={2} max={100} step={1} onChange={setTextHeight} />
+        <NumField label="Depth (mm)" value={textDepth} min={0.2} max={50} step={0.5} onChange={setTextDepth} />
+        <label className="field">
+          <span className="field-label">Font</span>
+          <span className="field-input">
+            <select value={textFontId} onChange={(e) => setTextFont(e.target.value)} disabled={toolActive}>
+              <option value="block">Block (built-in)</option>
+              {userFonts.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <div className="btn-row">
+          <button
+            className="btn"
+            disabled={toolActive}
+            onClick={() => void addFont()}
+            title="Add a TTF, OTF or WOFF font file"
+          >
+            Add font…
+          </button>
+          {textFontId !== 'block' && (
+            <button
+              className="btn danger"
+              disabled={toolActive}
+              onClick={() => void removeFont(textFontId)}
+              title="Remove this font from the list"
+            >
+              Remove font
+            </button>
+          )}
+        </div>
+        <div className="btn-row">
+          <button
+            className="btn"
+            disabled={toolActive}
+            onClick={() => void addTextObject(textValue, textHeight, textDepth, textFontId)}
+            title="Add the text as a new object on the plate"
+          >
+            Add as object
+          </button>
+          <button
+            className="btn"
+            disabled={!canEdit}
+            onClick={() => selectedId && void embossText(selectedId, textValue, textHeight, textDepth, textFontId)}
+            title="Raise the text on the top of the selected model"
+          >
+            Emboss on top
+          </button>
+        </div>
+        <p className="muted small">
+          The built-in block font has A–Z, 0–9 and common symbols. Added fonts (TTF, OTF or WOFF; not TTC or WOFF2) print in
+          their own style, with upper and lower case. Height is the height of a capital letter. Emboss puts the text on the top of
+          the selected model.
+        </p>
+      </section>
+
+      <div className="menu-group-label">Edit</div>
+      <section className="section">
+        <div className="section-head">
+          <h3>Selection</h3>
+        </div>
+        {!multi && (
           <p className="muted small">
-            Select a model on the plate to move, rotate or scale it. Its position, rotation and size fields show here too. Select two or more objects to align or space them.
+            Select two or more objects on the plate to duplicate, delete, align or space them. Use the Move, Rotate and Scale buttons in the top right corner of the view to move, turn or resize a model.
           </p>
-        )}
-        {selected && !multi && (
-          <>
-            <div className="row-label">Position (mm)</div>
-            <div className="vec-row">
-              {AXES.map((label, i) => (
-                <NumField
-                  key={label}
-                  label={label}
-                  value={selected.position[i]}
-                  step={1}
-                  disabled={toolActive}
-                  title={`Position on ${label} in mm`}
-                  onChange={(v) => updateTransform(selected.id, { position: replaceAxis(selected.position, i, v) })}
-                />
-              ))}
-            </div>
-            <div className="row-label">Rotation (degrees)</div>
-            <div className="vec-row">
-              {AXES.map((label, i) => (
-                <NumField
-                  key={label}
-                  label={label}
-                  value={selected.rotation[i]}
-                  step={5}
-                  disabled={toolActive}
-                  title={`Rotation around ${label} in degrees`}
-                  onChange={(v) => updateTransform(selected.id, { rotation: replaceAxis(selected.rotation, i, v) })}
-                />
-              ))}
-            </div>
-            <div className="row-label">Size (mm)</div>
-            <div className="vec-row">
-              {AXES.map((label, i) => (
-                <NumField
-                  key={label}
-                  label={label}
-                  value={localDims[i] * selected.scale[i]}
-                  min={0.1}
-                  step={1}
-                  disabled={toolActive}
-                  title={`Size along the object ${label} axis in mm`}
-                  onChange={(v) =>
-                    updateTransform(selected.id, {
-                      scale: replaceAxis(selected.scale, i, Math.max(0.1, v) / localDims[i]),
-                    })
-                  }
-                />
-              ))}
-            </div>
-            <p className="muted small">
-              {worldSize ? `On plate: ${worldSize[0].toFixed(1)} × ${worldSize[1].toFixed(1)} × ${worldSize[2].toFixed(1)} mm. ` : ''}
-              {selectedBlocker ? 'Support blocker.' : 'Size uses the object axes before rotation.'}
-            </p>
-          </>
         )}
         {multi && (
           <>
@@ -690,7 +722,7 @@ export function LeftPanel() {
         {!hasVisibleModel && !toolDef && (
           <p className="muted small">Add or show a model on the plate first. Lay flat, Paint and Face &amp; edge need a model.</p>
         )}
-        {!toolDef && <p className="muted small">Click a tool to turn it on. Click the same tool again to stop it.</p>}
+        {!toolDef && <p className="muted small">Click a tool to turn it on. Click the same tool again, or pick another tool, to stop it.</p>}
         {toolDef && (
           <div className="tool-settings" id="tool-settings" role="region" aria-label={`${toolDef.label} settings`}>
             <div className="tool-settings-head">
@@ -792,9 +824,6 @@ export function LeftPanel() {
                 </p>
               </>
             )}
-            <button type="button" className="btn wide" onClick={cancelTool} title="Stop this tool">
-              Done
-            </button>
           </div>
         )}
       </section>
@@ -820,37 +849,60 @@ export function LeftPanel() {
             />
           ))}
           <ActionTile icon="arrange" label="Auto-arrange" title="Lay objects out on the plate" disabled={objects.length < 2 || toolActive} onClick={autoArrange} />
-          {MODEL_ACTIONS.map((a) => (
-            <ActionTile
-              key={a.id}
-              icon={a.icon}
-              label={a.label}
-              title={modelAction === a.id ? `${a.label} is open. Click again to close it.` : a.title}
-              disabled={!canEdit}
-              active={modelAction === a.id && canEdit}
-              onClick={() => setModelAction(modelAction === a.id ? null : a.id)}
-            />
-          ))}
+          {MODEL_ACTIONS.map((a) => {
+            // While a combined shape is being placed, the Combine tile stays lit and a click on it stops the tool.
+            const combineRunning = a.id === 'combine' && tool?.kind === 'boolean';
+            return (
+              <ActionTile
+                key={a.id}
+                icon={a.icon}
+                label={a.label}
+                title={
+                  combineRunning
+                    ? 'Combine is on. Click again to stop it.'
+                    : modelAction === a.id
+                      ? `${a.label} is open. Click again to close it.`
+                      : a.title
+                }
+                disabled={combineRunning ? false : !canEdit}
+                active={combineRunning || (modelAction === a.id && canEdit)}
+                onClick={() => {
+                  if (combineRunning) {
+                    setModelAction(null);
+                    cancelTool();
+                  } else {
+                    setModelAction(modelAction === a.id ? null : a.id);
+                  }
+                }}
+              />
+            );
+          })}
           <ActionTile
             icon="cut"
             label="Plane cut"
-            title="Split the selected object in two with a plane"
-            disabled={!canEdit}
+            title={tool?.kind === 'cut' ? 'Plane cut is on. Click again to stop it.' : 'Split the selected object in two with a plane'}
+            disabled={!hasSelection}
             active={tool?.kind === 'cut'}
             onClick={() => {
               setModelAction(null);
-              startTool({ kind: 'cut' });
+              if (tool?.kind === 'cut') cancelTool();
+              else startTool({ kind: 'cut' });
             }}
           />
           <ActionTile
             icon="blocker"
             label="Blocker"
-            title="Add a box that stops support where it sits. Move, turn or resize it after you add it."
-            disabled={!canEdit}
+            title={
+              tool?.kind === 'blocker'
+                ? 'Blocker is on. Click again to stop it.'
+                : 'Add a box that stops support where it sits. Move, turn or resize it after you add it.'
+            }
+            disabled={!hasSelection}
             active={tool?.kind === 'blocker'}
             onClick={() => {
               setModelAction(null);
-              startTool({ kind: 'blocker' });
+              if (tool?.kind === 'blocker') cancelTool();
+              else startTool({ kind: 'blocker' });
             }}
           />
         </div>
@@ -920,302 +972,13 @@ export function LeftPanel() {
             </button>
           </div>
         )}
-        {toolActive && !toolDef && (
-          <button type="button" className="btn wide subtle" onClick={cancelTool} title="Stop the active tool">
-            Cancel active tool
-          </button>
-        )}
         <p className="muted small">
           Hollow, round and chamfer work on one model. Round and chamfer change the outer edges.
         </p>
       </section>
-      </>
-      )}
-      {openGroup === 'scene' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Plates</h3>
-          <span className="count">{plates}</span>
-        </div>
-        <label className="field">
-          <span className="field-label">Current plate</span>
-          <span className="field-input">
-            <select
-              value={activePlateId}
-              onChange={(e) => switchPlate(e.target.value)}
-              disabled={toolActive || busy}
-              title="Switch to another plate"
-            >
-              <option value={activePlateId}>
-                {activePlateName.trim() || 'Plate'} ({objects.length} object{objects.length === 1 ? '' : 's'})
-              </option>
-              {otherPlates.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name.trim() || 'Plate'} ({p.objects.length} object{p.objects.length === 1 ? '' : 's'})
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <label className="field">
-          <span className="field-label">Plate name</span>
-          <span className="field-input">
-            <input
-              type="text"
-              value={activePlateName}
-              disabled={busy}
-              onChange={(e) => renamePlate(e.target.value)}
-              onBlur={() => {
-                if (!activePlateName.trim()) renamePlate('Plate');
-              }}
-            />
-          </span>
-        </label>
-        <div className="btn-row">
-          <button className="btn" onClick={addPlate} disabled={toolActive || busy} title="Start a new empty plate and keep this one">
-            Add plate
-          </button>
-          <button
-            className="btn"
-            onClick={() => deletePlate(activePlateId)}
-            disabled={toolActive || busy || plates === 1}
-            title={plates === 1 ? 'A project needs at least one plate' : 'Delete the current plate. Undo can bring it back.'}
-          >
-            Delete plate
-          </button>
-        </div>
-        <p className="muted small">
-          Each plate has its own objects and settings. Slice and export use the current plate only. Save keeps all plates.
-        </p>
-      </section>
-      )}
+      <FeatureSection />
 
-      {openGroup === 'scene' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Plate objects</h3>
-          <span className="count">{objects.length}</span>
-        </div>
-        {objects.length === 0 && <p className="muted small">No models yet. Import a file or add a shape.</p>}
-        <ul className="object-list">
-          {objects.map((o) => (
-            <li
-              key={o.id}
-              className={`object-row ${selectedIds.includes(o.id) ? 'selected' : ''}`}
-              onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
-            >
-              <span className="dot" style={{ background: o.color }} />
-              <div className="object-meta">
-                <div className="object-name" title={o.name}>
-                  {o.name}
-                </div>
-                <div className="object-dims">
-                  {formatDims(o.manifold)}
-                  {o.paint && o.paint.length > 0 ? ` · ${o.paint.length + 1} colors` : ''}
-                </div>
-              </div>
-              <div className="object-actions" onClick={(e) => e.stopPropagation()}>
-                <button className="icon-btn" title={o.visible ? 'Hide' : 'Show'} onClick={() => toggleVisible(o.id)}>
-                  {o.visible ? '◉' : '○'}
-                </button>
-                <button className="icon-btn" title="Duplicate" onClick={() => duplicate(o.id)}>
-                  ⧉
-                </button>
-                <button className="icon-btn danger" title="Delete" onClick={() => remove(o.id)}>
-                  ✕
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-      )}
-
-      {openGroup === 'add' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Add shape</h3>
-        </div>
-        <div className="btn-grid">
-          {SHAPES.map((k) => (
-            <button key={k} className="btn" onClick={() => addShape(k)} disabled={toolActive}>
-              {SHAPE_LABELS[k]}
-            </button>
-          ))}
-        </div>
-      </section>
-      )}
-
-      {openGroup === 'add' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Part library</h3>
-        </div>
-        <label className="field">
-          <span className="field-label">Part</span>
-          <span className="field-input">
-            <select value={partId} onChange={(e) => setPartId(e.target.value)} disabled={toolActive}>
-              {PART_LIBRARY.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <p className="muted small">{partDef?.description}</p>
-        <button
-          className="btn wide"
-          disabled={toolActive}
-          onClick={() => addPart(partId)}
-          title="Add the part to the current plate"
-        >
-          Add part
-        </button>
-      </section>
-      )}
-
-      {openGroup === 'add' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Calibration</h3>
-        </div>
-        <label className="field">
-          <span className="field-label">Test</span>
-          <span className="field-input">
-            <select value={calId} onChange={(e) => setCalId(e.target.value)} disabled={toolActive}>
-              {CALIBRATION_TOOLS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <p className="muted small">{calDef?.description}</p>
-        <button
-          className="btn wide"
-          disabled={toolActive}
-          onClick={() => addCalibration(calId)}
-          title="Add the calibration test to the center of the plate"
-        >
-          Add test
-        </button>
-        <p className="muted small">Add one test per plate. Each test goes in the middle of the bed.</p>
-      </section>
-      )}
-
-      {openGroup === 'add' && <OpenScadSection />}
-
-      {openGroup === 'add' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Text</h3>
-        </div>
-        <label className="field col">
-          <span className="field-label">Text</span>
-          <input
-            type="text"
-            value={textValue}
-            maxLength={120}
-            placeholder="Hello"
-            onChange={(e) => setTextValue(e.target.value)}
-          />
-        </label>
-        <NumField label="Height (mm)" value={textHeight} min={2} max={100} step={1} onChange={setTextHeight} />
-        <NumField label="Depth (mm)" value={textDepth} min={0.2} max={50} step={0.5} onChange={setTextDepth} />
-        <label className="field">
-          <span className="field-label">Font</span>
-          <span className="field-input">
-            <select value={textFontId} onChange={(e) => setTextFont(e.target.value)} disabled={toolActive}>
-              <option value="block">Block (built-in)</option>
-              {userFonts.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <div className="btn-row">
-          <button
-            className="btn"
-            disabled={toolActive}
-            onClick={() => void addFont()}
-            title="Add a TTF, OTF or WOFF font file"
-          >
-            Add font…
-          </button>
-          {textFontId !== 'block' && (
-            <button
-              className="btn danger"
-              disabled={toolActive}
-              onClick={() => void removeFont(textFontId)}
-              title="Remove this font from the list"
-            >
-              Remove font
-            </button>
-          )}
-        </div>
-        <div className="btn-row">
-          <button
-            className="btn"
-            disabled={toolActive}
-            onClick={() => void addTextObject(textValue, textHeight, textDepth, textFontId)}
-            title="Add the text as a new object on the plate"
-          >
-            Add as object
-          </button>
-          <button
-            className="btn"
-            disabled={!canEdit}
-            onClick={() => selectedId && void embossText(selectedId, textValue, textHeight, textDepth, textFontId)}
-            title="Raise the text on the top of the selected model"
-          >
-            Emboss on top
-          </button>
-        </div>
-        <p className="muted small">
-          The built-in block font has A–Z, 0–9 and common symbols. Added fonts (TTF, OTF or WOFF; not TTC or WOFF2) print in
-          their own style, with upper and lower case. Height is the height of a capital letter. Emboss puts the text on the top of
-          the selected model.
-        </p>
-      </section>
-      )}
-
-      {openGroup === 'edit' && <FeatureSection />}
-
-      {openGroup === 'export' && (
-      <section className="section">
-        <div className="section-head">
-          <h3>Export</h3>
-        </div>
-        <div className="btn-grid">
-          {[
-            { label: 'STL', run: exportModelStl, title: 'Export the selected models to one STL file, or all models when nothing is selected' },
-            { label: '3MF', run: exportModel3mf, title: 'Export the selected models to one 3MF file with their settings' },
-            { label: 'OBJ', run: exportModelObj, title: 'Export the selected models to one OBJ file' },
-          ].map((x) => (
-            <button key={x.label} className="btn" disabled={busy || objects.length === 0} onClick={() => x.run()} title={x.title}>
-              {x.label}
-            </button>
-          ))}
-        </div>
-        <button
-          className="btn wide"
-          disabled={busy || modelIds.length === 0}
-          onClick={() => exportSelectedFiles()}
-          title="Save each selected model as its own STL file in a folder you pick"
-        >
-          Export selected as files
-        </button>
-        <p className="muted small">
-          STL, 3MF and OBJ take the selected models, or all models when nothing is selected. 3MF keeps object names and settings.
-        </p>
-      </section>
-      )}
-
-      {openGroup === 'edit' && selected && hasSelection && (
+      {selected && hasSelection && (
         <section className="section">
           <div className="section-head">
             <h3>Object settings</h3>
@@ -1284,9 +1047,35 @@ export function LeftPanel() {
         </section>
       )}
 
-          </div>
+      <div className="menu-group-label">Export</div>
+      <section className="section">
+        <div className="section-head">
+          <h3>Export</h3>
         </div>
-      )}
+        <div className="btn-grid">
+          {[
+            { label: 'STL', run: exportModelStl, title: 'Export the selected models to one STL file, or all models when nothing is selected' },
+            { label: '3MF', run: exportModel3mf, title: 'Export the selected models to one 3MF file with their settings' },
+            { label: 'OBJ', run: exportModelObj, title: 'Export the selected models to one OBJ file' },
+          ].map((x) => (
+            <button key={x.label} className="btn" disabled={busy || objects.length === 0} onClick={() => x.run()} title={x.title}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+        <button
+          className="btn wide"
+          disabled={busy || modelIds.length === 0}
+          onClick={() => exportSelectedFiles()}
+          title="Save each selected model as its own STL file in a folder you pick"
+        >
+          Export selected as files
+        </button>
+        <p className="muted small">
+          STL, 3MF and OBJ take the selected models, or all models when nothing is selected. 3MF keeps object names and settings.
+        </p>
+      </section>
+      </div>
     </aside>
   );
 }

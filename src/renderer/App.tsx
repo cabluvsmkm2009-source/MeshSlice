@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from './store';
 import { Viewport } from './components/Viewport';
 import { LeftPanel } from './components/LeftPanel';
+import { TransformOverlay } from './components/TransformOverlay';
 import { RightPanel } from './components/RightPanel';
 import { PreviewPanel } from './components/PreviewPanel';
 import { PrintDialog } from './components/PrintDialog';
@@ -25,7 +26,6 @@ function ToolBar() {
   const gizmoMode = useStore((s) => s.gizmoMode);
   const setGizmoMode = useStore((s) => s.setGizmoMode);
   const applyTool = useStore((s) => s.applyTool);
-  const cancelTool = useStore((s) => s.cancelTool);
   const measurePoints = useStore((s) => s.measurePoints);
   const sketchPoints = useStore((s) => s.sketchPoints);
   const extrudeSketch = useStore((s) => s.extrudeSketch);
@@ -82,9 +82,6 @@ function ToolBar() {
             Erase
           </button>
         </div>
-        <button className="btn" onClick={cancelTool}>
-          Done
-        </button>
       </div>
     );
   }
@@ -93,9 +90,6 @@ function ToolBar() {
     return (
       <div className="toolbar">
         <span className="toolbar-hint">Click a face on a model to lay it flat on the bed. The clicked face goes down.</span>
-        <button className="btn" onClick={cancelTool}>
-          Cancel
-        </button>
       </div>
     );
   }
@@ -110,9 +104,6 @@ function ToolBar() {
             Clear
           </button>
         )}
-        <button className="btn" onClick={cancelTool}>
-          Close
-        </button>
       </div>
     );
   }
@@ -148,9 +139,6 @@ function ToolBar() {
         </button>
         <button className="btn primary" disabled={n < 3} onClick={() => extrudeSketch(sketchHeight)}>
           Extrude
-        </button>
-        <button className="btn" onClick={cancelTool}>
-          Cancel
         </button>
       </div>
     );
@@ -244,9 +232,6 @@ function ToolBar() {
             Clear pick
           </button>
         )}
-        <button className="btn" onClick={cancelTool}>
-          Done
-        </button>
       </div>
     );
   }
@@ -307,9 +292,6 @@ function ToolBar() {
       <button className="btn primary" onClick={applyTool}>
         {isCut ? 'Apply cut' : isBlocker ? 'Add blocker' : 'Apply'}
       </button>
-      <button className="btn" onClick={cancelTool}>
-        Cancel
-      </button>
     </div>
   );
 }
@@ -317,10 +299,7 @@ function ToolBar() {
 function EmptyHint() {
   const importFiles = useStore((s) => s.importFiles);
   const addShape = useStore((s) => s.addShape);
-  const onImport = async () => {
-    const files = await window.api.openModels();
-    if (files.length) importFiles(files);
-  };
+  const onImport = pickAndImportModels;
   return (
     <div className="empty">
       <div className="empty-card">
@@ -344,6 +323,12 @@ function EmptyHint() {
   );
 }
 
+/** Open the model file dialog, then import the files the user picked. Shared by the Import buttons and the File menu. */
+async function pickAndImportModels(): Promise<void> {
+  const files = await window.api.openModels();
+  if (files.length) void useStore.getState().importFiles(files);
+}
+
 export default function App() {
   const objects = useStore((s) => s.objects);
   const mode = useStore((s) => s.mode);
@@ -355,7 +340,6 @@ export default function App() {
   const notice = useStore((s) => s.notice);
   const setNotice = useStore((s) => s.setNotice);
   const sliceNow = useStore((s) => s.sliceNow);
-  const importFiles = useStore((s) => s.importFiles);
   const exportModelStl = useStore((s) => s.exportModelStl);
   const exportGcode = useStore((s) => s.exportGcode);
   const openProject = useStore((s) => s.openProject);
@@ -369,6 +353,8 @@ export default function App() {
   const redo = useStore((s) => s.redo);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
+  const [menuOpen, setMenuOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(true);
   const [printOpen, setPrintOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
@@ -388,17 +374,29 @@ export default function App() {
     // Only at start: typing a new address must not run a check on every key.
   }, []);
 
-  // Title bar Help menu: open the About window, or open the Updates window and check at once.
+  // Title bar menus: File runs import and export; Help opens the About or Updates window.
   useEffect(() => {
     if (typeof window.api.onMenuAction !== 'function') return;
     return window.api.onMenuAction((action) => {
+      const st = useStore.getState();
       if (action === 'about') {
         setAboutOpen(true);
       } else if (action === 'check-updates') {
         setUpdatesOpen(true);
-        const st = useStore.getState();
         // Keep a verified download, a running download or a running check when the window reopens.
         if (!st.downloadedUpdate && !st.updateDownloading && !st.updateChecking) void st.checkForUpdate(false);
+      } else if (action === 'import') {
+        void pickAndImportModels();
+      } else if (action === 'export-stl') {
+        void st.exportModelStl();
+      } else if (action === 'export-3mf') {
+        void st.exportModel3mf();
+      } else if (action === 'export-obj') {
+        void st.exportModelObj();
+      } else if (action === 'export-selected') {
+        void st.exportSelectedFiles();
+      } else if (action === 'export-gcode') {
+        void st.exportGcode();
       }
     });
   }, []);
@@ -452,10 +450,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const onImport = async () => {
-    const files = await window.api.openModels();
-    if (files.length) importFiles(files);
-  };
+  const onImport = pickAndImportModels;
 
   return (
     <div className="app">
@@ -464,6 +459,35 @@ export default function App() {
           <span className="brand-mark" />
           MeshSlice
         </div>
+        <button
+          className="btn menu-toggle"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-pressed={menuOpen}
+          aria-label="Menu"
+          title={menuOpen ? 'Collapse the menu panel' : 'Open the menu panel'}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 7h16" />
+            <path d="M4 12h16" />
+            <path d="M4 17h16" />
+          </svg>
+        </button>
+        <button
+          className="btn settings-toggle"
+          onClick={() => setSettingsOpen((v) => !v)}
+          aria-pressed={settingsOpen}
+          aria-label="Slicer settings"
+          title={settingsOpen ? 'Collapse the slicer settings' : 'Open the slicer settings'}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 6h10" />
+            <circle cx="17" cy="6" r="2.5" />
+            <path d="M20 12H10" />
+            <circle cx="7" cy="12" r="2.5" />
+            <path d="M4 18h10" />
+            <circle cx="17" cy="18" r="2.5" />
+          </svg>
+        </button>
         <div className="topbar-group">
           <button className="btn" onClick={undo} disabled={!canUndo} title="Undo the last change (Ctrl+Z)">
             Undo
@@ -542,9 +566,10 @@ export default function App() {
       </header>
 
       <div className="body">
-        <LeftPanel />
+        {menuOpen && <LeftPanel onCollapse={() => setMenuOpen(false)} />}
         <main className="stage">
           <Viewport />
+          {mode === 'model' && <TransformOverlay />}
           {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
           {mode === 'model' && <ToolBar />}
           {mode === 'preview' && <PreviewPanel />}
@@ -560,7 +585,7 @@ export default function App() {
             </div>
           )}
         </main>
-        <RightPanel />
+        {settingsOpen && <RightPanel onCollapse={() => setSettingsOpen(false)} />}
       </div>
 
       {notice && (

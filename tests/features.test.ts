@@ -690,17 +690,63 @@ describe('printer and material presets', () => {
     expect(PRINTER_PRESETS.filter((p) => !p.resin).length).toBe(129);
     expect(byId.get('creality-k2-plus')?.resin).toBeUndefined();
     expect(new Set(PRINTER_PRESETS.map((p) => p.id)).size).toBe(PRINTER_PRESETS.length);
-    expect(new Set(PRINTER_PRESETS.map((p) => p.group)).size).toBeGreaterThan(20);
+    // Two groups only: all filament printers, then all resin printers.
+    expect([...new Set(PRINTER_PRESETS.map((p) => p.group))]).toEqual(['Filament', 'Resin']);
+    expect(PRINTER_PRESETS.filter((p) => p.resin).every((p) => p.group === 'Resin')).toBe(true);
+    expect(PRINTER_PRESETS.filter((p) => !p.resin).every((p) => p.group === 'Filament')).toBe(true);
+    // One block per group: Filament first, then Resin.
+    const groups = PRINTER_PRESETS.map((p) => p.group);
+    const resinAt = groups.indexOf('Resin');
+    expect(resinAt).toBeGreaterThan(0);
+    expect(groups.slice(resinAt).every((g) => g === 'Resin')).toBe(true);
+    expect(groups.slice(0, resinAt).every((g) => g === 'Filament')).toBe(true);
+    // Inside each group, printers are sorted by brand A to Z and each brand is one block.
+    // Same-brand rows keep their list order.
+    for (const group of ['Filament', 'Resin']) {
+      const inGroup = PRINTER_PRESETS.filter((p) => p.group === group);
+      const brands = inGroup.map((p) => p.brand ?? '');
+      expect(brands.every((b) => b !== '')).toBe(true);
+      // The first entry of each brand block (after the Generic bed in Filament) sorts A to Z.
+      const blocks = brands.filter((b, i) => i === 0 || b !== brands[i - 1]);
+      const sorted = [...blocks].filter((b) => b !== 'Generic').sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+      expect(blocks.filter((b) => b !== 'Generic')).toEqual(sorted);
+      // Each brand is one block, not split in two.
+      expect(new Set(blocks).size).toBe(blocks.length);
+    }
+    // The Generic bed stays first in Filament; Voron keeps its (DIY) brand text for search.
+    const filamentIds = PRINTER_PRESETS.filter((p) => !p.resin).map((p) => p.id);
+    expect(filamentIds[0]).toBe('generic-220');
+    expect(filamentIds[1]).toBe('ankermake-m5');
+    expect(PRINTER_PRESETS.find((p) => p.id === 'voron-0')?.brand).toBe('Voron (DIY)');
+    expect(PRINTER_PRESETS.filter((p) => p.resin).map((p) => p.id)).toEqual([
+      'anycubic-photon-mono-m7-max', 'anycubic-photon-m3-max',
+      'elegoo-mars-5-ultra', 'elegoo-mars-3', 'elegoo-saturn-2', 'elegoo-saturn-3-ultra',
+      'formlabs-form-3', 'formlabs-form-4',
+      'phrozen-sonic-mighty-8k', 'phrozen-sonic-mini-8k',
+      'prusa-sl1s',
+    ]);
   });
 
   test('printer search matches names and brands, and recent printers sit at the top', () => {
-    const all = PRINTER_PRESETS.map((p) => ({ id: p.id, label: p.label, group: p.group }));
+    const all = PRINTER_PRESETS.map((p) => ({ id: p.id, label: p.label, group: p.group, brand: p.brand }));
     // No search text and no history: Custom first, then every preset in its brand group.
     const full = printerChoices(all, 'generic-220', [], '');
     expect(full.options[0]).toEqual({ id: '', label: 'Custom' });
     expect(full.options.length).toBe(PRINTER_PRESETS.length + 1);
     expect(full.matched).toBe(PRINTER_PRESETS.length);
     expect(full.options.some((p) => p.group === 'Recent')).toBe(false);
+    // The drop-down has the Filament group, then the Resin group, each in one block.
+    const resinCount = PRINTER_PRESETS.filter((p) => p.resin).length;
+    expect(full.options.slice(-resinCount).every((p) => p.group === 'Resin')).toBe(true);
+    const earlier = full.options.slice(0, -resinCount).filter((p) => p.id !== '');
+    expect(earlier.length).toBe(PRINTER_PRESETS.length - resinCount);
+    expect(earlier.every((p) => p.group === 'Filament')).toBe(true);
+    // A brand search lists resin hits in the Resin group, apart from the filament hits (Elegoo: 9 filament, 4 resin).
+    const elegoo = printerChoices(all, '', [], 'elegoo');
+    expect(elegoo.options.filter((p) => p.group === 'Filament').length).toBe(9);
+    expect(elegoo.options.filter((p) => p.group === 'Resin').map((p) => p.id)).toEqual([
+      'elegoo-mars-5-ultra', 'elegoo-mars-3', 'elegoo-saturn-2', 'elegoo-saturn-3-ultra',
+    ]);
     // Recent printers come next, newest first, once each; ids that no longer exist (a deleted user preset) are skipped.
     const withRecent = printerChoices(all, 'generic-220', ['voron-0', 'gone-id', 'voron-0', 'prusa-mk4'], '');
     expect(withRecent.options.slice(1, 3)).toEqual([
@@ -709,11 +755,18 @@ describe('printer and material presets', () => {
     ]);
     // Search by name or brand, with words in any order; Custom is hidden while searching.
     const prusa = printerChoices(all, 'prusa-mk4', [], 'prusa');
-    expect(prusa.matched).toBe(PRINTER_PRESETS.filter((p) => p.group === 'Prusa').length);
+    // Search finds the printer by name, so the Prusa resin printer matches too and keeps its Resin group.
+    expect(prusa.matched).toBe(PRINTER_PRESETS.filter((p) => /prusa/i.test(p.label)).length);
     expect(prusa.options.length).toBe(prusa.matched);
     expect(prusa.options.every((p) => p.id !== '' && printerMatches('prusa', p))).toBe(true);
     expect(prusa.options.some((p) => p.id === 'prusa-xl')).toBe(true);
+    expect(prusa.options.find((p) => p.id === 'prusa-sl1s')?.group).toBe('Resin');
     expect(printerChoices(all, 'generic-220', [], '  XL   prusa ').options.map((p) => p.id)).toContain('prusa-xl');
+    // Brand text still matches (Voron (DIY) is not in the label), and the group name matches too.
+    expect(printerChoices(all, '', [], 'diy').options.map((p) => p.id).filter((id) => id !== '').sort()).toEqual(
+      PRINTER_PRESETS.filter((p) => p.brand === 'Voron (DIY)').map((p) => p.id).sort(),
+    );
+    expect(printerChoices(all, '', [], 'resin').matched).toBe(PRINTER_PRESETS.filter((p) => p.resin).length);
     expect(printerChoices(all, 'voron-0', [], 'voron klipper').options.map((p) => p.id).sort()).toEqual(
       PRINTER_PRESETS.filter((p) => p.patch.flavor === 'klipper').map((p) => p.id).sort(),
     );

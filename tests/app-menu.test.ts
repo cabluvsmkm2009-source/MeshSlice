@@ -35,8 +35,34 @@ describe('title bar Help menu', () => {
         expect(submenuOf(appMenu!).some((i) => i.label === 'About MeshSlice')).toBe(true);
       } else {
         expect(appMenu).toBeUndefined();
-        expect(template.find((m) => m.label === 'File')).toBeDefined();
       }
+    });
+  }
+});
+
+describe('title bar File menu', () => {
+  for (const isMac of [true, false]) {
+    test(`File has Import and Export items (isMac=${isMac})`, () => {
+      const actions: string[] = [];
+      const template = buildMenuTemplate({
+        appName: 'MeshSlice',
+        isMac,
+        onAction: (action) => actions.push(action),
+      });
+
+      // File comes after the app menu on macOS, else first.
+      const file = template.find((m) => m.label === 'File');
+      expect(file).toBeDefined();
+      expect(template[isMac ? 1 : 0]).toBe(file!);
+      const items = submenuOf(file!);
+      const labels = items.filter((i) => i.type !== 'separator').map((i) => i.label ?? i.role);
+      expect(labels).toEqual(
+        isMac
+          ? ['Import model…', 'Export STL', 'Export 3MF', 'Export OBJ', 'Export selected as files…', 'Export G-code']
+          : ['Import model…', 'Export STL', 'Export 3MF', 'Export OBJ', 'Export selected as files…', 'Export G-code', 'quit'],
+      );
+      for (const item of items) if (item.label) (item.click as () => void)();
+      expect(actions).toEqual(['import', 'export-stl', 'export-3mf', 'export-obj', 'export-selected', 'export-gcode']);
     });
   }
 });

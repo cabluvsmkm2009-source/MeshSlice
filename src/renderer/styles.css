@@ -98,6 +98,47 @@ select {
   gap: 6px;
 }
 
+.menu-toggle,
+.settings-toggle {
+  padding: 5px 8px;
+}
+
+.menu-toggle svg,
+.settings-toggle svg {
+  display: block;
+}
+
+/* Keep every top bar button (Slice last) inside the window at the smallest window width. */
+@media (max-width: 1320px) {
+  .topbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .topbar.mac {
+    padding-left: 78px;
+  }
+
+  .topbar .btn {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  .topbar .btn.menu-toggle,
+  .topbar .btn.settings-toggle {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .topbar-group {
+    gap: 4px;
+  }
+
+  .brand {
+    margin-right: 2px;
+  }
+}
+
 .spacer {
   flex: 1;
 }
@@ -261,97 +302,20 @@ select {
 }
 
 .panel.left {
-  width: 272px;
+  width: 300px;
   border-right: 1px solid var(--border);
 }
 
-/* ---------- Left rail: icon buttons with flyout menus ---------- */
+/* ---------- Left menu: one collapsible panel with Scene, Add, Edit and Export groups ---------- */
 
-.panel.left.rail-panel {
-  width: auto;
+.panel.left.menu-panel {
   padding: 0;
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.rail {
-  width: 74px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  padding: 10px 6px 16px;
-  overflow-y: auto;
-  border-right: 1px solid var(--border);
-  background: rgba(19, 25, 38, 0.55);
-}
-
-.rail::-webkit-scrollbar {
-  width: 6px;
-}
-
-.rail-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 2px 7px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-}
-
-.rail-btn:hover {
-  background: var(--panel-3);
-  color: var(--text);
-}
-
-.rail-btn.active {
-  background: rgba(79, 140, 255, 0.16);
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.rail-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.rail-icon {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-}
-
-.rail-icon svg {
-  width: 22px;
-  height: 22px;
-  display: block;
-}
-
-.rail-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.2px;
-  line-height: 1.15;
-  text-align: center;
-}
-
-.rail-flyout {
-  width: 268px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.rail-flyout-head {
+.menu-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -359,7 +323,7 @@ select {
   border-bottom: 1px solid var(--border);
 }
 
-.rail-flyout-head h2 {
+.menu-head h2 {
   margin: 0;
   font-size: 12px;
   font-weight: 700;
@@ -368,7 +332,7 @@ select {
   color: var(--text);
 }
 
-.rail-collapse {
+.menu-collapse {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -382,19 +346,19 @@ select {
   cursor: pointer;
 }
 
-.rail-collapse:hover {
+.menu-collapse:hover {
   color: var(--text);
   border-color: #3b4a68;
   background: #27344a;
 }
 
-.rail-collapse svg {
+.menu-collapse svg {
   width: 16px;
   height: 16px;
   display: block;
 }
 
-.rail-flyout-body {
+.menu-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -402,19 +366,36 @@ select {
   padding: 12px 12px 26px;
 }
 
-.rail-flyout-body::-webkit-scrollbar {
+.menu-body::-webkit-scrollbar {
   width: 9px;
 }
 
-.rail-flyout-body::-webkit-scrollbar-thumb {
+.menu-body::-webkit-scrollbar-thumb {
   background: #2a3550;
   border-radius: 9px;
   border: 2px solid var(--panel);
 }
 
+.menu-group-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--accent);
+  margin: 2px 0 10px;
+}
+
 .panel.right {
   width: 304px;
   border-left: 1px solid var(--border);
+}
+
+/* Slicer settings panel: collapsible, with its own head and scroll area. */
+.panel.right.settings-panel {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .panel::-webkit-scrollbar {
@@ -668,6 +649,10 @@ select {
   line-height: 1.4;
 }
 
+.right-group-hint {
+  margin-top: 10px;
+}
+
 .tool-settings .btn.wide {
   margin-top: 10px;
 }
@@ -915,6 +900,163 @@ select {
   min-width: 0;
   background: #101319;
   overflow: hidden;
+}
+
+/* Transform bar in the top right corner of the view: Move/Rotate/Scale buttons, the fields for the picked button and the size lock. */
+.transform-overlay {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.transform-overlay > * {
+  pointer-events: auto;
+}
+
+.tf-icons,
+.tf-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: rgba(19, 25, 38, 0.82);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+}
+
+.tf-icons {
+  gap: 4px;
+  padding: 4px;
+}
+
+.tf-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 48px;
+  padding: 6px 2px 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.tf-btn:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.tf-btn.active {
+  background: rgba(79, 140, 255, 0.18);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.tf-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tf-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.tf-btn-label {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.tf-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tf-axis {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tf-axis input {
+  width: 64px;
+  padding: 4px 6px;
+  text-align: right;
+  background: #0f1522;
+  border: 1px solid #2d3b56;
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.tf-axis input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.tf-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tf-lock:hover {
+  color: var(--text);
+  border-color: #3b4a68;
+}
+
+.tf-lock.active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(79, 140, 255, 0.18);
+}
+
+.tf-lock:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tf-lock svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.tf-onplate {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(19, 25, 38, 0.7);
+  color: var(--muted);
+  font-size: 10.5px;
 }
 
 .viewport {
@@ -1353,32 +1495,6 @@ select {
 }
 
 /* New create/edit controls */
-.vec-row {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.vec-row .field {
-  flex: 1;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  padding: 0;
-}
-
-.vec-row .field-label {
-  font-size: 11px;
-  text-align: center;
-}
-
-.vec-row .field input[type='number'] {
-  width: 100%;
-  text-align: center;
-  padding: 4px 2px;
-}
-
-.vec-row .field-input,
 .inline-op .field-input {
   width: 100%;
 }

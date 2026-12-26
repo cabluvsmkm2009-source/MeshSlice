@@ -99,13 +99,132 @@ function Check(props: { label: string; value: boolean; onChange: (v: boolean) =>
   );
 }
 
-function Group(props: { title: string; children: ReactNode; open?: boolean }) {
+// One settings group: shown only while its tile is open.
+function Group(props: { title: string; active: boolean; children: ReactNode }) {
+  if (!props.active) return null;
   return (
-    // Settings sections start collapsed; a click on the title opens one.
-    <details className="group" open={props.open ?? false}>
-      <summary>{props.title}</summary>
-      <div className="group-body">{props.children}</div>
-    </details>
+    <div
+      className="tool-settings right-group"
+      role="region"
+      aria-label={props.title.endsWith('settings') ? props.title : `${props.title} settings`}
+    >
+      <div className="tool-settings-head">
+        <span className="tool-settings-title">{props.title}</span>
+      </div>
+      {props.children}
+    </div>
+  );
+}
+
+type SettingsGroupId =
+  | 'printer'
+  | 'engine'
+  | 'temp'
+  | 'quality'
+  | 'walls'
+  | 'infill'
+  | 'support'
+  | 'adhesion'
+  | 'speed'
+  | 'retraction'
+  | 'gcode'
+  | 'post';
+
+const SETTINGS_GROUPS: { id: SettingsGroupId; tile: string; title: string }[] = [
+  { id: 'printer', tile: 'Printer', title: 'Printer' },
+  { id: 'engine', tile: 'Engine', title: 'Slicing engine' },
+  { id: 'temp', tile: 'Temp', title: 'Temp settings' },
+  { id: 'quality', tile: 'Quality', title: 'Quality' },
+  { id: 'walls', tile: 'Walls', title: 'Walls and solid layers' },
+  { id: 'infill', tile: 'Infill', title: 'Infill' },
+  { id: 'support', tile: 'Support', title: 'Support' },
+  { id: 'adhesion', tile: 'Adhesion', title: 'Adhesion' },
+  { id: 'speed', tile: 'Speed', title: 'Speed' },
+  { id: 'retraction', tile: 'Retraction', title: 'Retraction and cooling' },
+  { id: 'gcode', tile: 'G-code', title: 'Start / end G-code' },
+  { id: 'post', tile: 'Post', title: 'Post-processing' },
+];
+
+function GroupIcon({ id }: { id: SettingsGroupId }) {
+  const paths: Record<SettingsGroupId, ReactNode> = {
+    printer: (
+      <>
+        <path d="M6 3h12" />
+        <path d="M6 3v18" />
+        <path d="M18 3v18" />
+        <rect x="9" y="8" width="6" height="4" rx="1" />
+        <path d="M4 21h16" />
+      </>
+    ),
+    engine: (
+      <>
+        <rect x="7" y="7" width="10" height="10" rx="2" />
+        <path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" />
+      </>
+    ),
+    temp: (
+      <>
+        <path d="M12 4a2 2 0 0 0-2 2v8a4 4 0 1 0 4 0V6a2 2 0 0 0-2-2z" />
+        <path d="M12 10v6" />
+      </>
+    ),
+    quality: (
+      <>
+        <path d="M12 4l8 4-8 4-8-4 8-4z" />
+        <path d="M4 12l8 4 8-4" />
+        <path d="M4 16l8 4 8-4" />
+      </>
+    ),
+    walls: (
+      <>
+        <rect x="4" y="5" width="16" height="14" rx="2" />
+        <path d="M4 12h16M12 5v7M8 12v7M16 12v7" />
+      </>
+    ),
+    infill: (
+      <>
+        <rect x="4" y="4" width="16" height="16" rx="2" />
+        <path d="M4 12h16M12 4v16" />
+      </>
+    ),
+    support: (
+      <>
+        <path d="M5 20h14" />
+        <path d="M8 20V9l4-4 4 4v11" />
+        <path d="M8 13h8" />
+      </>
+    ),
+    adhesion: (
+      <>
+        <ellipse cx="12" cy="15" rx="7" ry="3" />
+        <ellipse cx="12" cy="15" rx="3" ry="1.2" />
+      </>
+    ),
+    speed: <path d="M13 3L7 13h4l-1 8 7-11h-4l0-7z" />,
+    retraction: (
+      <>
+        <path d="M5 5h14" />
+        <path d="M12 20V8" />
+        <path d="M8 12l4-4 4 4" />
+      </>
+    ),
+    gcode: (
+      <>
+        <path d="M9 7l-5 5 5 5" />
+        <path d="M15 7l5 5-5 5" />
+      </>
+    ),
+    post: (
+      <>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 8v4l3 2" />
+      </>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[id]}
+    </svg>
   );
 }
 
@@ -157,7 +276,7 @@ function SlicerDownload(props: { engine: ExternalEngine; busy: boolean }) {
   );
 }
 
-export function RightPanel() {
+export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
   const s = useStore((st) => st.settings);
   const set = useStore((st) => st.setSettings);
   const detected = useStore((st) => st.detectedSlicers);
@@ -202,6 +321,7 @@ export function RightPanel() {
   const [printerName, setPrinterName] = useState('');
   const [materialName, setMaterialName] = useState('');
   const [printerQuery, setPrinterQuery] = useState('');
+  const [openGroup, setOpenGroup] = useState<SettingsGroupId | null>(null);
   const printerUserIds = new Set(userPrinters.map((p) => p.id));
   const printerIsUser = printerUserIds.has(printerPreset);
   const materialIsUser = userMaterials.some((p) => p.id === materialPreset);
@@ -210,6 +330,7 @@ export function RightPanel() {
     id: p.id,
     label: p.label,
     group: printerUserIds.has(p.id) ? 'My presets' : (p.group ?? 'Other printers'),
+    brand: p.brand,
   }));
   const { options: printerOptions, matched: printerMatchCount } = printerChoices(printerList, printerPreset, recentPrinters, printerQuery);
   const printerQueryText = printerQuery.trim();
@@ -219,10 +340,42 @@ export function RightPanel() {
   }, [loadSlicerDownloads]);
 
   return (
-    <aside className="panel right">
-      <div className="panel-title">Slicer settings</div>
-
-      <Group title="Presets">
+    <aside className="panel right settings-panel">
+      <div className="menu-head">
+        <h2>Slicer settings</h2>
+        <button
+          className="menu-collapse"
+          onClick={onCollapse}
+          title="Collapse the slicer settings"
+          aria-label="Collapse the slicer settings"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 6l6 6-6 6" />
+          </svg>
+        </button>
+      </div>
+      <div className="menu-body">
+        <div className="tool-grid right-group-grid" role="group" aria-label="Settings groups">
+          {SETTINGS_GROUPS.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              className={`tool-tile ${openGroup === g.id ? 'active' : ''}`}
+              aria-pressed={openGroup === g.id}
+              title={`${g.title}: open or close these settings`}
+              onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)}
+            >
+              <span className="tool-tile-icon">
+                <GroupIcon id={g.id} />
+              </span>
+              <span className="tool-tile-label">{g.tile}</span>
+            </button>
+          ))}
+        </div>
+        {openGroup === null && (
+          <p className="muted small right-group-hint">Click a tile to open its settings. Click the same tile again to close them.</p>
+        )}
+      <Group title="Printer" active={openGroup === 'printer'}>
         <input
           type="search"
           className="printer-search"
@@ -297,6 +450,11 @@ export function RightPanel() {
             </button>
           )}
         </div>
+        <Num label="Bed X" value={s.bedX} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedX: v })} />
+        <Num label="Bed Y" value={s.bedY} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedY: v })} />
+        <Num label="Bed Z" value={s.bedZ} min={50} max={2000} step={5} unit="mm" onChange={(v) => set({ bedZ: v })} />
+        <Num label="Nozzle" value={s.nozzle} min={0.1} max={2} step={0.05} unit="mm" onChange={(v) => set({ nozzle: v })} />
+        <Num label="Filament" value={s.filamentDiameter} min={1} max={3} step={0.05} unit="mm" onChange={(v) => set({ filamentDiameter: v })} />
         <p className="muted small">
           A preset fills in the printer and material fields. Saved presets and settings are kept between starts.
         </p>
@@ -320,7 +478,7 @@ export function RightPanel() {
         </div>
       </Group>
 
-      <Group title="Slicing engine">
+      <Group title="Slicing engine" active={openGroup === 'engine'}>
         <div className="seg">
           {ENGINES.map((e) => (
             <button
@@ -370,12 +528,7 @@ export function RightPanel() {
         )}
       </Group>
 
-      <Group title="Printer">
-        <Num label="Bed X" value={s.bedX} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedX: v })} />
-        <Num label="Bed Y" value={s.bedY} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedY: v })} />
-        <Num label="Bed Z" value={s.bedZ} min={50} max={2000} step={5} unit="mm" onChange={(v) => set({ bedZ: v })} />
-        <Num label="Nozzle" value={s.nozzle} min={0.1} max={2} step={0.05} unit="mm" onChange={(v) => set({ nozzle: v })} />
-        <Num label="Filament" value={s.filamentDiameter} min={1} max={3} step={0.05} unit="mm" onChange={(v) => set({ filamentDiameter: v })} />
+      <Group title="Temp settings" active={openGroup === 'temp'}>
         <Num label="Nozzle temp" value={s.nozzleTemp} min={0} max={400} step={5} unit="°C" onChange={(v) => set({ nozzleTemp: v })} />
         <Num label="Temp step" value={s.layerTempStep} min={-20} max={20} step={5} unit="°C" onChange={(v) => set({ layerTempStep: v })} />
         {s.layerTempStep !== 0 && (
@@ -399,7 +552,7 @@ export function RightPanel() {
         <Num label="Flow" value={s.flow} min={50} max={150} step={1} unit="%" onChange={(v) => set({ flow: v })} />
       </Group>
 
-      <Group title="Quality">
+      <Group title="Quality" active={openGroup === 'quality'}>
         <Num label="Layer height" value={s.layerHeight} min={0.04} max={1} step={0.01} unit="mm" onChange={(v) => set({ layerHeight: v })} />
         <Num label="First layer" value={s.firstLayerHeight} min={0.08} max={1} step={0.01} unit="mm" onChange={(v) => set({ firstLayerHeight: v })} />
         <Check label="Adaptive layers" value={s.adaptiveLayers} onChange={(v) => set({ adaptiveLayers: v })} />
@@ -423,7 +576,7 @@ export function RightPanel() {
         <Num label="Line width" value={s.lineWidth} min={0.2} max={1.5} step={0.01} unit="mm" onChange={(v) => set({ lineWidth: v })} />
       </Group>
 
-      <Group title="Walls and solid layers">
+      <Group title="Walls and solid layers" active={openGroup === 'walls'}>
         <Num label="Wall loops" value={s.perimeters} min={0} max={12} step={1} onChange={(v) => set({ perimeters: v })} />
         <Num label="Top layers" value={s.topLayers} min={0} max={30} step={1} onChange={(v) => set({ topLayers: v })} />
         <Num label="Bottom layers" value={s.bottomLayers} min={0} max={30} step={1} onChange={(v) => set({ bottomLayers: v })} />
@@ -452,7 +605,7 @@ export function RightPanel() {
         </p>
       </Group>
 
-      <Group title="Infill">
+      <Group title="Infill" active={openGroup === 'infill'}>
         <Num label="Density" value={s.infillDensity} min={0} max={100} step={5} unit="%" onChange={(v) => set({ infillDensity: v })} />
         <Select<InfillPattern>
           label="Pattern"
@@ -466,7 +619,7 @@ export function RightPanel() {
         />
       </Group>
 
-      <Group title="Support" open={false}>
+      <Group title="Support" active={openGroup === 'support'}>
         <Check
           label="Generate support"
           value={s.support}
@@ -492,7 +645,7 @@ export function RightPanel() {
         </p>
       </Group>
 
-      <Group title="Adhesion">
+      <Group title="Adhesion" active={openGroup === 'adhesion'}>
         <div className="seg">
           {ADHESION.map((a) => (
             <button
@@ -519,7 +672,7 @@ export function RightPanel() {
         {s.adhesion === 'none' && <p className="muted small">No skirt or brim is printed.</p>}
       </Group>
 
-      <Group title="Speed" open={false}>
+      <Group title="Speed" active={openGroup === 'speed'}>
         <Num label="Walls" value={s.wallSpeed} min={5} max={600} step={5} unit="mm/s" onChange={(v) => set({ wallSpeed: v })} />
         <Num label="Infill" value={s.infillSpeed} min={5} max={600} step={5} unit="mm/s" onChange={(v) => set({ infillSpeed: v })} />
         <Num label="Solid" value={s.solidSpeed} min={5} max={600} step={5} unit="mm/s" onChange={(v) => set({ solidSpeed: v })} />
@@ -533,7 +686,7 @@ export function RightPanel() {
         </p>
       </Group>
 
-      <Group title="Retraction and cooling" open={false}>
+      <Group title="Retraction and cooling" active={openGroup === 'retraction'}>
         <Check label="Retraction" value={s.retract} onChange={(v) => set({ retract: v })} />
         <Num label="Retract length" value={s.retractLength} min={0} max={10} step={0.1} unit="mm" onChange={(v) => set({ retractLength: v })} />
         <Num label="Retract speed" value={s.retractSpeed} min={5} max={120} step={5} unit="mm/s" onChange={(v) => set({ retractSpeed: v })} />
@@ -543,7 +696,7 @@ export function RightPanel() {
         <Num label="Fan from layer" value={s.fanFromLayer} min={0} max={20} step={1} onChange={(v) => set({ fanFromLayer: v })} />
       </Group>
 
-      <Group title="Start / end G-code" open={false}>
+      <Group title="Start / end G-code" active={openGroup === 'gcode'}>
         <Select<GcodeFlavor>
           label="Flavor"
           value={s.flavor}
@@ -582,7 +735,7 @@ export function RightPanel() {
         </button>
       </Group>
 
-      <Group title="Post-processing" open={false}>
+      <Group title="Post-processing" active={openGroup === 'post'}>
         <Num
           label="Pause at Z"
           value={s.pauseAtZ}
@@ -609,6 +762,7 @@ export function RightPanel() {
           number, starts at 0) and the start G-code placeholders.
         </p>
       </Group>
+      </div>
     </aside>
   );
 }

@@ -142,7 +142,7 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
-/** Send a Help menu pick to the window; open one first on macOS when all windows are closed. */
+/** Send a menu pick to the window; open one first on macOS when all windows are closed. */
 function sendMenuAction(action: MenuAction): void {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
   if (win && !win.isDestroyed()) {
@@ -157,7 +157,7 @@ function sendMenuAction(action: MenuAction): void {
   }
 }
 
-/** Menu bar for the title bar: standard menus plus Help > About MeshSlice and Check for Updates. */
+/** Menu bar for the title bar: File, standard menus, and Help > About MeshSlice and Check for Updates. */
 function buildAppMenu(): void {
   const template = buildMenuTemplate({
     appName: app.name,

@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ExternalSliceRequest, MenuAction, MeshSliceApi, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
 
-// Help menu picks can arrive before the page has mounted (for example right after a new window opens).
+// Menu picks can arrive before the page has mounted (for example right after a new window opens).
 let menuActionCb: ((action: MenuAction) => void) | null = null;
 let pendingMenuAction: MenuAction | null = null;
 ipcRenderer.on('menu:action', (_e, action: MenuAction) => {

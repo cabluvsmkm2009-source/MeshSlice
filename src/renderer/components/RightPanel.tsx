@@ -341,18 +341,18 @@ export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
 
   return (
     <aside className="panel right settings-panel">
+      <button
+        className="menu-collapse"
+        onClick={onCollapse}
+        title="Collapse the slicer settings"
+        aria-label="Collapse the slicer settings"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M10 6l6 6-6 6" />
+        </svg>
+      </button>
       <div className="menu-head">
         <h2>Slicer settings</h2>
-        <button
-          className="menu-collapse"
-          onClick={onCollapse}
-          title="Collapse the slicer settings"
-          aria-label="Collapse the slicer settings"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10 6l6 6-6 6" />
-          </svg>
-        </button>
       </div>
       <div className="menu-body">
         <div className="tool-grid right-group-grid" role="group" aria-label="Settings groups">
@@ -570,6 +570,76 @@ export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
             <p className="muted small">
               Adaptive layers print thinner layers on slopes and curves, down to the min layer height. Straight walls
               print at the layer height. Built-in engine only.
+            </p>
+          </>
+        )}
+        <Check label="Variable layer height" value={s.variableLayerHeight} onChange={(v) => set({ variableLayerHeight: v })} />
+        {s.variableLayerHeight && (
+          <>
+            {s.layerHeightBands.map((b, i) => (
+              <div className="band-box" key={i}>
+                <div className="band-head">
+                  <span>Band {i + 1}</span>
+                  <button
+                    className="btn small"
+                    onClick={() => set({ layerHeightBands: s.layerHeightBands.filter((_, j) => j !== i) })}
+                    title="Remove this band"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <Num
+                  label="From Z"
+                  value={b.fromZ}
+                  min={0}
+                  max={s.bedZ}
+                  step={0.5}
+                  unit="mm"
+                  onChange={(v) =>
+                    set({ layerHeightBands: s.layerHeightBands.map((x, j) => (j === i ? { ...x, fromZ: v } : x)) })
+                  }
+                />
+                <Num
+                  label="To Z"
+                  value={b.toZ}
+                  min={0}
+                  max={s.bedZ}
+                  step={0.5}
+                  unit="mm"
+                  onChange={(v) =>
+                    set({ layerHeightBands: s.layerHeightBands.map((x, j) => (j === i ? { ...x, toZ: v } : x)) })
+                  }
+                />
+                <Num
+                  label="Layer height"
+                  value={b.layerHeight}
+                  min={0.04}
+                  max={Math.max(0.04, s.layerHeight)}
+                  step={0.01}
+                  unit="mm"
+                  onChange={(v) =>
+                    set({ layerHeightBands: s.layerHeightBands.map((x, j) => (j === i ? { ...x, layerHeight: v } : x)) })
+                  }
+                />
+              </div>
+            ))}
+            <button
+              className="btn wide subtle"
+              onClick={() =>
+                set({
+                  layerHeightBands: [
+                    ...s.layerHeightBands,
+                    { fromZ: 0, toZ: 10, layerHeight: Math.min(s.layerHeight, Math.max(0.04, s.minLayerHeight)) },
+                  ],
+                })
+              }
+              title="Add a height band with its own layer height"
+            >
+              Add height band
+            </button>
+            <p className="muted small">
+              Bands are heights above the bed. Inside a band the layer prints at its layer height; outside it uses the
+              normal layer height. Adaptive layers stay on top of bands. Built-in engine only.
             </p>
           </>
         )}

@@ -1,6 +1,6 @@
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import type { SliceStats } from '../core/slicer';
-import type { ObjectSettings, PrintSettings } from '../core/types';
+import type { HeightRange, ObjectSettings, PrintSettings } from '../core/types';
 import type { PaintTriangles } from '../core/paint';
 import { createWorkerRpc, WORKER_UNAVAILABLE, type WorkerReply } from './worker-rpc';
 
@@ -13,7 +13,14 @@ export interface MeshData {
 
 export interface SliceJob {
   objects: (
-    MeshData & { id: string; name: string; settings?: Partial<ObjectSettings>; color?: string; paint?: PaintTriangles[] }
+    MeshData & {
+      id: string;
+      name: string;
+      settings?: Partial<ObjectSettings>;
+      heightRanges?: HeightRange[];
+      color?: string;
+      paint?: PaintTriangles[];
+    }
   )[];
   blockers: MeshData[];
   settings: PrintSettings;

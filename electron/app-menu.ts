@@ -30,11 +30,16 @@ export function buildMenuTemplate(opts: {
     submenu: [
       { label: 'Import model…', click: () => onAction('import') },
       { type: 'separator' },
-      { label: 'Export STL', click: () => onAction('export-stl') },
-      { label: 'Export 3MF', click: () => onAction('export-3mf') },
-      { label: 'Export OBJ', click: () => onAction('export-obj') },
-      { label: 'Export selected as files…', click: () => onAction('export-selected') },
-      { label: 'Export G-code', click: () => onAction('export-gcode') },
+      {
+        label: 'Export',
+        submenu: [
+          { label: 'STL', click: () => onAction('export-stl') },
+          { label: '3MF', click: () => onAction('export-3mf') },
+          { label: 'OBJ', click: () => onAction('export-obj') },
+          { label: 'Selected as files…', click: () => onAction('export-selected') },
+          { label: 'G-code', click: () => onAction('export-gcode') },
+        ],
+      },
       // Quit lives in the app menu on macOS; elsewhere it stays at the end of File.
       ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const }]),
     ],

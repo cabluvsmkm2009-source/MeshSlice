@@ -46,6 +46,7 @@ export function createSliceActions(c: StoreApi): Pick<
           name: o.name,
           manifold: worldManifold(o),
           settings: o.settings,
+          heightRanges: o.heightRanges,
           color: o.color,
           paint: worldPaint(o),
         }));
@@ -67,6 +68,7 @@ export function createSliceActions(c: StoreApi): Pick<
               id: o.id,
               name: o.name,
               settings: o.settings,
+              heightRanges: o.heightRanges,
               color: o.color,
               // Copies: the worker takes ownership of these buffers. If the worker fails, the
               // fallback slice still needs the paint of this thread.
@@ -128,6 +130,13 @@ export function createSliceActions(c: StoreApi): Pick<
         }
         if (settings.engine !== 'builtin' && settings.adaptiveLayers) {
           notes.push('Adaptive layers work with the Built-in engine only. OrcaSlicer and PrusaSlicer print one layer height.');
+        }
+        const variableOn = settings.variableLayerHeight && settings.layerHeightBands.length > 0;
+        const rangeOn = objs.some((o) => (o.heightRanges?.length ?? 0) > 0);
+        if (settings.engine !== 'builtin' && (variableOn || rangeOn)) {
+          notes.push(
+            'Variable layer height and height range modifiers work with the Built-in engine only. OrcaSlicer and PrusaSlicer print the plate layer height.',
+          );
         }
         // Thin-wall warning: never blocks the slice.
         notes.push(...thinWallWarnings(objs, settings));

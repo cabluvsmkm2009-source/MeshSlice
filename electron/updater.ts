@@ -374,7 +374,7 @@ export interface InstallUpdateOptions {
   packaged: boolean;
   platform?: NodeJS.Platform;
   spawnImpl?: typeof spawn;
-  /** Program that runs the wait script (the Electron binary in Node mode). */
+  /** Program that runs the wait script (the Electron binary in Node mode). It is also started again after the install when the usual install place has no copy. */
   execPath?: string;
   /** Process id of the running app; the installer waits for it to end. */
   pid?: number;
@@ -384,35 +384,52 @@ export interface InstallUpdateOptions {
 /**
  * Script for a small helper process: wait until MeshSlice has closed, then start the
  * installer, delete the downloaded file after the installer ends, and start the new
- * MeshSlice when it is in the usual install place.
+ * MeshSlice again by itself. It starts the copy in the usual install place first, then
+ * the app that ran the installer (for example a zip or tar.gz copy), and waits up to
+ * 10 seconds for the new app file to appear.
  */
-export function updateLauncherScript(pid: number, file: string, platform: NodeJS.Platform): string {
+export function updateLauncherScript(pid: number, file: string, platform: NodeJS.Platform, relaunch = ''): string {
   return `const { spawn } = require('child_process');
 const { existsSync, unlinkSync } = require('fs');
 const path = require('path');
 const pid = ${JSON.stringify(pid)};
 const file = ${JSON.stringify(file)};
 const platform = ${JSON.stringify(platform)};
+const relaunch = ${JSON.stringify(relaunch)};
 const start = Date.now();
 function alive() { try { process.kill(pid, 0); return true; } catch { return false; } }
+function candidates() {
+  const list = [];
+  if (platform === 'win32') list.push(path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MeshSlice', 'MeshSlice.exe'));
+  else if (platform === 'linux') list.push(path.join(process.env.HOME || '', '.local', 'share', 'MeshSlice', 'meshslice'));
+  if (relaunch && !list.includes(relaunch)) list.push(relaunch);
+  return list;
+}
+function relaunchApp(done) {
+  const tryStart = (left) => {
+    const target = candidates().find((p) => p && existsSync(p));
+    if (target) {
+      try { spawn(target, [], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+      done();
+      return;
+    }
+    if (left <= 0) { done(); return; }
+    setTimeout(() => tryStart(left - 1), 500);
+  };
+  tryStart(20);
+}
 function launch() {
   let cmd = file;
   let args = [];
   if (platform === 'win32') args = ['/S'];
   else if (platform === 'linux') { cmd = 'sh'; args = [file]; }
-  else return;
+  else { process.exit(0); }
   let child;
-  try { child = spawn(cmd, args, { stdio: 'ignore' }); } catch { return; }
+  try { child = spawn(cmd, args, { stdio: 'ignore' }); } catch { process.exit(1); }
   child.on('error', () => process.exit(1));
   child.on('exit', () => {
     try { unlinkSync(file); } catch {}
-    let target = '';
-    if (platform === 'win32') target = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MeshSlice', 'MeshSlice.exe');
-    else if (platform === 'linux') target = path.join(process.env.HOME || '', '.local', 'share', 'MeshSlice', 'meshslice');
-    if (target && existsSync(target)) {
-      try { spawn(target, [], { detached: true, stdio: 'ignore' }).unref(); } catch {}
-    }
-    process.exit(0);
+    relaunchApp(() => process.exit(0));
   });
 }
 const iv = setInterval(() => {
@@ -450,9 +467,10 @@ export function installUpdate(filePath: string, opts: InstallUpdateOptions): Upd
   }
   const extensionError = installerExtensionError(file, platform);
   if (extensionError) return { ok: false, error: extensionError };
-  const script = updateLauncherScript(opts.pid ?? process.pid, file, platform);
+  const appPath = opts.execPath ?? process.execPath;
+  const script = updateLauncherScript(opts.pid ?? process.pid, file, platform, appPath);
   try {
-    spawnImpl(opts.execPath ?? process.execPath, ['-e', script], {
+    spawnImpl(appPath, ['-e', script], {
       detached: true,
       stdio: 'ignore',
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },

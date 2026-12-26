@@ -5,6 +5,14 @@ import type { Vec3 } from '../../core/types';
 
 const AXES = ['X', 'Y', 'Z'] as const;
 
+/** Drag speed choices for the Move, Rotate and Scale gizmo: finer below 1, faster above 1. */
+const GIZMO_SPEEDS: { value: number; label: string; title: string }[] = [
+  { value: 0.25, label: '¼×', title: 'Fine: the model moves a quarter of the pointer movement' },
+  { value: 0.5, label: '½×', title: 'Slow: the model moves half the pointer movement' },
+  { value: 1, label: '1×', title: 'Normal drag speed' },
+  { value: 2, label: '2×', title: 'Fast: the model moves twice the pointer movement' },
+];
+
 const fmtNum = (v: number) => {
   const r = Math.round(v * 100) / 100;
   return String(Object.is(r, -0) ? 0 : r);
@@ -88,6 +96,8 @@ export function TransformOverlay() {
   const tool = useStore((s) => s.tool);
   const gizmoMode = useStore((s) => s.gizmoMode);
   const setGizmoMode = useStore((s) => s.setGizmoMode);
+  const gizmoSpeed = useStore((s) => s.gizmoSpeed);
+  const setGizmoSpeed = useStore((s) => s.setGizmoSpeed);
   const cancelTool = useStore((s) => s.cancelTool);
   const updateTransform = useStore((s) => s.updateTransform);
   const [lockScale, setLockScale] = useState(false);
@@ -149,6 +159,22 @@ export function TransformOverlay() {
             </button>
           );
         })}
+      </div>
+
+      <div className="tf-speed" role="group" aria-label="Drag speed">
+        <span className="tf-title">Drag speed</span>
+        {GIZMO_SPEEDS.map((sp) => (
+          <button
+            key={sp.value}
+            type="button"
+            className={`tf-speed-btn ${gizmoSpeed === sp.value ? 'active' : ''}`}
+            aria-pressed={gizmoSpeed === sp.value}
+            title={sp.title}
+            onClick={() => setGizmoSpeed(sp.value)}
+          >
+            {sp.label}
+          </button>
+        ))}
       </div>
 
       {single && (

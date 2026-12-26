@@ -2,7 +2,7 @@ import Module from 'manifold-3d';
 import { setKernel } from '../core/kernel';
 import { manifoldFromTriangles } from '../core/stl';
 import { slice, type SliceStats } from '../core/slicer';
-import type { ObjectSettings, PrintSettings } from '../core/types';
+import type { HeightRange, ObjectSettings, PrintSettings } from '../core/types';
 import type { PaintTriangles } from '../core/paint';
 
 interface MeshData {
@@ -18,6 +18,7 @@ interface SliceRequest {
       id: string;
       name: string;
       settings?: Partial<ObjectSettings>;
+      heightRanges?: HeightRange[];
       color?: string;
       paint?: PaintTriangles[];
     }
@@ -52,7 +53,15 @@ self.onmessage = async (e: MessageEvent<SliceRequest>) => {
     const objects = req.objects.map((o) => {
       const manifold = manifoldFromTriangles(o.positions, o.indices);
       if (!manifold) throw new Error(`Object "${o.name}" is not a closed solid.`);
-      return { id: o.id, name: o.name, manifold, settings: o.settings, color: o.color, paint: o.paint };
+      return {
+        id: o.id,
+        name: o.name,
+        manifold,
+        settings: o.settings,
+        heightRanges: o.heightRanges,
+        color: o.color,
+        paint: o.paint,
+      };
     });
     const blockers = req.blockers.map((b) => {
       const manifold = manifoldFromTriangles(b.positions, b.indices);

@@ -158,6 +158,27 @@ export const OBJECT_SETTING_KEYS: (keyof ObjectSettings)[] = [
   'infillPattern',
 ];
 
+/** One height band of Variable layer height: heights above the bed (mm) and the layer height in that band. */
+export interface LayerHeightBand {
+  fromZ: number;
+  toZ: number;
+  layerHeight: number;
+}
+
+/**
+ * Height range modifier of one object: changes the layer height, walls and infill between two
+ * heights above the bed (mm). Like the height range modifier in PrusaSlicer.
+ */
+export interface HeightRange {
+  id: string;
+  fromZ: number;
+  toZ: number;
+  layerHeight: number;
+  perimeters: number;
+  infillDensity: number; // percent
+  infillPattern: InfillPattern;
+}
+
 /** The per-object settings a plate uses by default. */
 export function objectSettingsFrom(s: PrintSettings): ObjectSettings {
   return {
@@ -190,6 +211,10 @@ export interface PrintSettings {
   adaptiveLayers: boolean;
   /** Lowest layer height that adaptive layers use (mm). */
   minLayerHeight: number;
+  /** Variable layer height (built-in engine): bands above the bed print at their own layer height. */
+  variableLayerHeight: boolean;
+  /** Height bands of Variable layer height (mm above the bed). */
+  layerHeightBands: LayerHeightBand[];
   lineWidth: number;
   // Walls
   perimeters: number;
@@ -260,6 +285,8 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   firstLayerHeight: 0.3,
   adaptiveLayers: false,
   minLayerHeight: 0.1,
+  variableLayerHeight: false,
+  layerHeightBands: [],
   lineWidth: 0.45,
   perimeters: 2,
   topLayers: 5,

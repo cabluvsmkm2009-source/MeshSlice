@@ -13,6 +13,7 @@ function snapshot(st: AppState): ViewportState {
     tool: st.tool,
     pending: st.pending,
     gizmoMode: st.gizmoMode,
+    gizmoSpeed: st.gizmoSpeed,
     bedX: st.settings.bedX,
     bedY: st.settings.bedY,
     preview: st.preview,

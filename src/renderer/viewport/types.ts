@@ -30,6 +30,8 @@ export interface ViewportState {
   tool: Tool;
   pending: PendingXform;
   gizmoMode: GizmoMode;
+  /** Drag speed of the Move, Rotate and Scale gizmo: below 1 is slower (finer), above 1 is faster. */
+  gizmoSpeed: number;
   bedX: number;
   bedY: number;
   preview: ParsedGcode | null;

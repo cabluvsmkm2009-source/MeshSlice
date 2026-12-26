@@ -54,6 +54,7 @@ export const useStore = create<AppState>((set, get) => {
     tool: null,
     pending: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
     gizmoMode: 'translate',
+    gizmoSpeed: 1,
     preview: null,
     previewLayer: 0,
     showTravel: true,

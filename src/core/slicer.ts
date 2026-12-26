@@ -15,7 +15,7 @@ import { normalizeHex, type PaintTriangles } from './paint';
 import { PaintSurface, segmentColor } from './slicePaint';
 import type { Pt } from './infill';
 import { GcodeWriter, expandTemplate, f3 } from './gcode';
-import type { Feature, ObjectSettings, PrintSettings } from './types';
+import type { Feature, HeightRange, ObjectSettings, PrintSettings } from './types';
 
 export { crossSectionPolygons } from './crossSection';
 
@@ -26,6 +26,8 @@ export interface SliceObject {
   manifold: Manifold;
   /** Per-object settings; missing fields use the plate settings. */
   settings?: Partial<ObjectSettings>;
+  /** Height range modifiers (heights above the bed in mm). */
+  heightRanges?: HeightRange[];
   /** Object base color (#rrggbb). Missing means the default tool color. */
   color?: string;
   /** Painted faces in plate coordinates, each group with its own color. */
@@ -161,9 +163,9 @@ export function adaptiveLayerPlan(
   maxZ: number,
   s: PrintSettings,
   slopeAt: (z0: number, z1: number) => number,
+  heightAt?: (z: number) => number,
 ): LayerPlan {
-  const maxH = Math.max(0.02, s.layerHeight);
-  const minH = Math.min(maxH, Math.max(0.02, s.minLayerHeight));
+  const baseH = Math.max(0.02, s.layerHeight);
   const first = firstLayerHeight(maxZ, s);
   const tops = [first];
   const heights = [first];
@@ -171,6 +173,9 @@ export function adaptiveLayerPlan(
   let z = first;
   let guard = 0;
   while (z < maxZ - EPS && guard++ < 100000) {
+    // Variable layer height bands and height ranges lower the tallest layer at this height.
+    const maxH = heightAt ? Math.max(0.02, Math.min(baseH, heightAt(z))) : baseH;
+    const minH = Math.min(maxH, Math.max(0.02, s.minLayerHeight));
     // A sloped face within the next maxH mm makes this layer thinner.
     const k = slopeAt(z, Math.min(maxZ, z + maxH));
     const h = Math.max(minH, Math.min(maxH, maxH - (maxH - minH) * k));
@@ -185,15 +190,103 @@ export function adaptiveLayerPlan(
   return { tops, heights };
 }
 
-/** Layer plan for the plate: one height per layer, or adaptive heights from face slopes. */
-export function planLayers(maxZ: number, s: PrintSettings, objs: { manifold: Manifold }[]): LayerPlan {
-  if (!s.adaptiveLayers) {
-    const tops = layerHeights(maxZ, s);
-    const first = firstLayerHeight(maxZ, s);
-    const lh = Math.max(0.02, s.layerHeight);
-    return { tops, heights: tops.map((_, li) => (li === 0 ? first : lh)) };
+/**
+ * Layer height (mm) asked for at height z by Variable layer height bands and height range
+ * modifiers. Each object's height ranges count only inside that object's own height, so a
+ * modifier above a short part changes nothing. When rules overlap, the last one wins.
+ * The height never goes above the plate layer height or below 0.02 mm.
+ */
+export function layerHeightAt(s: PrintSettings, objs: { manifold?: Manifold; heightRanges?: HeightRange[] }[]): (z: number) => number {
+  const base = Math.max(0.02, s.layerHeight);
+  const rules: { fromZ: number; toZ: number; layerHeight: number }[] = [];
+  if (s.variableLayerHeight) {
+    for (const b of s.layerHeightBands) if (b.toZ > b.fromZ + 1e-6) rules.push(b);
   }
-  return adaptiveLayerPlan(maxZ, s, slopeProfile(objs, maxZ));
+  for (const o of objs) {
+    const bb = o.manifold && !o.manifold.isEmpty() ? o.manifold.boundingBox() : null;
+    for (const r of o.heightRanges ?? []) {
+      if (r.toZ <= r.fromZ + 1e-6) continue;
+      const fromZ = bb ? Math.max(r.fromZ, bb.min[2]) : r.fromZ;
+      const toZ = bb ? Math.min(r.toZ, bb.max[2]) : r.toZ;
+      if (toZ <= fromZ + 1e-6) continue;
+      rules.push({ fromZ, toZ, layerHeight: r.layerHeight });
+    }
+  }
+  return (z) => {
+    let h = base;
+    for (const r of rules) {
+      if (z >= r.fromZ - 1e-9 && z < r.toZ - 1e-9) h = r.layerHeight;
+    }
+    return Math.max(0.02, Math.min(base, h));
+  };
+}
+
+/** True when Variable layer height bands or height range modifiers change a layer height. */
+function layersVary(s: PrintSettings, objs: { manifold?: Manifold; heightRanges?: HeightRange[] }[]): boolean {
+  if (s.variableLayerHeight && s.layerHeightBands.some((b) => b.toZ > b.fromZ + 1e-6 && b.layerHeight < s.layerHeight - 1e-9)) return true;
+  for (const o of objs) {
+    if (!o.heightRanges?.length) continue;
+    const bb = o.manifold && !o.manifold.isEmpty() ? o.manifold.boundingBox() : null;
+    for (const r of o.heightRanges) {
+      if (r.toZ <= r.fromZ + 1e-6 || r.layerHeight >= s.layerHeight - 1e-9) continue;
+      const fromZ = bb ? Math.max(r.fromZ, bb.min[2]) : r.fromZ;
+      const toZ = bb ? Math.min(r.toZ, bb.max[2]) : r.toZ;
+      if (toZ > fromZ + 1e-6) return true;
+    }
+  }
+  return false;
+}
+
+/** Variable layer height plan: each layer takes the height asked for at its bottom Z. */
+export function variableLayerPlan(maxZ: number, s: PrintSettings, heightAt: (z: number) => number): LayerPlan {
+  const maxH = Math.max(0.02, s.layerHeight);
+  const first = firstLayerHeight(maxZ, s);
+  const tops = [first];
+  const heights = [first];
+  if (maxZ <= first + EPS) return { tops, heights };
+  let z = first;
+  let guard = 0;
+  while (z < maxZ - EPS && guard++ < 100000) {
+    const h = Math.max(0.02, Math.min(maxH, heightAt(z)));
+    const rem = maxZ - z;
+    // The last layers end exactly at the model top. A remainder below 1.5 layers is split into two even layers.
+    if (rem <= h + EPS) {
+      tops.push(maxZ);
+      heights.push(rem);
+      break;
+    }
+    if (rem < h * 1.5) {
+      const half = rem / 2;
+      tops.push(z + half);
+      heights.push(half);
+      tops.push(maxZ);
+      heights.push(maxZ - z - half);
+      break;
+    }
+    tops.push(z + h);
+    heights.push(h);
+    z += h;
+  }
+  return { tops, heights };
+}
+
+/** Height range modifier of one object that holds height z (mm above the bed), or undefined. */
+export function heightRangeAt(ranges: HeightRange[] | undefined, z: number): HeightRange | undefined {
+  let hit: HeightRange | undefined;
+  for (const r of ranges ?? []) {
+    if (r.toZ > r.fromZ + 1e-6 && z >= r.fromZ - 1e-9 && z < r.toZ - 1e-9) hit = r;
+  }
+  return hit;
+}
+
+/** Layer plan for the plate: one height per layer, adaptive heights from face slopes, or variable heights. */
+export function planLayers(maxZ: number, s: PrintSettings, objs: { manifold: Manifold; heightRanges?: HeightRange[] }[]): LayerPlan {
+  if (s.adaptiveLayers) return adaptiveLayerPlan(maxZ, s, slopeProfile(objs, maxZ), layerHeightAt(s, objs));
+  if (layersVary(s, objs)) return variableLayerPlan(maxZ, s, layerHeightAt(s, objs));
+  const tops = layerHeights(maxZ, s);
+  const first = firstLayerHeight(maxZ, s);
+  const lh = Math.max(0.02, s.layerHeight);
+  return { tops, heights: tops.map((_, li) => (li === 0 ? first : lh)) };
 }
 
 /**
@@ -293,7 +386,8 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   // -------------------------------------------------------------------------
   // Pass 2: plan supports, top-down from overhang regions to the bed.
   // -------------------------------------------------------------------------
-  const { supportRegions, interfaceFlags } = planSupports(modelCs, totalLayers, s, heights);
+  const varyingLayers = heights.some((h, li) => li > 0 && Math.abs(h - Math.max(0.02, s.layerHeight)) > 1e-6);
+  const { supportRegions, interfaceFlags } = planSupports(modelCs, totalLayers, s, heights, varyingLayers);
   const supportOn = s.support;
 
   // Support blockers: remove support where a blocker solid sits.
@@ -360,6 +454,11 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   w.comment('generated by MeshSlice (built-in engine)');
   w.comment(`layer_height=${s.layerHeight} first_layer_height=${s.firstLayerHeight} line_width=${s.lineWidth}`);
   if (s.adaptiveLayers) w.comment(`adaptive_layers=1 min_layer_height=${s.minLayerHeight}`);
+  if (s.variableLayerHeight && s.layerHeightBands.length > 0) {
+    w.comment(`variable_layer_height=1 bands=${s.layerHeightBands.length}`);
+  }
+  const rangeCount = objs.reduce((n, o) => n + (o.heightRanges?.length ?? 0), 0);
+  if (rangeCount > 0) w.comment(`height_ranges=${rangeCount}`);
   w.comment(`perimeters=${s.perimeters} top_layers=${s.topLayers} bottom_layers=${s.bottomLayers} wall_order=${s.wallOrder}`);
   w.comment(`infill_density=${s.infillDensity}% infill_pattern=${s.infillPattern} gap_fill=${s.gapFill}`);
   w.comment(`support=${s.support} adhesion=${s.adhesion}`);
@@ -430,9 +529,11 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       if (!cs) continue;
       // Per-object settings; fields without an override use the plate settings.
       const ov = objs[oi].settings ?? {};
-      const oPerimeters = Math.max(0, Math.round(ov.perimeters ?? s.perimeters));
-      const oDensity = Math.min(1, Math.max(0, (ov.infillDensity ?? s.infillDensity) / 100));
-      const oPattern = ov.infillPattern ?? s.infillPattern;
+      // A height range modifier beats the object settings; they beat the plate settings.
+      const hr = heightRangeAt(objs[oi].heightRanges, zTop - h / 2);
+      const oPerimeters = Math.max(0, Math.round(hr?.perimeters ?? ov.perimeters ?? s.perimeters));
+      const oDensity = Math.min(1, Math.max(0, (hr?.infillDensity ?? ov.infillDensity ?? s.infillDensity) / 100));
+      const oPattern = hr?.infillPattern ?? ov.infillPattern ?? s.infillPattern;
       const band = solidBands[oi][li];
       const bottomBand = (band & 1) !== 0;
       const topBand = (band & 2) !== 0;

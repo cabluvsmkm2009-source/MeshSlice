@@ -424,6 +424,76 @@ describe('install update', () => {
     expect(quit).toBe(0);
   });
 
+  test('the helper runs the installer, deletes the update file and starts the app again by itself', async () => {
+    // Use a temporary HOME so the fake Linux install place is not the real one.
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-test-'));
+    try {
+      const updates = path.join(home, 'updates');
+      await fsp.mkdir(updates, { recursive: true });
+      const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
+      // Fake installer: writes the new app into ~/.local/share/MeshSlice/meshslice and ends.
+      const target = path.join(home, '.local', 'share', 'MeshSlice', 'meshslice');
+      const marker = path.join(home, 'relaunched.txt');
+      await fsp.writeFile(
+        runFile,
+        [
+          '#!/bin/sh',
+          `mkdir -p "${path.dirname(target)}"`,
+          `printf '#!/bin/sh\\necho started > "${marker}"\\n' > "${target}"`,
+          `chmod +x "${target}"`,
+          'exit 0',
+        ].join('\n'),
+      );
+      // A pid that does not run: the helper starts the installer at once.
+      const script = updateLauncherScript(999999, runFile, 'linux', path.join(home, 'missing-copy', 'meshslice'));
+      const helper = path.join(home, 'helper.cjs');
+      await fsp.writeFile(helper, script);
+      const { spawnSync } = await import('node:child_process');
+      spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home }, timeout: 15000 });
+      // The helper waits up to 10 s for the new app file; the marker must show that the app started again.
+      let started = '';
+      for (let i = 0; i < 60 && !started; i++) {
+        started = await fsp.readFile(marker, 'utf8').catch(() => '');
+        if (!started) await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(started.trim()).toBe('started');
+      // The downloaded update file is removed after the installer ends.
+      expect(await fsp.stat(runFile).then(() => true, () => false)).toBe(false);
+    } finally {
+      await fsp.rm(home, { recursive: true, force: true });
+    }
+  }, 20000);
+
+  test('the helper starts the app that ran the installer when the install place has no copy', async () => {
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-fallback-'));
+    try {
+      const updates = path.join(home, 'updates');
+      await fsp.mkdir(updates, { recursive: true });
+      const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
+      await fsp.writeFile(runFile, '#!/bin/sh\nexit 0\n');
+      // A zip-style copy in another folder: no ~/.local/share/MeshSlice/meshslice exists.
+      const copy = path.join(home, 'extracted', 'meshslice');
+      const marker = path.join(home, 'copy-started.txt');
+      await fsp.mkdir(path.dirname(copy), { recursive: true });
+      await fsp.writeFile(copy, `#!/bin/sh\necho copy > "${marker}"\n`);
+      await fsp.chmod(copy, 0o755);
+      const script = updateLauncherScript(999999, runFile, 'linux', copy);
+      const helper = path.join(home, 'helper.cjs');
+      await fsp.writeFile(helper, script);
+      const { spawnSync } = await import('node:child_process');
+      spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home }, timeout: 15000 });
+      let started = '';
+      for (let i = 0; i < 60 && !started; i++) {
+        started = await fsp.readFile(marker, 'utf8').catch(() => '');
+        if (!started) await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(started.trim()).toBe('copy');
+      expect(await fsp.stat(runFile).then(() => true, () => false)).toBe(false);
+    } finally {
+      await fsp.rm(home, { recursive: true, force: true });
+    }
+  }, 20000);
+
   test('a dev copy, macOS and bad paths do not start anything', () => {
     let spawned = 0;
     let quit = 0;

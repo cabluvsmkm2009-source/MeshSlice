@@ -1,6 +1,15 @@
 import type { Manifold } from 'manifold-3d';
 import { manifoldFromTriangles, manifoldsToBinarySTL, stlToPositions, trianglesToBinarySTL } from './stl';
-import { DEFAULT_SETTINGS, OBJECT_SETTING_KEYS, objectSettingsFrom, type ObjectSettings, type PrintSettings, type Vec3 } from './types';
+import {
+  DEFAULT_SETTINGS,
+  OBJECT_SETTING_KEYS,
+  objectSettingsFrom,
+  type HeightRange,
+  type LayerHeightBand,
+  type ObjectSettings,
+  type PrintSettings,
+  type Vec3,
+} from './types';
 
 export interface ProjectObjectRecord {
   id: string;
@@ -12,6 +21,8 @@ export interface ProjectObjectRecord {
   visible: boolean;
   /** Per-object settings; absent means the object uses the plate settings. */
   settings?: ObjectSettings;
+  /** Height range modifiers of this object (heights above the bed). */
+  heightRanges?: HeightRange[];
   /** True for a support blocker (not printed as a model). */
   blocker?: boolean;
   /** Painted areas that use another color than the object (local geometry, base64 STL). */
@@ -49,6 +60,7 @@ export interface ProjectObjectInput {
   visible: boolean;
   manifold: Manifold;
   settings?: ObjectSettings;
+  heightRanges?: HeightRange[];
   blocker?: boolean;
   /** Painted areas with their own color (local space triangles). */
   paint?: { color: string; positions: Float32Array }[];
@@ -106,9 +118,65 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
     out[key] = v;
   }
   const s = out as unknown as PrintSettings;
+  // Variable layer height bands are a list, so they are read field by field. A band cannot be
+  // thicker than the layer height.
+  const layerCap = Math.max(0.02, s.layerHeight);
+  s.layerHeightBands = sanitizeBands(src.layerHeightBands).map((b) => ({
+    ...b,
+    layerHeight: Math.min(layerCap, b.layerHeight),
+  }));
   // Adaptive layers cannot be thinner than the layer height.
   if (s.minLayerHeight > s.layerHeight) s.minLayerHeight = Math.max(0.02, s.layerHeight);
   return s;
+}
+
+/** Variable layer height bands from an untrusted value. Bad entries are skipped. */
+function sanitizeBands(raw: unknown): LayerHeightBand[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LayerHeightBand[] = [];
+  for (const entry of raw.slice(0, 40)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const b = entry as Record<string, unknown>;
+    const fromZ = Number(b.fromZ);
+    const toZ = Number(b.toZ);
+    const layerHeight = Number(b.layerHeight);
+    if (![fromZ, toZ, layerHeight].every(Number.isFinite)) continue;
+    if (fromZ < 0 || toZ <= fromZ) continue;
+    out.push({
+      fromZ: Math.max(0, fromZ),
+      toZ: Math.max(0.02, toZ),
+      layerHeight: Math.max(0.02, layerHeight),
+    });
+  }
+  return out;
+}
+
+/** Height range modifiers of one object from an untrusted value. Bad entries are skipped. */
+export function sanitizeHeightRanges(raw: unknown): HeightRange[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: HeightRange[] = [];
+  raw.slice(0, 40).forEach((entry, i) => {
+    if (!entry || typeof entry !== 'object') return;
+    const r = entry as Record<string, unknown>;
+    const fromZ = Number(r.fromZ);
+    const toZ = Number(r.toZ);
+    const layerHeight = Number(r.layerHeight);
+    const perimeters = Number(r.perimeters);
+    const infillDensity = Number(r.infillDensity);
+    if (![fromZ, toZ, layerHeight, perimeters, infillDensity].every(Number.isFinite)) return;
+    if (fromZ < 0 || toZ <= fromZ) return;
+    const pattern = r.infillPattern === 'grid' || r.infillPattern === 'lines' || r.infillPattern === 'concentric' ? r.infillPattern : 'grid';
+    out.push({
+      id: typeof r.id === 'string' && r.id ? r.id : `hr_${i + 1}`,
+      fromZ,
+      toZ,
+      layerHeight: Math.max(0.02, layerHeight),
+      perimeters: Math.max(0, Math.round(perimeters)),
+      infillDensity: Math.min(100, Math.max(0, infillDensity)),
+      infillPattern: pattern,
+    });
+  });
+  return out.length ? out : undefined;
 }
 
 /** Per-object settings from an untrusted value; missing or bad fields use the plate defaults. */
@@ -165,6 +233,7 @@ function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
     scale: o.scale,
     visible: o.visible,
     ...(o.settings ? { settings: o.settings } : {}),
+    ...(o.heightRanges && o.heightRanges.length ? { heightRanges: o.heightRanges } : {}),
     ...(o.blocker ? { blocker: true } : {}),
     ...(o.paint && o.paint.length
       ? { paint: o.paint.map((g) => ({ color: g.color, stl: bytesToBase64(trianglesToBinarySTL(g.positions)) })) }
@@ -232,6 +301,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
     while (usedIds.has(id)) id = `${id}_${i + 1}`;
     usedIds.add(id);
     const objectSettings = sanitizeObjectSettings(po.settings);
+    const heightRanges = sanitizeHeightRanges(po.heightRanges);
     const paint = readPaint(po.paint);
     objects.push({
       id,
@@ -243,9 +313,20 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
       visible: po.visible !== false,
       manifold,
       ...(objectSettings ? { settings: objectSettings } : {}),
+      ...(heightRanges ? { heightRanges } : {}),
       ...(paint ? { paint } : {}),
       ...(po.blocker === true ? { blocker: true } : {}),
     });
+  }
+  return objects;
+}
+
+/** A height range modifier cannot be thicker than the plate layer height. */
+function capRangeLayerHeight(objects: LoadedProjectObject[], layerHeight: number): LoadedProjectObject[] {
+  const cap = Math.max(0.02, layerHeight);
+  for (const o of objects) {
+    if (!o.heightRanges) continue;
+    o.heightRanges = o.heightRanges.map((r) => ({ ...r, layerHeight: Math.min(cap, r.layerHeight) }));
   }
   return objects;
 }
@@ -266,7 +347,7 @@ export function deserializeProject(text: string): LoadedProject {
     throw new Error('This file is not a MeshSlice project.');
   }
   const settings = sanitizeSettings(raw.settings);
-  const objects = readProjectObjects(raw.objects);
+  const objects = capRangeLayerHeight(readProjectObjects(raw.objects), settings.layerHeight);
 
   let activePlate: { id: string; name: string } | undefined;
   if (raw.activePlate && typeof raw.activePlate === 'object') {
@@ -286,11 +367,12 @@ export function deserializeProject(text: string): LoadedProject {
       let id = typeof plate.id === 'string' && plate.id ? plate.id : `plate_loaded_${index + 1}`;
       while (usedPlateIds.has(id)) id = `${id}_${index + 1}`;
       usedPlateIds.add(id);
+      const plateSettings = sanitizeSettings(plate.settings);
       otherPlates.push({
         id,
         name: readPlateName(plate.name, `Plate ${index + 2}`),
-        settings: sanitizeSettings(plate.settings),
-        objects: readProjectObjects(plate.objects),
+        settings: plateSettings,
+        objects: capRangeLayerHeight(readProjectObjects(plate.objects), plateSettings.layerHeight),
       });
     });
   }

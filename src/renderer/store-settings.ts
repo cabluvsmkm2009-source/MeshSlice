@@ -3,6 +3,7 @@ import {
   FLAVOR_END_GCODE,
   FLAVOR_START_GCODE,
   objectSettingsFrom,
+  type HeightRange,
   type PrintSettings,
   type Vec3,
 } from '../core/types';
@@ -18,9 +19,10 @@ import {
 import { engineForPath } from '../shared/slicer';
 import { SIM_OFF, type AppState, type Snapshot } from './store-types';
 import { staleSlice, withLayerClamp } from './store-helpers';
+import { worldManifold } from './scene';
 import type { StoreApi } from './store-core';
 
-export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' | 'setSettings' | 'setFlavor' | 'selectEngine' | 'undo' | 'redo' | 'applyPrinterPreset' | 'applyMaterialPreset' | 'savePrinterPreset' | 'saveMaterialPreset' | 'deletePrinterPreset' | 'deleteMaterialPreset' | 'toggleObjectCustom' | 'patchObjectSettings' | 'setMode' | 'setGizmoMode' | 'select'> {
+export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' | 'setSettings' | 'setFlavor' | 'selectEngine' | 'undo' | 'redo' | 'applyPrinterPreset' | 'applyMaterialPreset' | 'savePrinterPreset' | 'saveMaterialPreset' | 'deletePrinterPreset' | 'deleteMaterialPreset' | 'toggleObjectCustom' | 'patchObjectSettings' | 'addHeightRange' | 'patchHeightRange' | 'removeHeightRange' | 'setMode' | 'setGizmoMode' | 'setGizmoSpeed' | 'select'> {
   const { set, get, snapshotOf, restoreOf, hist, editObjects, resetCoalesce } = c;
   const allPrinter = (): PrinterPreset[] => [...PRINTER_PRESETS, ...get().userPrinterPresets];
   const allMaterial = (): MaterialPreset[] => [...MATERIAL_PRESETS, ...get().userMaterialPresets];
@@ -168,6 +170,69 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       );
     },
 
+    addHeightRange: (id) => {
+      set((st) =>
+        editObjects(st, (o) => {
+          if (o.id !== id) return o;
+          const world = worldManifold(o);
+          const top = world.boundingBox().max[2];
+          world.delete();
+          const base = o.settings ?? objectSettingsFrom(st.settings);
+          const range: HeightRange = {
+            id: `hr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+            fromZ: 0,
+            toZ: Math.max(0.2, Math.round(top * 10) / 10),
+            layerHeight: st.settings.layerHeight,
+            perimeters: base.perimeters,
+            infillDensity: base.infillDensity,
+            infillPattern: base.infillPattern,
+          };
+          return { ...o, heightRanges: [...(o.heightRanges ?? []), range] };
+        }),
+      );
+    },
+
+    patchHeightRange: (id, rangeId, patch) => {
+      set((st) =>
+        editObjects(
+          st,
+          (o) => {
+            if (o.id !== id || !o.heightRanges) return o;
+            return {
+              ...o,
+              heightRanges: o.heightRanges.map((r) => {
+                if (r.id !== rangeId) return r;
+                const next = { ...r, ...patch };
+                if (patch.fromZ !== undefined) next.fromZ = Math.max(0, patch.fromZ);
+                if (patch.toZ !== undefined) next.toZ = Math.max(0, patch.toZ);
+                if (patch.layerHeight !== undefined) {
+                  next.layerHeight = Math.min(st.settings.layerHeight, Math.max(0.02, patch.layerHeight));
+                }
+                if (patch.perimeters !== undefined) next.perimeters = Math.min(12, Math.max(0, Math.round(patch.perimeters)));
+                if (patch.infillDensity !== undefined) next.infillDensity = Math.min(100, Math.max(0, patch.infillDensity));
+                return next;
+              }),
+            };
+          },
+          `heightrange:${id}:${rangeId}`,
+        ),
+      );
+    },
+
+    removeHeightRange: (id, rangeId) => {
+      set((st) =>
+        editObjects(st, (o) => {
+          if (o.id !== id || !o.heightRanges) return o;
+          const left = o.heightRanges.filter((r) => r.id !== rangeId);
+          if (left.length === 0) {
+            const { heightRanges: _drop, ...rest } = o;
+            return rest;
+          }
+          return { ...o, heightRanges: left };
+        }),
+      );
+    },
+
     setMode: (mode) => {
       const st = get();
       // Leaving Preview stops a running print simulation; the full preview shows when you come back.
@@ -179,6 +244,7 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       }
     },
     setGizmoMode: (gizmoMode) => set({ gizmoMode }),
+    setGizmoSpeed: (v) => set({ gizmoSpeed: Number.isFinite(v) ? Math.min(2, Math.max(0.25, v)) : 1 }),
 
     select: (id, additive = false) => {
       const st = get();

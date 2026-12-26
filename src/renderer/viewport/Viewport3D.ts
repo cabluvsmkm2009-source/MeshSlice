@@ -12,6 +12,7 @@ import { buildPreview, applyPreviewRange } from './preview';
 import { aimRay, directPickAt, layFlatPick, paintPick, pointerPoint, selectPick, type MeshLookup } from './picking';
 import { disposeChildren } from './dispose';
 import { fitCamera } from './focus';
+import { applyDragSpeed, type DragStart } from './drag-speed';
 import type { ViewportCallbacks, ViewportState } from './types';
 
 const RAD2DEG = 180 / Math.PI;
@@ -89,6 +90,8 @@ export class Viewport3D {
   private attached: THREE.Object3D | null = null;
   private attachedKind: 'object' | 'operand' | 'cut' | null = null;
   private dragging = false;
+  /** Transform of the attached object when the drag started, and the drag speed for that drag. */
+  private dragStart: (DragStart & { speed: number }) | null = null;
   private painting = false;
   private paintStroke = 0;
   private lastPaintKey = '';
@@ -160,13 +163,31 @@ export class Viewport3D {
       const value = Boolean((e as unknown as { value: boolean }).value);
       this.dragging = value;
       this.orbit.enabled = !value;
-      if (value) this.startGroupDrag();
-      else {
+      if (value) {
+        const a = this.attached;
+        const speed = this.state?.gizmoSpeed ?? 1;
+        this.dragStart = a
+          ? {
+              position: a.position.clone(),
+              quaternion: a.quaternion.clone(),
+              scale: a.scale.clone(),
+              speed: Number.isFinite(speed) && speed > 0 ? speed : 1,
+            }
+          : null;
+        this.startGroupDrag();
+      } else {
         if (!this.groupDrag) this.emitFromAttached();
         this.finishGroupDrag();
+        this.dragStart = null;
       }
     });
-    this.gizmo.addEventListener('objectChange', () => this.emitFromAttached());
+    this.gizmo.addEventListener('objectChange', () => {
+      // Slow or fast drag: scale the motion since the drag started before it goes to the store.
+      if (this.dragging && this.attached && this.dragStart) {
+        applyDragSpeed(this.attached, this.dragStart, this.dragStart.speed);
+      }
+      this.emitFromAttached();
+    });
 
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);

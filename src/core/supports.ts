@@ -20,6 +20,8 @@ export function planSupports(
   totalLayers: number,
   s: PrintSettings,
   heights: number[],
+  /** True when layers have different thickness (adaptive, variable layer height or height ranges). */
+  varyingLayers = false,
 ): SupportPlan {
   const supportRegions: (CrossSection | null)[] = new Array<CrossSection | null>(totalLayers).fill(null);
   const interfaceFlags: boolean[] = new Array<boolean>(totalLayers).fill(false);
@@ -137,7 +139,7 @@ export function planSupports(
 
   // Solid interface: the top nInt support layers below each overhang.
   const nInt = Math.max(0, Math.round(s.supportInterfaceLayers));
-  if (!s.adaptiveLayers) {
+  if (!s.adaptiveLayers && !varyingLayers) {
     let dist = 0;
     for (let li = totalLayers - 1; li >= 0; li--) {
       dist = li + 1 < totalLayers && hasOverhang[li + 1] ? 0 : dist + 1;

@@ -1,6 +1,6 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
 import type { Manifold } from 'manifold-3d';
-import type { ExternalEngine, GcodeFlavor, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
+import type { ExternalEngine, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
 import type { SharpEdge } from '../core/direct';
 import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
@@ -39,6 +39,8 @@ export interface SceneObject {
   visible: boolean;
   /** Per-object settings; absent means the object uses the plate settings. */
   settings?: ObjectSettings;
+  /** Height range modifiers (heights above the bed in mm). */
+  heightRanges?: HeightRange[];
   /** True for a support blocker (not printed as a model). */
   blocker?: boolean;
   /** Painted areas with their own color (local space triangles, same units as the manifold). */
@@ -166,6 +168,8 @@ export interface AppState {
   tool: Tool;
   pending: PendingXform;
   gizmoMode: GizmoMode;
+  /** Drag speed of the Move, Rotate and Scale gizmo: 1 = normal, below 1 = finer, above 1 = faster. */
+  gizmoSpeed: number;
   preview: ParsedGcode | null;
   previewLayer: number;
   showTravel: boolean;
@@ -279,8 +283,13 @@ export interface AppState {
   deleteMaterialPreset: (id: string) => void;
   toggleObjectCustom: (id: string, enabled: boolean) => void;
   patchObjectSettings: (id: string, patch: Partial<ObjectSettings>) => void;
+  /** Add a height range modifier to an object, filling it with the current layer height and object settings. */
+  addHeightRange: (id: string) => void;
+  patchHeightRange: (id: string, rangeId: string, patch: Partial<HeightRange>) => void;
+  removeHeightRange: (id: string, rangeId: string) => void;
   setMode: (m: 'model' | 'preview') => void;
   setGizmoMode: (m: GizmoMode) => void;
+  setGizmoSpeed: (v: number) => void;
   select: (id: string | null, additive?: boolean) => void;
   addShape: (kind: ShapeKind) => void;
   importFiles: (files: { name: string; ext: string; data: Uint8Array; path?: string }[]) => Promise<void>;

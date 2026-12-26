@@ -291,6 +291,9 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
   const toggleObjectCustom = useStore((s) => s.toggleObjectCustom);
   const patchObjectSettings = useStore((s) => s.patchObjectSettings);
+  const addHeightRange = useStore((s) => s.addHeightRange);
+  const patchHeightRange = useStore((s) => s.patchHeightRange);
+  const removeHeightRange = useStore((s) => s.removeHeightRange);
   const otherPlates = useStore((s) => s.otherPlates);
   const activePlateId = useStore((s) => s.activePlateId);
   const activePlateName = useStore((s) => s.activePlateName);
@@ -373,18 +376,18 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
 
   return (
     <aside className="panel left menu-panel">
+      <button
+        className="menu-collapse"
+        onClick={onCollapse}
+        title="Collapse this menu"
+        aria-label="Collapse this menu"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 6l-6 6 6 6" />
+        </svg>
+      </button>
       <div className="menu-head">
         <h2>Menu</h2>
-        <button
-          className="menu-collapse"
-          onClick={onCollapse}
-          title="Collapse this menu"
-          aria-label="Collapse this menu"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M14 6l-6 6 6 6" />
-          </svg>
-        </button>
       </div>
       <div className="menu-body">
       <div className="menu-group-label">Scene</div>
@@ -1044,6 +1047,96 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
               This object uses the plate settings. Turn this on to give it its own walls, solid layers and infill.
             </p>
           )}
+        </section>
+      )}
+
+      {selected && hasSelection && (
+        <section className="section">
+          <div className="section-head">
+            <h3>Height range modifiers</h3>
+          </div>
+          {(selected.heightRanges ?? []).map((r, i) => (
+            <div className="tool-settings" key={r.id}>
+              <div className="tool-settings-head">
+                <span className="tool-settings-title">Modifier {i + 1}</span>
+                <button
+                  className="btn small"
+                  onClick={() => removeHeightRange(selected.id, r.id)}
+                  title="Remove this height range modifier"
+                >
+                  Remove
+                </button>
+              </div>
+              <NumField
+                label="From Z"
+                value={r.fromZ}
+                min={0}
+                max={1000}
+                step={0.5}
+                title="Bottom of the range, in mm above the bed"
+                onChange={(v) => patchHeightRange(selected.id, r.id, { fromZ: v })}
+              />
+              <NumField
+                label="To Z"
+                value={r.toZ}
+                min={0}
+                max={1000}
+                step={0.5}
+                title="Top of the range, in mm above the bed"
+                onChange={(v) => patchHeightRange(selected.id, r.id, { toZ: v })}
+              />
+              <NumField
+                label="Layer height"
+                value={r.layerHeight}
+                min={0.02}
+                max={1}
+                step={0.01}
+                title="Layer height inside this range, in mm"
+                onChange={(v) => patchHeightRange(selected.id, r.id, { layerHeight: v })}
+              />
+              <NumField
+                label="Wall loops"
+                value={r.perimeters}
+                min={0}
+                max={12}
+                onChange={(v) => patchHeightRange(selected.id, r.id, { perimeters: v })}
+              />
+              <NumField
+                label="Infill density"
+                value={r.infillDensity}
+                min={0}
+                max={100}
+                step={5}
+                onChange={(v) => patchHeightRange(selected.id, r.id, { infillDensity: v })}
+              />
+              <label className="field">
+                <span className="field-label">Infill pattern</span>
+                <span className="field-input">
+                  <select
+                    value={r.infillPattern}
+                    onChange={(e) =>
+                      patchHeightRange(selected.id, r.id, { infillPattern: e.target.value as InfillPattern })
+                    }
+                  >
+                    <option value="grid">Grid</option>
+                    <option value="lines">Lines</option>
+                    <option value="concentric">Concentric</option>
+                  </select>
+                </span>
+              </label>
+            </div>
+          ))}
+          <button
+            className="btn wide"
+            onClick={() => addHeightRange(selected.id)}
+            title="Add a height range with its own layer height, walls and infill"
+          >
+            Add height range modifier
+          </button>
+          <p className="muted small">
+            A modifier changes the layer height, walls and infill of this object between two heights above the bed. The
+            rest of the object keeps its settings. Built-in engine only.
+          </p>
         </section>
       )}
 

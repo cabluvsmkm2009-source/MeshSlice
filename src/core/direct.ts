@@ -576,7 +576,7 @@ export function chamferEdge(solid: Manifold, edge: SharpEdge, size: number): Man
 
 /**
  * Round one or more outer edges with a radius. The round is built from tangent
- * cuts, so it is a polygon with `segments` facets. A chain of edges gets a denser arc.
+ * cuts, so it is a polygon with `segments` facets (1 to 32). A chain of edges gets a denser arc.
  */
 export function roundEdges(solid: Manifold, edges: SharpEdge[], radius: number, segments?: number): Manifold {
   checkAmount(radius, 'Radius');

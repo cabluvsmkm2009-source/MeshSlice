@@ -9,6 +9,7 @@ import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
 import {
   worldManifold,
   worldPaint,
+  worldSupportPaint,
 } from './scene';
 import { SIM_OFF, type AppState } from './store-types';
 import type { StoreApi } from './store-core';
@@ -23,6 +24,7 @@ export function createSliceActions(c: StoreApi): Pick<
   | 'sliceNow'
   | 'setPreviewLayer'
   | 'toggleFeature'
+  | 'setShowGhost'
   | 'startSimulation'
   | 'stopSimulation'
   | 'setSimPlaying'
@@ -49,6 +51,7 @@ export function createSliceActions(c: StoreApi): Pick<
           heightRanges: o.heightRanges,
           color: o.color,
           paint: worldPaint(o),
+          supportPaint: worldSupportPaint(o),
         }));
         const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
         if (objs.length === 0) throw new Error('The plate is empty. Add or import a model first.');
@@ -73,6 +76,7 @@ export function createSliceActions(c: StoreApi): Pick<
               // Copies: the worker takes ownership of these buffers. If the worker fails, the
               // fallback slice still needs the paint of this thread.
               paint: o.paint.map((g) => ({ color: g.color, positions: new Float32Array(g.positions) })),
+              supportPaint: o.supportPaint.map((g) => ({ mode: g.mode, positions: new Float32Array(g.positions) })),
               ...manifoldPositions(o.manifold),
             })),
             blockers: blockers.map((b) => manifoldPositions(b)),
@@ -99,6 +103,7 @@ export function createSliceActions(c: StoreApi): Pick<
             settings: o.settings,
             color: o.color,
             paint: o.paint,
+            supportPaint: o.supportPaint,
           }));
           const resp = await window.api.runSlicer({
             engine: settings.engine,
@@ -193,6 +198,7 @@ export function createSliceActions(c: StoreApi): Pick<
           ? st.hiddenFeatures.filter((x) => x !== f)
           : [...st.hiddenFeatures, f],
       })),
+    setShowGhost: (showGhost) => set({ showGhost }),
 
     startSimulation: () => {
       const st = get();

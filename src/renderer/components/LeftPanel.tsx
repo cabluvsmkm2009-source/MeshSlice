@@ -1,22 +1,25 @@
 import { useEffect, useState } from 'react';
-import { formatDims, SHAPE_LABELS, useStore, type BoolOp, type ShapeKind, type Tool } from '../store';
+import { formatDims, SHAPE_LABELS, useStore, type BoolOp, type PatternOptions, type ShapeKind, type Tool } from '../store';
 import { PART_LIBRARY } from '../../core/parts';
 import { CALIBRATION_TOOLS } from '../../core/calibration';
+import { SVG_DEFAULT_DEPTH, SVG_DEFAULT_WIDTH } from '../../core/svg';
 import { PAINT_SWATCHES, measureText } from '../tool-options';
 import { ToolIcon, type ToolIconName } from '../tool-icons';
+import { SCULPT_BRUSHES, type SculptBrush } from '../../core/sculpt';
 import type { InfillPattern } from '../../core/types';
 
-type ModelAction = 'hollow' | 'round' | 'chamfer' | 'combine';
+type ModelAction = 'hollow' | 'round' | 'chamfer' | 'combine' | 'pattern';
 
 /** Icon tiles in the Edit model grid that open a small settings box below the grid. */
 const MODEL_ACTIONS: { id: ModelAction; label: string; title: string; icon: ToolIconName }[] = [
-  { id: 'hollow', label: 'Hollow', title: 'Remove the inside and keep a wall', icon: 'hollow' },
+  { id: 'hollow', label: 'Hollow', title: 'Remove the inside, keep a wall and add drain holes', icon: 'hollow' },
   { id: 'round', label: 'Round', title: 'Round the sharp outer edges', icon: 'round' },
   { id: 'chamfer', label: 'Chamfer', title: 'Cut the sharp outer edges at 45 degrees', icon: 'chamfer' },
-  { id: 'combine', label: 'Combine', title: 'Combine the model with a box, cylinder, sphere or cone', icon: 'combine' },
+  { id: 'combine', label: 'Combine', title: 'Combine the model with a shape or a second model on the plate', icon: 'combine' },
+  { id: 'pattern', label: 'Pattern', title: 'Add copies of the model in a row or a ring around the plate middle', icon: 'pattern' },
 ];
 
-type ToolKind = 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct';
+type ToolKind = 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct' | 'sculpt';
 
 /** Icon tiles in the Tools section: one for each tool. Click a tool to turn it on; click it again to stop it. */
 const RAIL_TOOLS: { id: ToolKind; label: string; title: string; icon: ToolIconName; needsModel: boolean; tool: NonNullable<Tool> }[] = [
@@ -25,6 +28,7 @@ const RAIL_TOOLS: { id: ToolKind; label: string; title: string; icon: ToolIconNa
   { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', icon: 'sketch', needsModel: false, tool: { kind: 'sketch' } },
   { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', icon: 'paint', needsModel: true, tool: { kind: 'paint', erase: false } },
   { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', icon: 'direct', needsModel: true, tool: { kind: 'direct' } },
+  { id: 'sculpt', label: 'Sculpt', title: 'Voxel remesh the model, then drag on it with a brush', icon: 'smooth', needsModel: true, tool: { kind: 'sculpt' } },
 ];
 
 /** One icon tile of the Edit menu: click to run the action or open its settings. */
@@ -265,6 +269,7 @@ type MenuItemId =
   | 'calibration'
   | 'openscad'
   | 'text'
+  | 'svg'
   | 'selection'
   | 'tools'
   | 'edit-model'
@@ -293,6 +298,7 @@ const MENU_GROUPS: { id: MenuGroupId; label: string; title: string; items: { id:
       { id: 'calibration', label: 'Calibration', title: 'Add a calibration test print' },
       { id: 'openscad', label: 'OpenSCAD', title: 'Render a .scad file' },
       { id: 'text', label: 'Text', title: 'Add or emboss text' },
+      { id: 'svg', label: 'SVG logo', title: 'Import an SVG logo and extrude it into a solid' },
     ],
   },
   {
@@ -363,12 +369,20 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const setPaintColor = useStore((s) => s.setPaintColor);
   const paintErase = useStore((s) => s.paintErase);
   const setPaintErase = useStore((s) => s.setPaintErase);
+  const paintSupport = useStore((s) => s.paintSupport);
+  const setPaintSupport = useStore((s) => s.setPaintSupport);
   const sketchHeight = useStore((s) => s.sketchHeight);
   const setSketchHeight = useStore((s) => s.setSketchHeight);
   const directDist = useStore((s) => s.directDist);
   const setDirectDist = useStore((s) => s.setDirectDist);
   const directSize = useStore((s) => s.directSize);
   const setDirectSize = useStore((s) => s.setDirectSize);
+  const directSegments = useStore((s) => s.directSegments);
+  const setDirectSegments = useStore((s) => s.setDirectSegments);
+  const directAngle = useStore((s) => s.directAngle);
+  const setDirectAngle = useStore((s) => s.setDirectAngle);
+  const pattern = useStore((s) => s.pattern);
+  const splitParts = useStore((s) => s.splitParts);
   const measurePoints = useStore((s) => s.measurePoints);
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
   const toggleObjectCustom = useStore((s) => s.toggleObjectCustom);
@@ -388,6 +402,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const addPart = useStore((s) => s.addPart);
   const addCalibration = useStore((s) => s.addCalibration);
   const addTextObject = useStore((s) => s.addTextObject);
+  const importSvg = useStore((s) => s.importSvg);
+  const [svgWidth, setSvgWidth] = useState(SVG_DEFAULT_WIDTH);
+  const [svgDepth, setSvgDepth] = useState(SVG_DEFAULT_DEPTH);
   const embossText = useStore((s) => s.embossText);
   const userFonts = useStore((s) => s.userFonts);
   const textFontId = useStore((s) => s.textFontId);
@@ -402,6 +419,16 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   // Group tiles (Scene, Add, Edit) open and close like the settings tiles; one group and one item show at a time.
   const [openGroup, setOpenGroup] = useState<MenuGroupId | null>('scene');
   const [openItem, setOpenItem] = useState<MenuItemId | null>('plates');
+  const pickSvg = async () => {
+    try {
+      const files = await window.api.openSvg();
+      if (files.length) void importSvg(files[0], svgWidth, svgDepth);
+    } catch (err) {
+      useStore.setState({
+        notice: { kind: 'error', text: err instanceof Error ? err.message : 'Could not open the SVG file dialog.' },
+      });
+    }
+  };
   const chooseGroup = (g: MenuGroupId) => {
     if (openGroup === g) {
       setOpenGroup(null);
@@ -414,7 +441,21 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const [modelAction, setModelAction] = useState<ModelAction | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
+  const [operandMode, setOperandMode] = useState<'shape' | 'object'>('shape');
+  const [operandId, setOperandId] = useState('');
+  const [patternMode, setPatternMode] = useState<PatternOptions['mode']>('linear');
+  const [patternCount, setPatternCount] = useState(3);
+  const [patternDx, setPatternDx] = useState(40);
+  const [patternDy, setPatternDy] = useState(0);
+  const [patternDz, setPatternDz] = useState(0);
+  const [patternAngle, setPatternAngle] = useState(120);
+  const [patternCx, setPatternCx] = useState<number | null>(null);
+  const [patternCy, setPatternCy] = useState<number | null>(null);
+  const patternBedX = useStore((s) => s.settings.bedX);
+  const patternBedY = useStore((s) => s.settings.bedY);
   const [wall, setWall] = useState(2);
+  const [drainDia, setDrainDia] = useState(0);
+  const [drainCount, setDrainCount] = useState(2);
   const [roundRadius, setRoundRadius] = useState(2);
   const [bevel, setBevel] = useState(2);
   const [partId, setPartId] = useState(PART_LIBRARY[0].id);
@@ -425,17 +466,29 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
 
   // The tool that runs now, when it is one of the tools in the Tools section.
   const activeToolKind: ToolKind | null =
-    tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct'
+    tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct' || tool?.kind === 'sculpt'
       ? tool.kind
       : null;
+  const sculptBrush = useStore((s) => s.sculptBrush);
+  const setSculptBrush = useStore((s) => s.setSculptBrush);
+  const sculptRadius = useStore((s) => s.sculptRadius);
+  const setSculptRadius = useStore((s) => s.setSculptRadius);
+  const sculptStrength = useStore((s) => s.sculptStrength);
+  const setSculptStrength = useStore((s) => s.setSculptStrength);
+  const sculptVoxel = useStore((s) => s.sculptVoxel);
+  const setSculptVoxel = useStore((s) => s.setSculptVoxel);
+  const remeshSculpt = useStore((s) => s.remeshSculpt);
   const toolDef = activeToolKind ? RAIL_TOOLS.find((t) => t.id === activeToolKind) ?? null : null;
   const hasVisibleModel = objects.some((o) => !o.blocker && o.visible);
+  // Second model for the Combine tool: another visible model on the plate.
+  const combineChoices = objects.filter((o) => !o.blocker && o.visible && o.id !== selectedId);
+  const combineOperand = combineChoices.find((o) => o.id === operandId) ?? combineChoices[0] ?? null;
   // One click turns a tool on at once. A click on the same tool again stops it; another tool takes its place.
   const pickRailTool = (t: (typeof RAIL_TOOLS)[number]) => {
     if (activeToolKind === t.id) cancelTool();
     else if (!t.needsModel || hasVisibleModel) {
       setModelAction(null);
-      startTool(t.tool.kind === 'paint' ? { kind: 'paint', erase: paintErase } : t.tool);
+      startTool(t.tool.kind === 'paint' ? { kind: 'paint', erase: paintErase, support: paintSupport } : t.tool);
     }
   };
   const measureHelp = measureText(measurePoints, 'Click two points on a model or on the bed to measure the distance.');
@@ -452,13 +505,11 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   }, [selectedId, selectedIds.length, canEdit]);
   // Amount settings for the Hollow, Round and Chamfer tiles: one settings box for all three.
   const amountAction =
-    modelAction === 'hollow'
-      ? { label: 'Hollow', field: 'Wall thickness (mm)', title: 'Wall thickness in mm', value: wall, min: 0.4, tip: 'Remove the inside and keep a wall of this thickness', onChange: setWall, run: (id: string, v: number) => hollow(id, v) }
-      : modelAction === 'round'
-        ? { label: 'Round', field: 'Radius (mm)', title: 'Radius in mm', value: roundRadius, min: 0.2, tip: 'Round the sharp outer edges', onChange: setRoundRadius, run: (id: string, v: number) => fillet(id, v) }
-        : modelAction === 'chamfer'
-          ? { label: 'Chamfer', field: 'Size (mm)', title: 'Chamfer size in mm', value: bevel, min: 0.2, tip: 'Cut the sharp outer edges at 45 degrees', onChange: setBevel, run: (id: string, v: number) => chamfer(id, v) }
-          : null;
+    modelAction === 'round'
+      ? { label: 'Round', field: 'Radius (mm)', title: 'Radius in mm', value: roundRadius, min: 0.2, tip: 'Round the sharp outer edges', onChange: setRoundRadius, run: (id: string, v: number) => fillet(id, v) }
+      : modelAction === 'chamfer'
+        ? { label: 'Chamfer', field: 'Size (mm)', title: 'Chamfer size in mm', value: bevel, min: 0.2, tip: 'Cut the sharp outer edges at 45 degrees', onChange: setBevel, run: (id: string, v: number) => chamfer(id, v) }
+        : null;
   const plates = 1 + otherPlates.length;
   const modelIds = selectedIds.filter((id) => objects.some((o) => o.id === id && !o.blocker));
   const partDef = PART_LIBRARY.find((p) => p.id === partId);
@@ -783,6 +834,46 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
       </section>
       )}
 
+      {openItem === 'svg' && (
+      <section className="section">
+        <div className="section-head">
+          <h3>SVG logo</h3>
+        </div>
+        <NumField
+          label="Width (mm)"
+          value={svgWidth}
+          min={1}
+          max={1000}
+          step={1}
+          title="Width of the logo on the plate in mm. The height keeps the shape of the logo."
+          onChange={setSvgWidth}
+        />
+        <NumField
+          label="Thickness (mm)"
+          value={svgDepth}
+          min={0.2}
+          max={100}
+          step={0.5}
+          title="Extrusion thickness of the solid in mm"
+          onChange={setSvgDepth}
+        />
+        <button
+          type="button"
+          className="btn wide"
+          disabled={busy}
+          onClick={() => void pickSvg()}
+          title="Pick an SVG logo file and extrude it into a solid"
+        >
+          Import SVG…
+        </button>
+        <p className="muted small">
+          Pick a vector logo file (.svg). Its filled shapes become one solid. Holes in the logo stay open. Lines (strokes),
+          text and pictures in the file are not extruded. Import in the Shape section also reads .svg files, 50 mm wide and
+          3 mm thick.
+        </p>
+      </section>
+      )}
+
       {openItem === 'selection' && (
       <section className="section">
         <div className="section-head">
@@ -915,12 +1006,13 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
                     <button
                       key={c}
                       type="button"
-                      className={`swatch ${!paintErase && paintColor === c ? 'active' : ''}`}
+                      className={`swatch ${!paintSupport && !paintErase && paintColor === c ? 'active' : ''}`}
                       style={{ background: c }}
                       title={c}
                       onClick={() => {
                         setPaintColor(c);
                         setPaintErase(false);
+                        setPaintSupport(null);
                       }}
                     />
                   ))}
@@ -931,30 +1023,74 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
                     type="color"
                     value={paintColor}
                     title="Paint color"
-                    onChange={(e) => setPaintColor(e.target.value)}
+                    onChange={(e) => {
+                      setPaintColor(e.target.value);
+                      setPaintSupport(null);
+                    }}
                   />
                 </label>
                 <div className="seg compact tool-seg">
-                  <button type="button" className={`seg-btn ${!paintErase ? 'active' : ''}`} onClick={() => setPaintErase(false)}>
+                  <button
+                    type="button"
+                    className={`seg-btn ${!paintSupport && !paintErase ? 'active' : ''}`}
+                    onClick={() => {
+                      setPaintSupport(null);
+                      setPaintErase(false);
+                    }}
+                  >
                     Paint
                   </button>
-                  <button type="button" className={`seg-btn ${paintErase ? 'active' : ''}`} onClick={() => setPaintErase(true)}>
+                  <button
+                    type="button"
+                    className={`seg-btn ${!paintSupport && paintErase ? 'active' : ''}`}
+                    onClick={() => {
+                      setPaintSupport(null);
+                      setPaintErase(true);
+                    }}
+                  >
                     Erase
                   </button>
                 </div>
+                <div className="row-label">Support paint</div>
+                <div className="seg compact tool-seg">
+                  <button
+                    type="button"
+                    className={`seg-btn ${paintSupport === 'enforce' ? 'active' : ''}`}
+                    onClick={() => setPaintSupport(paintSupport === 'enforce' ? null : 'enforce')}
+                    title="Force support under the painted faces, even where the overhang angle needs none"
+                  >
+                    Enforce
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${paintSupport === 'block' ? 'active' : ''}`}
+                    onClick={() => setPaintSupport(paintSupport === 'block' ? null : 'block')}
+                    title="Stop support under the painted faces"
+                  >
+                    Block
+                  </button>
+                </div>
+                <p className="muted small">
+                  Enforce paints areas orange and adds supports under them. Block paints areas blue and stops supports
+                  under them. Click the active button again to go back to color paint.
+                </p>
                 <button
                   type="button"
                   className="btn wide subtle"
-                  disabled={!hasSelection || !selected?.paint?.length}
+                  disabled={!hasSelection || (!selected?.paint?.length && !selected?.supportPaint?.length)}
                   onClick={() => selectedId && clearPaint(selectedId)}
-                  title="Remove all paint from the selected model"
+                  title="Remove all color paint and support paint from the selected model"
                 >
                   Clear paint
                 </button>
                 <p className="muted small tool-help">
-                  {paintErase
-                    ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
-                    : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
+                  {paintSupport === 'enforce'
+                    ? 'Click or drag on a model to force support under the painted faces. A click marks the whole flat face.'
+                    : paintSupport === 'block'
+                      ? 'Click or drag on a model to block support under the painted faces. A click marks the whole flat face.'
+                      : paintErase
+                        ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
+                        : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
                 </p>
               </>
             )}
@@ -972,11 +1108,80 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
                   value={directSize}
                   min={0.2}
                   step={0.5}
-                  title="Chamfer size or round radius for an edge in mm"
+                  title="Chamfer size or round radius for a picked edge in mm"
                   onChange={setDirectSize}
                 />
+                <NumField
+                  label="Segments (round)"
+                  value={directSegments}
+                  min={1}
+                  max={32}
+                  step={1}
+                  title="Flat facets in the round arc. 1 is one flat bevel; more segments make a smoother round."
+                  onChange={setDirectSegments}
+                />
+                <NumField
+                  label="Angle limit (°)"
+                  value={directAngle}
+                  min={5}
+                  max={85}
+                  step={1}
+                  title="Edges whose faces meet at a sharper angle than this count as sharp edges. A lower value picks more creases."
+                  onChange={setDirectAngle}
+                />
                 <p className="muted small tool-help">
-                  Click a flat face to extrude it, or an edge to chamfer or round it. Curved rims and linked edges pick the whole edge chain.
+                  Click a flat face to extrude it, or an edge to chamfer or fillet it. Curved rims and linked edges pick the whole edge chain. Shift-click more edges to add them, or Shift-click a picked edge to remove it. The angle limit sets which creases count as edges.
+                </p>
+              </>
+            )}
+            {activeToolKind === 'sculpt' && (
+              <>
+                <div className="field-label">Brush</div>
+                <div className="seg compact tool-seg sculpt-brushes">
+                  {SCULPT_BRUSHES.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className={`seg-btn ${sculptBrush === b.id ? 'active' : ''}`}
+                      aria-pressed={sculptBrush === b.id}
+                      onClick={() => setSculptBrush(b.id as SculptBrush)}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+                <NumField
+                  label="Brush radius (mm)"
+                  value={sculptRadius}
+                  min={1}
+                  max={200}
+                  step={1}
+                  title="Size of the brush circle on the model, in mm"
+                  onChange={setSculptRadius}
+                />
+                <NumField
+                  label="Strength"
+                  value={sculptStrength}
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  title="How far one dab moves the surface. For Grab, 1 follows the pointer and lower values move less. Negative strength pushes in for Inflate and Pinch."
+                  onChange={setSculptStrength}
+                />
+                <NumField
+                  label="Voxel size (mm)"
+                  value={sculptVoxel}
+                  min={0.5}
+                  max={20}
+                  step={0.5}
+                  title="Size of one voxel for the next voxel remesh. Smaller voxels keep finer detail and use more memory."
+                  onChange={setSculptVoxel}
+                />
+                <button type="button" className="btn wide" onClick={remeshSculpt}>
+                  Voxel remesh
+                </button>
+                <p className="muted small tool-help">
+                  Drag on the model to sculpt it. Grab pulls the surface with your drag (Strength 1 follows the pointer). Inflate pushes it out (negative strength pushes in). Flatten presses it to the plane under the cursor. Smooth softens bumps. Pinch pulls the surface toward the brush centre. A ring shows the brush radius on the model. Right-drag turns the view, middle-drag pans and the wheel zooms while sculpt is on. Each dab rebuilds the solid from the voxel grid. One Undo removes the last stroke only and sculpt stays on. After the last stroke, the next Undo brings back the model from before sculpt started. Click Sculpt again to stop.
                 </p>
               </>
             )}
@@ -992,6 +1197,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         </div>
         {!hasSelection && <p className="muted small">Select an object to edit it.</p>}
         <div className="tool-grid">
+          <ActionTile icon="split" label="Split parts" title="Split the model into one object for each separate piece" disabled={!canEdit} onClick={() => selectedId && splitParts(selectedId)} />
           <ActionTile icon="smooth" label="Smooth" title="Soften the surface" disabled={!canEdit} onClick={() => selectedId && smooth(selectedId)} />
           <ActionTile icon="simplify" label="Simplify" title="Reduce triangle count" disabled={!canEdit} onClick={() => selectedId && simplify(selectedId)} />
           <ActionTile icon="drop" label="Drop to bed" title="Move the model down onto the bed" disabled={!canEdit} onClick={() => selectedId && dropToBed(selectedId)} />
@@ -1088,10 +1294,58 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
             </button>
           </div>
         )}
+        {modelAction === 'hollow' && canEdit && (
+          <div className="tool-settings">
+            <div className="tool-settings-head">
+              <span className="tool-settings-title">Hollow</span>
+            </div>
+            <NumField
+              label="Wall thickness (mm)"
+              value={wall}
+              min={0.4}
+              max={100}
+              step={0.2}
+              title="Wall thickness in mm"
+              onChange={setWall}
+            />
+            <NumField
+              label="Drain hole diameter (mm)"
+              value={drainDia}
+              min={0}
+              max={50}
+              step={0.5}
+              title="Diameter of the drain holes through the bottom wall in mm. 0 = no drain holes."
+              onChange={setDrainDia}
+            />
+            <NumField
+              label="Drain holes (1 to 6)"
+              value={drainCount}
+              min={1}
+              max={6}
+              step={1}
+              title="How many drain holes to cut through the bottom wall"
+              onChange={setDrainCount}
+            />
+            <p className="muted small">
+              Drain holes go through the bottom wall into the inside, so liquid resin or loose powder can run out. Set the diameter to 0 for no holes.
+            </p>
+            <button
+              type="button"
+              className="btn primary wide"
+              title="Remove the inside, keep this wall, and add the drain holes"
+              onClick={() =>
+                selectedId &&
+                hollow(selectedId, wall, drainDia > 0 ? { diameter: drainDia, count: drainCount } : undefined)
+              }
+            >
+              Apply
+            </button>
+          </div>
+        )}
         {modelAction === 'combine' && canEdit && (
           <div className="tool-settings">
             <div className="tool-settings-head">
-              <span className="tool-settings-title">Combine shapes</span>
+              <span className="tool-settings-title">Combine</span>
             </div>
             <div className="seg">
               {OPS.map((o) => (
@@ -1105,33 +1359,199 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
                 </button>
               ))}
             </div>
-            <div className="row-label">Shape</div>
+            <div className="row-label">Operand</div>
             <div className="seg">
-              {SHAPES.map((k) => (
-                <button
-                  key={k}
-                  className={`seg-btn ${shape === k ? 'active' : ''}`}
-                  onClick={() => setShape(k)}
-                  disabled={toolActive}
-                >
-                  {SHAPE_LABELS[k]}
-                </button>
-              ))}
+              <button
+                type="button"
+                className={`seg-btn ${operandMode === 'shape' ? 'active' : ''}`}
+                onClick={() => setOperandMode('shape')}
+                disabled={toolActive}
+              >
+                Shape
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${operandMode === 'object' ? 'active' : ''}`}
+                onClick={() => setOperandMode('object')}
+                disabled={toolActive}
+              >
+                Object
+              </button>
             </div>
+            {operandMode === 'shape' ? (
+              <>
+                <div className="row-label">Shape</div>
+                <div className="seg">
+                  {SHAPES.map((k) => (
+                    <button
+                      key={k}
+                      className={`seg-btn ${shape === k ? 'active' : ''}`}
+                      onClick={() => setShape(k)}
+                      disabled={toolActive}
+                    >
+                      {SHAPE_LABELS[k]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : combineOperand ? (
+              <>
+                <div className="row-label">Second object</div>
+                <select
+                  className="combine-select"
+                  value={combineOperand.id}
+                  onChange={(e) => setOperandId(e.target.value)}
+                  disabled={toolActive}
+                  title="Pick the other model to use as the operand"
+                  aria-label="Second object"
+                >
+                  {combineChoices.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <p className="muted small">No other visible model on the plate. Add or show a second model first.</p>
+            )}
             <button
               type="button"
               className="btn primary wide"
+              disabled={operandMode === 'object' && !combineOperand}
+              title={
+                operandMode === 'object'
+                  ? 'Move or turn the second model with the gizmo, then apply the combine'
+                  : 'Place the shape on the model. Move, turn or resize it with the gizmo, then apply the combine'
+              }
               onClick={() => {
                 setModelAction(null);
-                startTool({ kind: 'boolean', shape, op });
+                if (operandMode === 'object' && combineOperand) {
+                  startTool({ kind: 'boolean', shape, op, operandId: combineOperand.id });
+                } else {
+                  startTool({ kind: 'boolean', shape, op });
+                }
               }}
             >
-              Place {SHAPE_LABELS[shape].toLowerCase()} on model
+              {operandMode === 'object' && combineOperand
+                ? `Combine with ${combineOperand.name}`
+                : `Place ${SHAPE_LABELS[shape].toLowerCase()} on model`}
+            </button>
+          </div>
+        )}
+        {modelAction === 'pattern' && canEdit && (
+          <div className="tool-settings">
+            <div className="tool-settings-head">
+              <span className="tool-settings-title">Pattern</span>
+            </div>
+            <div className="seg">
+              <button
+                type="button"
+                className={`seg-btn ${patternMode === 'linear' ? 'active' : ''}`}
+                onClick={() => setPatternMode('linear')}
+              >
+                Linear array
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${patternMode === 'circular' ? 'active' : ''}`}
+                onClick={() => setPatternMode('circular')}
+              >
+                Circular pattern
+              </button>
+            </div>
+            <NumField
+              label="Items (with this one)"
+              value={patternCount}
+              min={2}
+              max={50}
+              step={1}
+              title="Total number of items, including the selected model (2 to 50)"
+              onChange={setPatternCount}
+            />
+            {patternMode === 'linear' ? (
+              <>
+                <NumField
+                  label="Spacing X (mm)"
+                  value={patternDx}
+                  step={5}
+                  title="Distance between copies along X in mm"
+                  onChange={setPatternDx}
+                />
+                <NumField
+                  label="Spacing Y (mm)"
+                  value={patternDy}
+                  step={5}
+                  title="Distance between copies along Y in mm"
+                  onChange={setPatternDy}
+                />
+                <NumField
+                  label="Spacing Z (mm)"
+                  value={patternDz}
+                  step={5}
+                  title="Distance between copies along Z in mm"
+                  onChange={setPatternDz}
+                />
+              </>
+            ) : (
+              <>
+                <NumField
+                  label="Spacing (°)"
+                  value={patternAngle}
+                  min={-360}
+                  max={360}
+                  step={15}
+                  title="Angle between each copy and the one before it, in degrees. 360 divided by the count makes an even full circle."
+                  onChange={setPatternAngle}
+                />
+                <NumField
+                  label="Center X (mm)"
+                  value={patternCx ?? patternBedX / 2}
+                  step={5}
+                  title="X of the turn center on the plate in mm (0 = left edge). Default is the middle of the plate."
+                  onChange={setPatternCx}
+                />
+                <NumField
+                  label="Center Y (mm)"
+                  value={patternCy ?? patternBedY / 2}
+                  step={5}
+                  title="Y of the turn center on the plate in mm (0 = front edge). Default is the middle of the plate."
+                  onChange={setPatternCy}
+                />
+                <p className="muted small">
+                  Copies turn around the center point. 360 ÷ items gives an even full circle; a smaller spacing makes part of a
+                  circle. Negative spacing turns the other way. The model keeps its own place and turn.
+                </p>
+              </>
+            )}
+            <button
+              type="button"
+              className="btn primary wide"
+              title={
+                patternMode === 'linear'
+                  ? 'Duplicate the model along the spacing vector'
+                  : 'Duplicate and turn the model around the center point'
+              }
+              onClick={() =>
+                pattern({
+                  mode: patternMode,
+                  count: patternCount,
+                  dx: patternDx,
+                  dy: patternDy,
+                  dz: patternDz,
+                  angle: patternAngle,
+                  ...(patternMode === 'circular'
+                    ? { cx: patternCx ?? patternBedX / 2, cy: patternCy ?? patternBedY / 2 }
+                    : {}),
+                })
+              }
+            >
+              Apply pattern
             </button>
           </div>
         )}
         <p className="muted small">
-          Hollow, round and chamfer work on one model. Round and chamfer change the outer edges.
+          Hollow, round, chamfer, combine and pattern work on one model. Round and chamfer change the outer edges. Split parts makes one object for each separate piece.
         </p>
       </section>
       )}

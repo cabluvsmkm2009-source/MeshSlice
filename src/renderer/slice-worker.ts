@@ -3,7 +3,7 @@ import { setKernel } from '../core/kernel';
 import { manifoldFromTriangles } from '../core/stl';
 import { slice, type SliceStats } from '../core/slicer';
 import type { HeightRange, ObjectSettings, PrintSettings } from '../core/types';
-import type { PaintTriangles } from '../core/paint';
+import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
 
 interface MeshData {
   positions: Float32Array;
@@ -21,6 +21,7 @@ interface SliceRequest {
       heightRanges?: HeightRange[];
       color?: string;
       paint?: PaintTriangles[];
+      supportPaint?: SupportPaintGroup[];
     }
   )[];
   blockers: MeshData[];
@@ -61,6 +62,7 @@ self.onmessage = async (e: MessageEvent<SliceRequest>) => {
         heightRanges: o.heightRanges,
         color: o.color,
         paint: o.paint,
+        supportPaint: o.supportPaint,
       };
     });
     const blockers = req.blockers.map((b) => {

@@ -2,6 +2,8 @@
 import type { Manifold } from 'manifold-3d';
 import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
 import type { SharpEdge } from '../core/direct';
+import type { SupportPaintMode } from '../core/paint';
+import type { SculptBrush } from '../core/sculpt';
 import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
 import type { SliceStats } from '../core/slicer';
@@ -45,6 +47,8 @@ export interface SceneObject {
   blocker?: boolean;
   /** Painted areas with their own color (local space triangles, same units as the manifold). */
   paint?: { color: string; positions: Float32Array }[];
+  /** Support enforcer and blocker paint (local space triangles). Enforce adds support below the faces; block removes it. */
+  supportPaint?: { mode: SupportPaintMode; positions: Float32Array }[];
   /** Solid before the first direct edit, in the base frame. Kept while the feature list exists. */
   base?: Manifold;
   /** Direct edits in order. Changing an amount rebuilds the shape from `base`. */
@@ -69,21 +73,50 @@ export type DirectFeature =
       amount: number;
       /** Edge or edge chain in base-frame coordinates. */
       edges: SharpEdge[];
+      /** Round only: facets in the round arc (1 to 32). */
+      segments?: number;
     };
+
+/** Options for the Pattern tool: a row of copies or a ring of copies around the plate middle. */
+export interface PatternOptions {
+  mode: 'linear' | 'circular';
+  /** Total number of items, including the selected one (2 to 50). */
+  count: number;
+  /** Linear mode: spacing between copies in mm on X, Y and Z. */
+  dx: number;
+  dy: number;
+  dz: number;
+  /** Circular mode: angle between two copies in degrees (-360 to 360, not zero). 360 / count makes an even full circle. */
+  angle: number;
+  /** Circular mode: X of the turn center on the plate in mm. Missing = middle of the plate. */
+  cx?: number;
+  /** Circular mode: Y of the turn center on the plate in mm. Missing = middle of the plate. */
+  cy?: number;
+}
 
 /** Which half of a plane cut to keep: both, the + side (arrow side) or the - side. */
 export type CutKeep = 'both' | 'pos' | 'neg';
 
 export type Tool =
   | null
-  | { kind: 'boolean'; shape: ShapeKind; op: BoolOp }
+  | { kind: 'boolean'; shape: ShapeKind; op: BoolOp; operandId?: string }
   | { kind: 'cut'; keep?: CutKeep }
   | { kind: 'blocker' }
   | { kind: 'layflat' }
   | { kind: 'measure' }
   | { kind: 'sketch' }
-  | { kind: 'paint'; erase: boolean }
-  | { kind: 'direct' };
+  | { kind: 'paint'; erase: boolean; support?: SupportPaintMode | null }
+  | { kind: 'direct' }
+  | { kind: 'sculpt' };
+
+/** One pointer event from the 3D view while the sculpt tool is on. Points are in plate coordinates. */
+export interface SculptPointer {
+  phase: 'start' | 'move' | 'end';
+  point: Vec3 | null;
+  normal: Vec3 | null;
+  /** Drag vector in mm for the Grab brush. */
+  delta: Vec3 | null;
+}
 
 export type DirectEditOp = 'extrude' | 'chamfer' | 'round';
 
@@ -174,6 +207,8 @@ export interface AppState {
   previewLayer: number;
   /** Feature types (skirt, brim, travel, ...) hidden in the preview. */
   hiddenFeatures: Feature[];
+  /** Show the dim outline of the path that is not printed yet during the print simulation. */
+  showGhost: boolean;
   /** Print simulation: true while the simulation controls are active. */
   simulating: boolean;
   simPlaying: boolean;
@@ -256,14 +291,28 @@ export interface AppState {
   paintColor: string;
   /** Paint tool mode: true removes paint. Kept while the tool is off. */
   paintErase: boolean;
+  /** Paint tool support mode: 'enforce' or 'block' paints support modifiers instead of color. null = color paint. */
+  paintSupport: SupportPaintMode | null;
   /** Height of the extruded sketch in mm. */
   sketchHeight: number;
   /** Extrude distance for the Face & edge tool in mm. Negative pushes a face in. */
   directDist: number;
   /** Chamfer size or round radius for the Face & edge tool in mm. */
   directSize: number;
+  /** Facets in the round arc for the Face & edge tool (1 to 32). */
+  directSegments: number;
+  /** Angle limit in degrees for sharp edge picking in the Face & edge tool (5 to 85). */
+  directAngle: number;
   /** Face or edge picked with the Face & edge tool. */
   directSelection: DirectSelection | null;
+  /** Active brush of the sculpt tool. */
+  sculptBrush: SculptBrush;
+  /** Brush radius of the sculpt tool in mm. */
+  sculptRadius: number;
+  /** Brush strength of the sculpt tool (-1 to 1). Negative strength pushes in for Inflate and Pinch. */
+  sculptStrength: number;
+  /** Voxel size of the sculpt remesh in mm (0.5 to 20). */
+  sculptVoxel: number;
 
   setNotice: (n: Notice | null) => void;
   setSettings: (patch: Partial<PrintSettings>) => void;
@@ -296,6 +345,8 @@ export interface AppState {
   importFiles: (files: { name: string; ext: string; data: Uint8Array; path?: string }[]) => Promise<void>;
   /** Open a 3MF project file (plates, colors, paint and settings) as the current project. */
   import3mfProject: (file: { name: string; data: Uint8Array }, parsed?: ThreeMfImport) => Promise<void>;
+  /** Import an SVG logo as one extruded solid, scaled to the given width and thickness in mm. */
+  importSvg: (file: { name: string; data: Uint8Array }, width: number, depth: number) => Promise<void>;
   updateTransform: (id: string, patch: Partial<Pick<SceneObject, 'position' | 'rotation' | 'scale'>>) => void;
   updateTransforms: (updates: TransformUpdate[]) => void;
   toggleVisible: (id: string) => void;
@@ -309,10 +360,14 @@ export interface AppState {
   smooth: (id: string) => void;
   simplify: (id: string) => void;
   mirror: (id: string, axis: 0 | 1 | 2) => void;
+  /** Add copies of the selected model in a row or a ring around the plate middle. */
+  pattern: (opts: PatternOptions) => void;
+  /** Split the selected model into one object for each separate piece. */
+  splitParts: (id: string) => void;
   startTool: (tool: Tool) => void;
   cancelTool: () => void;
   /** Pick the face or edge under the pointer for the Face & edge tool. null clears the pick. */
-  pickDirect: (objectId: string | null, faceIndex: number, point: Vec3, preferEdge: boolean) => void;
+  pickDirect: (objectId: string | null, faceIndex: number, point: Vec3, preferEdge: boolean, additive?: boolean) => void;
   clearDirectSelection: () => void;
   /** Apply one direct edit to the picked face or edge. Positive extrude goes out, negative goes in. */
   applyDirectEdit: (op: DirectEditOp, amount: number) => void;
@@ -341,7 +396,7 @@ export interface AppState {
   removeFont: (id: string) => Promise<void>;
   addTextObject: (text: string, height: number, depth: number, fontId?: string) => Promise<void>;
   embossText: (id: string, text: string, height: number, depth: number, fontId?: string) => Promise<void>;
-  hollow: (id: string, wall: number) => Promise<void>;
+  hollow: (id: string, wall: number, drain?: { diameter: number; count?: number }) => Promise<void>;
   fillet: (id: string, radius: number) => Promise<void>;
   chamfer: (id: string, size: number) => Promise<void>;
   layFlat: (id: string, normal: Vec3) => void;
@@ -352,15 +407,41 @@ export interface AppState {
   setPaintColor: (color: string) => void;
   /** Switch the paint tool between paint and erase. Updates a running paint tool. */
   setPaintErase: (erase: boolean) => void;
+  /** Switch the paint tool to support enforcer or blocker paint, or null for color paint. Updates a running paint tool. */
+  setPaintSupport: (mode: SupportPaintMode | null) => void;
   /** Set the sketch height in mm (0.2 to 1000). */
   setSketchHeight: (v: number) => void;
+  /** Pick the active sculpt brush. */
+  setSculptBrush: (b: SculptBrush) => void;
+  /** Set the sculpt brush radius in mm (1 to 200). */
+  setSculptRadius: (v: number) => void;
+  /** Set the sculpt brush strength (-1 to 1). */
+  setSculptStrength: (v: number) => void;
+  /** Set the voxel size in mm for the next voxel remesh (0.5 to 20). */
+  setSculptVoxel: (v: number) => void;
+  /** Voxel remesh the sculpted model again at the current voxel size. */
+  remeshSculpt: () => void;
+  /** Pointer event from the 3D view in sculpt mode: one dab or a grab drag. */
+  sculptPointer: (p: SculptPointer) => void;
   /** Set the Face & edge extrude distance in mm. */
   setDirectDist: (v: number) => void;
   /** Set the Face & edge edge size in mm (0.2 or more). */
   setDirectSize: (v: number) => void;
+  /** Set the number of facets in a round edge arc (1 to 32). */
+  setDirectSegments: (v: number) => void;
+  /** Set the sharp edge angle limit in degrees (5 to 85). */
+  setDirectAngle: (v: number) => void;
   /** Paint or erase triangles on an object (9 local-space numbers each). One stroke is one undo step. */
   paintTriangles: (id: string, tris: ArrayLike<number>, color: string, erase?: boolean, stroke?: number | string) => void;
-  /** Remove all paint from an object. */
+  /** Paint or erase support enforcer or blocker paint on triangles (9 local-space numbers each). One stroke is one undo step. */
+  paintSupportTriangles: (
+    id: string,
+    tris: ArrayLike<number>,
+    mode: SupportPaintMode,
+    erase?: boolean,
+    stroke?: number | string,
+  ) => void;
+  /** Remove all paint and support paint from an object. */
   clearPaint: (id: string) => void;
   extrudeSketch: (height: number) => void;
   alignSelection: (axis: 0 | 1 | 2) => void;
@@ -431,5 +512,6 @@ export interface AppState {
   advanceSimulation: (dtSec: number) => void;
   /** Show or hide one feature type in the preview. */
   toggleFeature: (f: Feature) => void;
+  setShowGhost: (v: boolean) => void;
 }
 

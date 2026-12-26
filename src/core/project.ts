@@ -27,6 +27,8 @@ export interface ProjectObjectRecord {
   blocker?: boolean;
   /** Painted areas that use another color than the object (local geometry, base64 STL). */
   paint?: { color: string; stl: string }[];
+  /** Support enforcer and blocker paint (local geometry, base64 STL). */
+  supportPaint?: { mode: 'enforce' | 'block'; stl: string }[];
   /** Binary STL of the local geometry, base64 encoded. */
   stl: string;
 }
@@ -64,6 +66,8 @@ export interface ProjectObjectInput {
   blocker?: boolean;
   /** Painted areas with their own color (local space triangles). */
   paint?: { color: string; positions: Float32Array }[];
+  /** Support enforcer and blocker paint (local space triangles). */
+  supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[];
 }
 
 export type LoadedProjectObject = ProjectObjectInput;
@@ -238,6 +242,14 @@ function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
     ...(o.paint && o.paint.length
       ? { paint: o.paint.map((g) => ({ color: g.color, stl: bytesToBase64(trianglesToBinarySTL(g.positions)) })) }
       : {}),
+    ...(o.supportPaint && o.supportPaint.length
+      ? {
+          supportPaint: o.supportPaint.map((g) => ({
+            mode: g.mode,
+            stl: bytesToBase64(trianglesToBinarySTL(g.positions)),
+          })),
+        }
+      : {}),
     stl: bytesToBase64(manifoldsToBinarySTL([o.manifold])),
   };
 }
@@ -286,6 +298,25 @@ function readPaint(raw: unknown): { color: string; positions: Float32Array }[] |
   return out.length ? out : undefined;
 }
 
+function readSupportPaint(raw: unknown): { mode: 'enforce' | 'block'; positions: Float32Array }[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: { mode: 'enforce' | 'block'; positions: Float32Array }[] = [];
+  for (const g of raw) {
+    if (!g || typeof g !== 'object') continue;
+    const rec = g as Record<string, unknown>;
+    if (typeof rec.stl !== 'string') continue;
+    if (rec.mode !== 'enforce' && rec.mode !== 'block') continue;
+    try {
+      const positions = stlToPositions(base64ToBytes(rec.stl));
+      if (positions.length < 9) continue;
+      out.push({ mode: rec.mode, positions });
+    } catch {
+      continue;
+    }
+  }
+  return out.length ? out : undefined;
+}
+
 /** Read the scene objects of one plate from an untrusted project file value. Throws clear errors. */
 function readProjectObjects(raw: unknown): LoadedProjectObject[] {
   if (!Array.isArray(raw)) throw new Error('The project file has no object list.');
@@ -303,6 +334,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
     const objectSettings = sanitizeObjectSettings(po.settings);
     const heightRanges = sanitizeHeightRanges(po.heightRanges);
     const paint = readPaint(po.paint);
+    const supportPaint = readSupportPaint(po.supportPaint);
     objects.push({
       id,
       name: String(po.name ?? 'Object'),
@@ -315,6 +347,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
       ...(objectSettings ? { settings: objectSettings } : {}),
       ...(heightRanges ? { heightRanges } : {}),
       ...(paint ? { paint } : {}),
+      ...(supportPaint ? { supportPaint } : {}),
       ...(po.blocker === true ? { blocker: true } : {}),
     });
   }

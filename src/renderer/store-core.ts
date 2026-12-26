@@ -14,6 +14,7 @@ import {
   SIM_OFF,
 } from './store-types';
 import { staleSlice } from './store-helpers';
+import { clearSculptSession } from './store-tools';
 
 type CreateFn = StateCreator<AppState, [], [], AppState>;
 type StoreSet = Parameters<CreateFn>[0];
@@ -139,7 +140,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
         const cy = (bb.min[1] + bb.max[1]) / 2;
         const minZ = bb.min[2];
         // The geometry changed shape, so old painted areas no longer fit it.
-        const { paint: _paint, base: _base, features: _features, featureOrigin: _origin, ...rest } = o;
+        const { paint: _paint, supportPaint: _supportPaint, base: _base, features: _features, featureOrigin: _origin, ...rest } = o;
         return {
           ...rest,
           manifold: world.translate([-cx, -cy, -minZ]),
@@ -162,6 +163,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     const activePlateId = loaded.activePlate?.id ?? plateUid();
     const activePlateName = loaded.activePlate?.name ?? 'Plate 1';
     resetCoalesce();
+    clearSculptSession();
     const firstId = objects.length ? objects[0].id : null;
     set({
       objects,

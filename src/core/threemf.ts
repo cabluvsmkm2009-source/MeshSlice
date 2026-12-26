@@ -11,6 +11,12 @@ export interface ThreeMfPaintGroup {
   positions: Float32Array;
 }
 
+export interface ThreeMfSupportGroup {
+  mode: 'enforce' | 'block';
+  /** World-space triangles with this support paint (9 floats per triangle). */
+  positions: Float32Array;
+}
+
 export interface ThreeMfObject {
   name: string;
   color: string;
@@ -18,6 +24,8 @@ export interface ThreeMfObject {
   positions: Float32Array;
   /** Painted areas with a color other than the object color. */
   paint: ThreeMfPaintGroup[];
+  /** Support enforcer (add support) and blocker (stop support) painted areas. */
+  supportPaint: ThreeMfSupportGroup[];
   /** Object settings from the file (only the fields the file sets). */
   settings?: Partial<ObjectSettings>;
   /** 0-based plate index. */
@@ -244,6 +252,8 @@ interface RawMeshDef {
   triIds: Uint32Array;
   /** Raw paint strings, by original triangle index. */
   paint?: Map<number, string>;
+  /** Raw support paint strings, by original triangle index. */
+  support?: Map<number, string>;
   /** Material color by original triangle index (null = object color). */
   colors?: (string | null)[];
   color: string | null;
@@ -340,6 +350,7 @@ function parseModelXml(filePath: string, xml: string): RawModel {
       const tris: number[] = [];
       const triIds: number[] = [];
       let paint: Map<number, string> | undefined;
+      let support: Map<number, string> | undefined;
       let colors: (string | null)[] | undefined;
       let triIndex = 0;
       for (const tm of tSec.matchAll(new RegExp(`<triangle\\b${TAG_ATTRS}\\/?>`, 'g'))) {
@@ -356,6 +367,12 @@ function parseModelXml(filePath: string, xml: string): RawModel {
             if (!paint) paint = new Map();
             paint.set(triIndex, p);
           }
+          // Support paint: Bambu/Orca `paint_supports`, PrusaSlicer `slic3rpe:custom_supports`.
+          const s = attr(a, 'paint_supports') ?? attr(a, 'custom_supports');
+          if (s) {
+            if (!support) support = new Map();
+            support.set(triIndex, s);
+          }
           if (objColor || a.pid !== undefined) {
             if (!colors) colors = [];
             colors[triIndex] = resolveColor(a.pid ?? b.attrs.pid, a.pindex ?? b.attrs.pindex) ?? objColor;
@@ -368,6 +385,7 @@ function parseModelXml(filePath: string, xml: string): RawModel {
         tris: Uint32Array.from(tris),
         triIds: Uint32Array.from(triIds),
         ...(paint ? { paint } : {}),
+        ...(support ? { support } : {}),
         ...(colors ? { colors } : {}),
         color: objColor,
       };
@@ -634,7 +652,16 @@ interface FlatTriangles {
   srcTri: number[];
   part: string[];
   paint: (string | undefined)[];
+  support: (string | undefined)[];
   color: (string | null)[];
+}
+
+/** Support paint state from a triangle paint string: 1 or 4 = enforcer, 2 or 8 = blocker. */
+export function decodeSupportState(value: string): 'enforce' | 'block' | null {
+  const state = decodePaintState(value);
+  if (state === 1) return 'enforce';
+  if (state === 2) return 'block';
+  return null;
 }
 
 function addMesh(file: RawModel, object: RawObjectDef, xf: Affine, out: FlatTriangles): void {
@@ -655,6 +682,7 @@ function addMesh(file: RawModel, object: RawObjectDef, xf: Affine, out: FlatTria
     out.srcTri.push(origTri);
     out.part.push(object.id);
     out.paint.push(mesh.paint?.get(origTri));
+    out.support.push(mesh.support?.get(origTri));
     out.color.push(mesh.colors ? (mesh.colors[origTri] ?? mesh.color) : mesh.color);
   }
 }
@@ -849,6 +877,7 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
     const [ox, oy] = plateOrigin(plate);
     const positions = new Float32Array(keep.length * 9);
     const paintGroups = new Map<string, number[]>();
+    const supportGroups = new Map<'enforce' | 'block', number[]>();
     for (let j = 0; j < keep.length; j++) {
       const k = keep[j];
       const src = k * 9;
@@ -867,12 +896,22 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
         }
         for (let n = 0; n < 9; n++) list.push(positions[dst + n]);
       }
+      const supportMode = decodeSupportState(flat.support[k] ?? '');
+      if (supportMode) {
+        let list = supportGroups.get(supportMode);
+        if (!list) {
+          list = [];
+          supportGroups.set(supportMode, list);
+        }
+        for (let n = 0; n < 9; n++) list.push(positions[dst + n]);
+      }
     }
     objects.push({
       name: meta.name,
       color: base,
       positions,
       paint: [...paintGroups].map(([color, list]) => ({ color, positions: Float32Array.from(list) })),
+      supportPaint: [...supportGroups].map(([mode, list]) => ({ mode, positions: Float32Array.from(list) })),
       ...(Object.keys(meta.settings).length ? { settings: meta.settings } : {}),
       plate,
     });
@@ -881,7 +920,7 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
   for (const item of items) {
     instances.set(item.objectid, (instances.get(item.objectid) ?? 0) + 1);
     const instanceIndex = (instances.get(item.objectid) ?? 1) - 1;
-    const flat: FlatTriangles = { coords: [], srcTri: [], part: [], paint: [], color: [] };
+    const flat: FlatTriangles = { coords: [], srcTri: [], part: [], paint: [], support: [], color: [] };
     const top = flattenItem(main, item, (p) => loadModel(p), flat);
     if (!top) continue;
     const count = flat.srcTri.length;

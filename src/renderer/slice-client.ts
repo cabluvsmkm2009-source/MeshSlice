@@ -1,7 +1,7 @@
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import type { SliceStats } from '../core/slicer';
 import type { HeightRange, ObjectSettings, PrintSettings } from '../core/types';
-import type { PaintTriangles } from '../core/paint';
+import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
 import { createWorkerRpc, WORKER_UNAVAILABLE, type WorkerReply } from './worker-rpc';
 
 export { WORKER_UNAVAILABLE };
@@ -20,6 +20,7 @@ export interface SliceJob {
       heightRanges?: HeightRange[];
       color?: string;
       paint?: PaintTriangles[];
+      supportPaint?: SupportPaintGroup[];
     }
   )[];
   blockers: MeshData[];
@@ -38,6 +39,7 @@ const rpc = createWorkerRpc<SliceJob, SliceReply>(
     for (const o of job.objects) {
       transfer.push(o.positions.buffer, o.indices.buffer);
       for (const g of o.paint ?? []) transfer.push(g.positions.buffer);
+      for (const g of o.supportPaint ?? []) transfer.push(g.positions.buffer);
     }
     for (const b of job.blockers) transfer.push(b.positions.buffer, b.indices.buffer);
     return { message: { wasmUrl, ...job }, transfer };

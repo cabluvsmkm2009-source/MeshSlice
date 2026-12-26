@@ -74,6 +74,8 @@ export function PreviewPanel() {
   const setLayer = useStore((s) => s.setPreviewLayer);
   const hiddenFeatures = useStore((s) => s.hiddenFeatures);
   const toggleFeature = useStore((s) => s.toggleFeature);
+  const showGhost = useStore((s) => s.showGhost);
+  const setShowGhost = useStore((s) => s.setShowGhost);
   const stats = useStore((s) => s.sliceStats);
   const source = useStore((s) => s.sliceSource);
   const simulating = useStore((s) => s.simulating);
@@ -272,7 +274,13 @@ export function PreviewPanel() {
               Stop
             </button>
           </div>
-          <p className="muted small sim-hint">Orange dot: nozzle. Green dot: layer start. Dim lines are not printed yet.</p>
+          <label className="check-line">
+            <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} />
+            Show unprinted outline (dim)
+          </label>
+          <p className="muted small sim-hint">
+            Orange dot: nozzle. Green dot: layer start.{showGhost ? ' Dim lines are not printed yet.' : ' Only printed lines are shown.'}
+          </p>
         </div>
       ) : (
         <div className="sim-box sim-idle">

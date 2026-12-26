@@ -3,6 +3,7 @@ import type { Manifold } from 'manifold-3d';
 import { solidFromTriangles } from '../core/repair';
 import { isStepExt, type StepPart } from '../core/step';
 import { isScadExt } from '../core/scad';
+import { SVG_DEFAULT_DEPTH, SVG_DEFAULT_WIDTH, svgToManifold } from '../core/svg';
 import { type LoadedProject } from '../core/project';
 import {
   DEFAULT_SETTINGS,
@@ -29,7 +30,7 @@ import { repairSummary, sceneObjectFrom3mf } from './store-helpers';
 import { clearRecoveryCopy } from './recovery';
 import type { StoreApi } from './store-core';
 
-export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'importFiles' | 'import3mfProject'> {
+export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'importFiles' | 'import3mfProject' | 'importSvg'> {
   const { set, get, placeAtCenter, addObjects, applyLoaded } = c;
   return {
     addShape: (kind) => {
@@ -106,6 +107,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           if (!parsed) continue;
           const objs: SceneObject[] = [];
           let paints = 0;
+          let supports = 0;
           for (const o of parsed.objects) {
             try {
               const solid = solidFromTriangles(o.positions);
@@ -131,6 +133,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
                 if ((Object.keys(baseObj) as (keyof ObjectSettings)[]).some((k) => merged[k] !== baseObj[k])) obj.settings = merged;
               }
               paints += obj.paint?.length ?? 0;
+              supports += obj.supportPaint?.length ?? 0;
               objs.push(obj);
             } catch (err) {
               errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
@@ -156,6 +159,30 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
             for (const o of objs) o.position = [o.position[0] + dx, o.position[1] + dy, o.position[2] - minZ];
             added.push(...objs);
             if (paints > 0) noteParts.push(`${paints} paint color${paints === 1 ? '' : 's'} kept`);
+            if (supports > 0) noteParts.push(`${supports} support paint area${supports === 1 ? '' : 's'} kept`);
+          }
+          continue;
+        }
+        if (ext === 'svg') {
+          // SVG logos become one extruded solid with the default width and thickness.
+          try {
+            const solid = svgToManifold(new TextDecoder().decode(f.data), {
+              width: SVG_DEFAULT_WIDTH,
+              depth: SVG_DEFAULT_DEPTH,
+            });
+            const live = get();
+            const bb = solid.boundingBox();
+            if (bb.max[0] - bb.min[0] > live.settings.bedX || bb.max[1] - bb.min[1] > live.settings.bedY) {
+              solid.delete();
+              errors.push(`${f.name}: larger than the build volume. Make the logo smaller in a vector editor.`);
+              continue;
+            }
+            const color = PALETTE[(live.objects.length + added.length) % PALETTE.length];
+            const obj: SceneObject = objectFromWorld(f.name.replace(/\.[^.]+$/, '') || 'Logo', solid, color, uid());
+            obj.position = [live.settings.bedX / 2, live.settings.bedY / 2, 0];
+            added.push(obj);
+          } catch (err) {
+            errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
           }
           continue;
         }
@@ -263,6 +290,35 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
       }
     },
 
+    importSvg: async (file, width, depth) => {
+      try {
+        const solid = svgToManifold(new TextDecoder().decode(file.data), { width, depth });
+        const st = get();
+        const bb = solid.boundingBox();
+        if (
+          bb.max[0] - bb.min[0] > st.settings.bedX ||
+          bb.max[1] - bb.min[1] > st.settings.bedY ||
+          bb.max[2] - bb.min[2] > st.settings.bedZ
+        ) {
+          solid.delete();
+          throw new Error(
+            `The logo is larger than the build volume (${st.settings.bedX} × ${st.settings.bedY} × ${st.settings.bedZ} mm). Use a smaller width or thickness.`,
+          );
+        }
+        const color = PALETTE[st.objects.length % PALETTE.length];
+        const obj: SceneObject = objectFromWorld(file.name.replace(/\.[^.]+$/, '') || 'Logo', solid, color, uid());
+        obj.position = placeAtCenter(st, st.objects.length);
+        addObjects(st, [obj], {
+          notice: {
+            kind: 'info',
+            text: `Imported ${file.name} as a solid, ${Math.round(width * 10) / 10} mm wide and ${Math.round(depth * 100) / 100} mm thick.`,
+          },
+        });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Could not import the SVG file.' } });
+      }
+    },
+
     import3mfProject: async (file, parsedInput) => {
       try {
         const st = get();
@@ -273,6 +329,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
         const byPlate: SceneObject[][] = plateList.map(() => []);
         const errors: string[] = [];
         let paintCount = 0;
+        let supportCount = 0;
         for (const o of data.objects) {
           const solid = solidFromTriangles(o.positions);
           if (!solid) {
@@ -286,6 +343,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
             if ((Object.keys(baseObj) as (keyof ObjectSettings)[]).some((k) => merged[k] !== baseObj[k])) obj.settings = merged;
           }
           paintCount += obj.paint?.length ?? 0;
+          supportCount += obj.supportPaint?.length ?? 0;
           byPlate[Math.min(Math.max(0, Math.floor(o.plate)), byPlate.length - 1)].push(obj);
         }
         const total = byPlate.reduce((n, list) => n + list.length, 0);
@@ -305,6 +363,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
         };
         const bits = [`${plateList.length} plate${plateList.length === 1 ? '' : 's'}`, `${total} object${total === 1 ? '' : 's'}`];
         if (paintCount) bits.push(`${paintCount} paint color${paintCount === 1 ? '' : 's'}`);
+        if (supportCount) bits.push(`${supportCount} support paint area${supportCount === 1 ? '' : 's'}`);
         if (Object.keys(data.settings).length) bits.push('settings');
         applyLoaded(loaded, {
           projectName: file.name.replace(/^.*[\\/]/, '').replace(/\.(3mf|meshslice|json)$/i, '') || 'project',

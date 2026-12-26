@@ -1,5 +1,5 @@
 import type { ExternalEngine, ObjectSettings, PrintSettings } from '../core/types';
-import type { PaintTriangles } from '../core/paint';
+import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
 import type { StepPart } from '../core/step';
 
 export interface OpenedFile {
@@ -67,6 +67,8 @@ export interface ExternalSliceRequest {
     color?: string;
     /** Painted faces in the same coordinates as the STL, each group with its own color. */
     paint?: PaintTriangles[];
+    /** Support enforcer and blocker paint in the same coordinates as the STL. */
+    supportPaint?: SupportPaintGroup[];
   }[];
   blockers: Uint8Array[];
   settings: PrintSettings;
@@ -253,6 +255,8 @@ export interface Export3mfRequest {
     color?: string;
     /** Painted faces in the same coordinates as the STL, each group with its own color. */
     paint?: PaintTriangles[];
+    /** Support enforcer and blocker paint in the same coordinates as the STL. */
+    supportPaint?: SupportPaintGroup[];
   }[];
   settings: PrintSettings;
 }
@@ -347,6 +351,8 @@ export interface FontFile {
 
 export interface MeshSliceApi {
   openModels(): Promise<OpenedFile[]>;
+  /** Pick one .svg logo file to extrude into a solid. */
+  openSvg(): Promise<OpenedFile[]>;
   /** Pick one .scad file to render with OpenSCAD. */
   openScad(): Promise<OpenedFile[]>;
   /** Check the OpenSCAD program (the given path first, then the usual install places) and read its version. */

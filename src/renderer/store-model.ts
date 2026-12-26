@@ -1,12 +1,19 @@
 // Store actions for model transforms, paint, copy, arrange and simple shape edits.
+import { Euler, Quaternion, Vector3 } from 'three';
+import type { Manifold } from 'manifold-3d';
 import {
   type Vec3,
 } from '../core/types';
-import { changePaint, normalizeHex } from '../core/paint';
+import { changePaint, changeSupportPaint, normalizeHex, triangleKey, type SupportPaintMode } from '../core/paint';
 import {
+  objectFromWorld,
   worldManifold,
+  worldPaint,
+  worldSupportPaint,
+  worldTrianglePositions,
 } from './scene';
 import {
+  PALETTE,
   uid,
   type AppState,
   type SceneObject,
@@ -18,7 +25,7 @@ import {
 } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'mirror'> {
+export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'mirror' | 'pattern' | 'splitParts'> {
   const { set, get, hist, editObjects, replaceWorld } = c;
   const selectedObject = (): SceneObject | undefined => {
     const st = get();
@@ -102,13 +109,36 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         );
       }),
 
+    paintSupportTriangles: (id, tris, mode, erase = false, stroke) =>
+      set((st) => {
+        const obj = st.objects.find((o) => o.id === id);
+        if (!obj || obj.blocker || tris.length < 9 || tris.length % 9 !== 0) return {};
+        if (mode !== ('enforce' as SupportPaintMode) && mode !== ('block' as SupportPaintMode)) return {};
+        for (let i = 0; i < tris.length; i++) if (!Number.isFinite(tris[i])) return {};
+        const target: SupportPaintMode | null = erase ? null : mode;
+        const supportPaint = changeSupportPaint(obj.supportPaint, tris, target);
+        if (supportPaint === null) return {};
+        return editObjects(
+          st,
+          (o) => {
+            if (o.id !== id) return o;
+            if (supportPaint) return { ...o, supportPaint };
+            const { supportPaint: _supportPaint, ...rest } = o;
+            return rest;
+          },
+          stroke === undefined ? '' : `spaint:${id}:${stroke}`,
+          {},
+          stroke !== undefined,
+        );
+      }),
+
     clearPaint: (id) =>
       set((st) => {
         const obj = st.objects.find((o) => o.id === id);
-        if (!obj || !obj.paint?.length) return {};
+        if (!obj || (!obj.paint?.length && !obj.supportPaint?.length)) return {};
         return editObjects(st, (o) => {
           if (o.id !== id) return o;
-          const { paint: _paint, ...rest } = o;
+          const { paint: _paint, supportPaint: _supportPaint, ...rest } = o;
           return rest;
         });
       }),
@@ -159,10 +189,156 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         selectedIds: copies.map((c) => c.id),
         selectedId: last.id,
         directSelection: null,
+        notice: { kind: 'info', text: `Added ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}.` },
       });
     },
 
     duplicate: (id) => get().duplicateMany([id]),
+
+    pattern: (opts) => {
+      const st = get();
+      const src = st.objects.find((o) => o.id === st.selectedId);
+      if (!src || src.blocker) return;
+      const count = Math.round(opts.count);
+      if (!Number.isFinite(opts.count) || count < 2 || count > 50) {
+        set({ notice: { kind: 'error', text: 'Enter a count of 2 to 50 items.' } });
+        return;
+      }
+      const copies: SceneObject[] = [];
+      if (opts.mode === 'linear') {
+        const dx = opts.dx, dy = opts.dy, dz = opts.dz;
+        if (![dx, dy, dz].every(Number.isFinite) || (dx === 0 && dy === 0 && dz === 0)) {
+          set({ notice: { kind: 'error', text: 'Enter a spacing that is not zero.' } });
+          return;
+        }
+        for (let i = 1; i < count; i++) {
+          copies.push({
+            ...moveFeatureOrigin(src, dx * i, dy * i, dz * i),
+            id: uid(),
+            name: `${src.name} ${i + 1}`,
+            manifold: src.manifold,
+            position: [src.position[0] + dx * i, src.position[1] + dy * i, src.position[2] + dz * i] as Vec3,
+            rotation: [...src.rotation] as Vec3,
+            scale: [...src.scale] as Vec3,
+          });
+        }
+      } else {
+        // Spacing is the angle between two copies. 360 / count fills a full circle.
+        const step = opts.angle;
+        if (!Number.isFinite(step) || step === 0 || Math.abs(step) > 360) {
+          set({ notice: { kind: 'error', text: 'Enter a spacing angle from -360 to 360 degrees that is not zero.' } });
+          return;
+        }
+        const cx = opts.cx ?? st.settings.bedX / 2;
+        const cy = opts.cy ?? st.settings.bedY / 2;
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+          set({ notice: { kind: 'error', text: 'Enter a center point for the circular pattern.' } });
+          return;
+        }
+        const baseQ = new Quaternion().setFromEuler(
+          new Euler(src.rotation[0] * (Math.PI / 180), src.rotation[1] * (Math.PI / 180), src.rotation[2] * (Math.PI / 180), 'XYZ'),
+        );
+        for (let i = 1; i < count; i++) {
+          const rad = (step * i) * (Math.PI / 180);
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          const ox = src.position[0] - cx;
+          const oy = src.position[1] - cy;
+          const rx = cx + ox * cos - oy * sin;
+          const ry = cy + ox * sin + oy * cos;
+          const q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), rad).multiply(baseQ);
+          const e = new Euler().setFromQuaternion(q, 'XYZ');
+          const rotation: Vec3 = [e.x * (180 / Math.PI), e.y * (180 / Math.PI), e.z * (180 / Math.PI)];
+          // A turned copy cannot keep the feature list in the base frame, so it starts fresh.
+          copies.push({
+            ...stripFeatureFields(src),
+            id: uid(),
+            name: `${src.name} ${i + 1}`,
+            manifold: src.manifold,
+            position: [rx, ry, src.position[2]] as Vec3,
+            rotation,
+            scale: [...src.scale] as Vec3,
+          });
+        }
+      }
+      const last = copies[copies.length - 1];
+      set({
+        ...hist(st),
+        ...staleSlice(st),
+        objects: [...st.objects, ...copies],
+        selectedIds: copies.map((c) => c.id),
+        selectedId: last.id,
+        directSelection: null,
+        notice: { kind: 'info', text: `Added ${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}.` },
+      });
+    },
+
+    splitParts: (id) => {
+      const st = get();
+      const obj = st.objects.find((o) => o.id === id);
+      if (!obj || obj.blocker) return;
+      let pieces: Manifold[];
+      try {
+        pieces = worldManifold(obj).decompose();
+      } catch {
+        set({ notice: { kind: 'error', text: 'Could not split this model.' } });
+        return;
+      }
+      if (pieces.length <= 1) {
+        set({ notice: { kind: 'info', text: 'This model is one piece. Nothing to split.' } });
+        return;
+      }
+      const made = pieces.map((p, i) =>
+        objectFromWorld(
+          i === 0 ? obj.name : `${obj.name} ${i + 1}`,
+          p,
+          i === 0 ? obj.color : PALETTE[i % PALETTE.length],
+          uid(),
+        ) as SceneObject,
+      );
+      // Carry per-object data to the pieces. Paint follows the triangles each piece owns.
+      const paintWorld = worldPaint(obj);
+      const supportWorld = worldSupportPaint(obj);
+      for (const piece of made) {
+        piece.visible = obj.visible;
+        if (obj.settings) piece.settings = { ...obj.settings };
+        if (obj.heightRanges?.length) piece.heightRanges = obj.heightRanges.map((r) => ({ ...r }));
+        if (paintWorld.length === 0 && supportWorld.length === 0) continue;
+        const keys = new Set<string>();
+        const wt = worldTrianglePositions(piece);
+        for (let t = 0; t + 8 < wt.length; t += 9) keys.add(triangleKey(wt, t));
+        const [cx, cy, cz] = piece.position;
+        /** World triangles of a group that belong to this piece, moved into the piece's local space. */
+        const localPart = (positions: Float32Array): Float32Array => {
+          const out: number[] = [];
+          for (let t = 0; t + 8 < positions.length; t += 9) {
+            if (!keys.has(triangleKey(positions, t))) continue;
+            for (let n = 0; n < 9; n += 3) {
+              out.push(positions[t + n] - cx, positions[t + n + 1] - cy, positions[t + n + 2] - cz);
+            }
+          }
+          return Float32Array.from(out);
+        };
+        const paint = paintWorld
+          .map((g) => ({ color: g.color, positions: localPart(g.positions) }))
+          .filter((g) => g.positions.length > 0);
+        if (paint.length) piece.paint = paint;
+        const supportPaint = supportWorld
+          .map((g) => ({ mode: g.mode, positions: localPart(g.positions) }))
+          .filter((g) => g.positions.length > 0);
+        if (supportPaint.length) piece.supportPaint = supportPaint;
+      }
+      const objects = st.objects.flatMap((o) => (o.id === id ? made : [o]));
+      set({
+        ...hist(st),
+        ...staleSlice(st),
+        objects,
+        selectedIds: made.map((m) => m.id),
+        selectedId: made[made.length - 1].id,
+        directSelection: null,
+        notice: { kind: 'info', text: `Split into ${made.length} parts.` },
+      });
+    },
 
     dropToBed: (id) => {
       const obj = selectedObject();

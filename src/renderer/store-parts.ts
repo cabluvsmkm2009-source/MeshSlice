@@ -70,7 +70,12 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
   };
 
   /** Hollow, round or chamfer off the main thread, then swap the model. */
-  const runShapeOp = async (kind: ShapeOpKind, id: string, amount: number): Promise<void> => {
+  const runShapeOp = async (
+    kind: ShapeOpKind,
+    id: string,
+    amount: number,
+    drain?: { diameter: number; count?: number },
+  ): Promise<void> => {
     const st = get();
     if (st.busy) return;
     const obj = st.objects.find((o) => o.id === id);
@@ -78,7 +83,10 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
     const labels: Record<ShapeOpKind, { busy: string; done: string; fail: string }> = {
       hollow: {
         busy: 'Hollowing the model…',
-        done: `${obj.name} is now hollow with a ${Math.round(amount * 100) / 100} mm wall.`,
+        done:
+          drain && drain.diameter > 0
+            ? `${obj.name} is now hollow with a ${Math.round(amount * 100) / 100} mm wall and ${Math.round(drain.count ?? 2)} drain ${Math.round(drain.count ?? 2) === 1 ? 'hole' : 'holes'} of ${Math.round(drain.diameter * 100) / 100} mm.`
+            : `${obj.name} is now hollow with a ${Math.round(amount * 100) / 100} mm wall.`,
         fail: 'Hollow failed on this object.',
       },
       fillet: { busy: 'Rounding the edges…', done: `Rounded the edges of ${obj.name}.`, fail: 'Round edges failed on this object.' },
@@ -93,7 +101,7 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
       let result: Manifold | null = null;
       try {
         const { positions, indices } = manifoldPositions(world);
-        const res = await shapeOpInWorker(kind, amount, positions, indices);
+        const res = await shapeOpInWorker(kind, amount, positions, indices, drain);
         if (res) {
           result = manifoldFromTriangles(res.positions, res.indices);
           if (!result) throw new Error('The result is not a closed solid.');
@@ -101,7 +109,9 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
       } catch (err) {
         if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
       }
-      if (!result) result = applyShapeOp(kind, world, amount);
+      if (!result) {
+        result = applyShapeOp(kind, world, amount, drain ? { drainDiameter: drain.diameter, drainCount: drain.count } : undefined);
+      }
       if (result.isEmpty()) throw new Error('The result is empty. Use a smaller size or wall.');
       replaceWorld(id, result);
       set({ busy: false, busyText: '', notice: { kind: 'info', text: label.done } });
@@ -232,7 +242,7 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
       }
     },
 
-    hollow: async (id, wall) => runShapeOp('hollow', id, wall),
+    hollow: async (id, wall, drain) => runShapeOp('hollow', id, wall, drain),
 
     fillet: async (id, radius) => runShapeOp('fillet', id, radius),
 

@@ -12,25 +12,104 @@ function smallestSide(solid: Manifold): number {
   return Math.min(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
 }
 
+/** Options for the Hollow tool. */
+export interface HollowOptions {
+  /** Drain hole diameter in mm. 0 or missing = no drain holes. */
+  drainDiameter?: number;
+  /** Number of drain holes (1 to 6). Default 2. */
+  drainCount?: number;
+}
+
 /**
  * Make a thin shell: keep the outer surface and remove an inner copy.
  * The inner copy is an erosion by a ball, so the wall has the same thickness on all sides.
+ * With drain holes, round holes of the set diameter are cut through the bottom wall into the cavity,
+ * so liquid resin or loose powder can run out. The holes stop before the top wall.
  */
-export function hollowManifold(solid: Manifold, wall: number): Manifold {
+export function hollowManifold(solid: Manifold, wall: number, drain?: HollowOptions): Manifold {
   checkPositive(wall, 'Wall thickness');
   if (wall * 2 >= smallestSide(solid)) {
     throw new Error('The wall is too thick for this object. Use a smaller wall.');
   }
   const { Manifold } = getKernel();
+  const drainDia = drain?.drainDiameter ?? 0;
+  if (!Number.isFinite(drainDia) || drainDia < 0) {
+    throw new Error('Drain hole diameter must be 0 or greater.');
+  }
+  const withHoles = drainDia > 0;
+  const holeCount = Math.round(drain?.drainCount ?? 2);
+  if (withHoles) {
+    if (drainDia < 0.5) throw new Error('The drain hole is too small. Use 0.5 mm or more, or 0 for no holes.');
+    if (!Number.isFinite(drain?.drainCount ?? 2) || holeCount < 1 || holeCount > 6) {
+      throw new Error('Enter 1 to 6 drain holes.');
+    }
+  }
+  let shell: Manifold;
   try {
     const inner = solid.minkowskiDifference(Manifold.sphere(wall, 24));
     if (inner.isEmpty()) throw new Error('The wall is too thick for this object. Use a smaller wall.');
-    const shell = solid.subtract(inner);
+    shell = solid.subtract(inner);
     if (shell.isEmpty()) throw new Error('The wall is too thick for this object. Use a smaller wall.');
-    return shell;
   } catch (err) {
     if (err instanceof Error && /too thick/.test(err.message)) throw err;
     throw new Error('Hollow failed on this object. Try a smaller wall.');
+  }
+  if (!withHoles) return shell;
+
+  // Place the holes inside the bottom wall, around the middle of the footprint.
+  const bb = solid.boundingBox();
+  const w = bb.max[0] - bb.min[0];
+  const d = bb.max[1] - bb.min[1];
+  const h = bb.max[2] - bb.min[2];
+  if (drainDia >= Math.min(w, d) - wall * 2 || drainDia >= h - wall * 2) {
+    shell.delete();
+    throw new Error('The drain hole is too large for this object. Use a smaller diameter.');
+  }
+  const cx = (bb.min[0] + bb.max[0]) / 2;
+  const cy = (bb.min[1] + bb.max[1]) / 2;
+  const z0 = bb.min[2];
+  const radius = drainDia / 2;
+  const ring = holeCount === 1 ? 0 : Math.min(w, d) * 0.22;
+  // Cut from below the part up to the middle of the cavity: through the bottom wall only.
+  const bottom = z0 - 1;
+  const height = Math.min(h / 2, wall + drainDia + 2) + 1;
+  const cutters: Manifold[] = [];
+  try {
+    for (let i = 0; i < holeCount; i++) {
+      const a = (Math.PI * 2 * i) / holeCount;
+      cutters.push(
+        Manifold.cylinder(height, radius, radius, 48, true).translate([
+          cx + ring * Math.cos(a),
+          cy + ring * Math.sin(a),
+          bottom + height / 2,
+        ]),
+      );
+    }
+    let res: Manifold = shell;
+    for (const cutter of cutters) {
+      const next = res.subtract(cutter);
+      if (next.isEmpty()) {
+        next.delete();
+        throw new Error('The drain holes left nothing of the model. Use a smaller hole.');
+      }
+      if (res !== shell) res.delete();
+      res = next;
+    }
+    if (res.volume() >= shell.volume() - 1e-7) {
+      res.delete();
+      throw new Error('The drain holes did not cut the model. Use a smaller wall or another hole size.');
+    }
+    shell.delete();
+    return res;
+  } catch (err) {
+    for (const c of cutters) c.delete();
+    shell.delete();
+    if (err instanceof Error && /drain hole|left nothing/.test(err.message)) throw err;
+    throw new Error('Hollow with drain holes failed on this object. Try a smaller hole.');
+  } finally {
+    for (const c of cutters) {
+      try { c.delete(); } catch { /* already deleted */ }
+    }
   }
 }
 
@@ -84,8 +163,8 @@ export function chamferManifold(solid: Manifold, size: number): Manifold {
 export type ShapeOpKind = 'hollow' | 'fillet' | 'chamfer';
 
 /** Run one shape operation by name. */
-export function applyShapeOp(kind: ShapeOpKind, solid: Manifold, amount: number): Manifold {
-  if (kind === 'hollow') return hollowManifold(solid, amount);
+export function applyShapeOp(kind: ShapeOpKind, solid: Manifold, amount: number, drain?: HollowOptions): Manifold {
+  if (kind === 'hollow') return hollowManifold(solid, amount, drain);
   if (kind === 'fillet') return filletManifold(solid, amount);
   return chamferManifold(solid, amount);
 }

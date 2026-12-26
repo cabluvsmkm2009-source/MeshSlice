@@ -19,13 +19,18 @@ function snapshot(st: AppState): ViewportState {
     preview: st.preview,
     previewLayer: st.previewLayer,
     hiddenFeatures: st.hiddenFeatures,
+    showGhost: st.showGhost,
     simulating: st.simulating,
     simTime: st.simTime,
     simTotal: st.simTotal,
     measurePoints: st.measurePoints,
     sketchPoints: st.sketchPoints,
     paintColor: st.paintColor,
+    paintSupport: st.paintSupport,
     directSelection: st.directSelection,
+    directAngle: st.directAngle,
+    sculptBrush: st.sculptBrush,
+    sculptRadius: st.sculptRadius,
   };
 }
 
@@ -44,7 +49,11 @@ export function Viewport() {
       onMeasurePoint: (point) => useStore.getState().addMeasurePoint(point),
       onSketchPoint: (point) => useStore.getState().addSketchPoint(point),
       onPaint: (id, tris, color, erase, stroke) => useStore.getState().paintTriangles(id, tris, color, erase, stroke),
-      onDirectPick: (id, faceIndex, point, preferEdge) => useStore.getState().pickDirect(id, faceIndex, point, preferEdge),
+      onSupportPaint: (id, tris, mode, erase, stroke) =>
+        useStore.getState().paintSupportTriangles(id, tris, mode, erase, stroke),
+      onDirectPick: (id, faceIndex, point, preferEdge, additive) =>
+        useStore.getState().pickDirect(id, faceIndex, point, preferEdge, additive),
+      onSculptPointer: (p) => useStore.getState().sculptPointer(p),
     });
     setViewport(vp);
     vp.sync(snapshot(useStore.getState()));

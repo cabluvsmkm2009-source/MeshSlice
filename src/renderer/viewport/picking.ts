@@ -78,13 +78,14 @@ export function directPickAt(
   rect: DOMRect,
   clientX: number,
   clientY: number,
+  angleDeg = 36,
 ): DirectPickResult | null {
   const hit = raycaster.intersectObjects(visibleMeshes(objects, meshOf, false), false)[0];
   if (!hit || hit.faceIndex == null) return { objectId: null, faceIndex: -1, point: [0, 0, 0], nearEdge: false };
   const objId = String(hit.object.userData.objectId);
   const obj = objects.find((o) => o.id === objId);
   if (!obj) return null;
-  const edges = sharpEdgesForObject(obj);
+  const edges = sharpEdgesForObject(obj, angleDeg);
   const nearEdge = nearSharpEdgeOnScreen(edges, camera, rect, clientX, clientY, hit.point);
   return {
     objectId: objId,

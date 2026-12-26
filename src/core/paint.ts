@@ -8,6 +8,36 @@ export interface PaintGroup {
 /** Triangles with one color (9 numbers per triangle, local or plate space). */
 export type PaintTriangles = PaintGroup;
 
+/** Support paint: force support under the painted faces (enforce) or stop it there (block). */
+export type SupportPaintMode = 'enforce' | 'block';
+
+export interface SupportPaintGroup {
+  mode: SupportPaintMode;
+  positions: Float32Array;
+}
+
+/** Colors that show support paint on the model in the 3D view. */
+export const SUPPORT_PAINT_COLORS: Record<SupportPaintMode, string> = {
+  enforce: '#f59e0b',
+  block: '#3b82f6',
+};
+
+/**
+ * Paint or erase support paint on triangles (9 numbers each). target is the mode to paint, or null to erase.
+ * A triangle painted with the other mode moves to the new mode.
+ * Returns the new group list (undefined when no support paint is left), or null when nothing changes.
+ */
+export function changeSupportPaint(
+  groups: SupportPaintGroup[] | undefined,
+  tris: ArrayLike<number>,
+  target: SupportPaintMode | null,
+): SupportPaintGroup[] | undefined | null {
+  const asPaint = groups?.map((g) => ({ color: g.mode as string, positions: g.positions }));
+  const res = changePaint(asPaint, tris, target);
+  if (res === null) return null;
+  return res?.map((g) => ({ mode: (g.color === 'block' ? 'block' : 'enforce') as SupportPaintMode, positions: g.positions }));
+}
+
 /** Lower-case #rrggbb, or null for any other value. */
 export function normalizeHex(color: unknown): string | null {
   return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : null;

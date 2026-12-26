@@ -86,6 +86,20 @@ export function sceneObjectFrom3mf(o: ThreeMfObject, solid: { manifold: Manifold
       .filter((g) => g.positions.length > 0);
     if (paint.length) obj.paint = paint;
   }
+  if (o.supportPaint.length) {
+    const supportPaint = o.supportPaint
+      .map((g) => {
+        const positions = new Float32Array(g.positions.length);
+        for (let i = 0; i < g.positions.length; i += 3) {
+          positions[i] = g.positions[i] - cx;
+          positions[i + 1] = g.positions[i + 1] - cy;
+          positions[i + 2] = g.positions[i + 2] - minZ;
+        }
+        return { mode: g.mode, positions };
+      })
+      .filter((g) => g.positions.length > 0);
+    if (supportPaint.length) obj.supportPaint = supportPaint;
+  }
   return obj;
 }
 
@@ -151,7 +165,9 @@ export function shiftEdgeDown(e: SharpEdge, origin: Vec3): SharpEdge {
 
 export function applyFeature(solid: Manifold, f: DirectFeature): Manifold {
   if (f.kind === 'extrude') return extrudeFace(solid, f.faceTriangles, f.normal, f.amount);
-  return f.kind === 'chamfer' ? chamferEdges(solid, f.edges, f.amount) : roundEdges(solid, f.edges, f.amount);
+  return f.kind === 'chamfer'
+    ? chamferEdges(solid, f.edges, f.amount)
+    : roundEdges(solid, f.edges, f.amount, f.segments ?? (f.edges.length > 1 ? 12 : 6));
 }
 
 /** Rebuild a shape from its base solid and its feature list, in order. */

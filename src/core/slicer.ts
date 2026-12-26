@@ -1,6 +1,7 @@
 import type { CrossSection, Manifold } from 'manifold-3d';
 import { crossSectionPolygons, unionAll } from './crossSection';
-import { planSupports } from './supports';
+import { planSupports, type SupportModifiers } from './supports';
+import { getKernel } from './kernel';
 import {
   addBrimPaths,
   addModelLayerPaths,
@@ -11,7 +12,7 @@ import {
   type LayerPaint,
   type ToolPath,
 } from './toolpaths';
-import { normalizeHex, type PaintTriangles } from './paint';
+import { normalizeHex, type PaintTriangles, type SupportPaintGroup } from './paint';
 import { PaintSurface, segmentColor } from './slicePaint';
 import type { Pt } from './infill';
 import { GcodeWriter, expandTemplate, f3 } from './gcode';
@@ -32,6 +33,83 @@ export interface SliceObject {
   color?: string;
   /** Painted faces in plate coordinates, each group with its own color. */
   paint?: PaintTriangles[];
+  /** Support enforcer and blocker paint in plate coordinates. */
+  supportPaint?: SupportPaintGroup[];
+}
+
+/**
+ * Map support paint to layer regions. A painted triangle forces (or blocks) support below the
+ * layer that holds its highest point: the projected XY area needs support on the layers under it.
+ */
+function buildSupportModifiers(
+  objs: SliceObject[],
+  tops: number[],
+  totalLayers: number,
+): SupportModifiers | null {
+  if (totalLayers <= 0) return null;
+  const enforcePolys: [number, number][][][] = Array.from({ length: totalLayers }, () => []);
+  const blockPolys: [number, number][][][] = Array.from({ length: totalLayers }, () => []);
+  let any = false;
+  const layerOf = (z: number): number => {
+    let lo = 0;
+    let hi = totalLayers - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tops[mid] >= z - 1e-6) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  };
+  for (const o of objs) {
+    for (const g of o.supportPaint ?? []) {
+      if (g.mode !== 'enforce' && g.mode !== 'block') continue;
+      const p = g.positions;
+      for (let i = 0; i + 8 < p.length; i += 9) {
+        const ax = p[i];
+        const ay = p[i + 1];
+        const az = p[i + 2];
+        const bx = p[i + 3];
+        const by = p[i + 4];
+        const bz = p[i + 5];
+        const cx = p[i + 6];
+        const cy = p[i + 7];
+        const cz = p[i + 8];
+        // A vertical face projects to a line and cannot hold support from below.
+        const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (!Number.isFinite(area2) || Math.abs(area2) < 1e-6) continue;
+        // A face that spans several layers counts on every layer it covers, so sloped faces
+        // get support wherever there is air beside or under them.
+        const poly: [number, number][] = area2 > 0
+          ? [[ax, ay], [bx, by], [cx, cy]]
+          : [[ax, ay], [cx, cy], [bx, by]];
+        const lo = layerOf(Math.min(az, bz, cz));
+        const hi = layerOf(Math.max(az, bz, cz));
+        for (let li = lo; li <= hi; li++) {
+          if (g.mode === 'enforce') enforcePolys[li].push(poly);
+          else blockPolys[li].push(poly);
+        }
+        any = true;
+      }
+    }
+  }
+  if (!any) return null;
+  const { CrossSection } = getKernel();
+  const toSections = (polys: [number, number][][][]): (CrossSection | null)[] =>
+    polys.map((list) => {
+      if (list.length === 0) return null;
+      try {
+        // All contours are turned counter-clockwise, so overlapping faces fill as a union.
+        const cs = new CrossSection(list, 'Positive');
+        if (cs.isEmpty() || cs.area() <= 1e-4) {
+          cs.delete();
+          return null;
+        }
+        return cs;
+      } catch {
+        return null;
+      }
+    });
+  return { enforce: toSections(enforcePolys), block: toSections(blockPolys) };
 }
 
 export interface SliceStats {
@@ -387,7 +465,20 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   // Pass 2: plan supports, top-down from overhang regions to the bed.
   // -------------------------------------------------------------------------
   const varyingLayers = heights.some((h, li) => li > 0 && Math.abs(h - Math.max(0.02, s.layerHeight)) > 1e-6);
-  const { supportRegions, interfaceFlags } = planSupports(modelCs, totalLayers, s, heights, varyingLayers);
+  const supportMods = s.support ? buildSupportModifiers(objs, tops, totalLayers) : null;
+  const { supportRegions, interfaceFlags } = planSupports(
+    modelCs,
+    totalLayers,
+    s,
+    heights,
+    varyingLayers,
+    supportMods ?? undefined,
+  );
+  if (supportMods) {
+    for (const list of [supportMods.enforce, supportMods.block]) {
+      for (const cs of list) if (cs) cs.delete();
+    }
+  }
   const supportOn = s.support;
 
   // Support blockers: remove support where a blocker solid sits.

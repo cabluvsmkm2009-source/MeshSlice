@@ -11,6 +11,8 @@ interface ShapeRequest {
   amount: number;
   positions: Float32Array;
   indices: Uint32Array;
+  drainDiameter?: number;
+  drainCount?: number;
 }
 
 interface ShapeReply {
@@ -46,7 +48,10 @@ self.onmessage = async (e: MessageEvent<ShapeRequest>) => {
   try {
     const solid = manifoldFromTriangles(req.positions, req.indices);
     if (!solid) throw new Error('The model is not a closed solid.');
-    const out = applyShapeOp(req.kind, solid, req.amount);
+    const out = applyShapeOp(req.kind, solid, req.amount, {
+      drainDiameter: req.drainDiameter,
+      drainCount: req.drainCount,
+    });
     if (out.isEmpty()) throw new Error('The result is empty. Use a smaller size or wall.');
     const { positions, indices } = manifoldPositions(out);
     reply({ ok: true, positions, indices }, [positions.buffer, indices.buffer]);

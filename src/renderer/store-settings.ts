@@ -18,6 +18,7 @@ import {
 } from '../core/presets';
 import { engineForPath } from '../shared/slicer';
 import { SIM_OFF, type AppState, type Snapshot } from './store-types';
+import { clearSculptSession, sculptHistoryStep } from './store-tools';
 import { staleSlice, withLayerClamp } from './store-helpers';
 import { worldManifold } from './scene';
 import type { StoreApi } from './store-core';
@@ -72,13 +73,19 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
     }
   };
   /** State patch for undo or redo: the snapshot fields, the new history and the tool state reset. */
-  const restoreHistory = (st: AppState, target: Snapshot, past: Snapshot[], future: Snapshot[]): Partial<AppState> => ({
+  const restoreHistory = (
+    st: AppState,
+    target: Snapshot,
+    past: Snapshot[],
+    future: Snapshot[],
+    keepSculpt = false,
+  ): Partial<AppState> => ({
     ...staleSlice(st),
     ...restoreOf(target),
     past,
     future,
     dirty: true,
-    tool: null,
+    tool: keepSculpt ? st.tool : null,
     directSelection: null,
     sketchPoints: [],
     measurePoints: [],
@@ -121,19 +128,26 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       const st = get();
       if (st.past.length === 0) return;
       const prev = st.past[st.past.length - 1];
-      const future = [snapshotOf(st), ...st.future].slice(0, 60);
+      const current = snapshotOf(st);
+      const future = [current, ...st.future].slice(0, 60);
       resetCoalesce();
-      set(restoreHistory(st, prev, st.past.slice(0, -1), future));
+      // A sculpt stroke undoes alone: the sculpt tool stays on and the grid goes back with the model.
+      const keepSculpt = sculptHistoryStep(prev, current);
+      if (!keepSculpt) clearSculptSession();
+      set(restoreHistory(st, prev, st.past.slice(0, -1), future, keepSculpt));
     },
 
     redo: () => {
       const st = get();
       if (st.future.length === 0) return;
       const next = st.future[0];
-      const past = [...st.past, snapshotOf(st)];
+      const current = snapshotOf(st);
+      const past = [...st.past, current];
       if (past.length > 60) past.shift();
       resetCoalesce();
-      set(restoreHistory(st, next, past, st.future.slice(1)));
+      const keepSculpt = sculptHistoryStep(next, current);
+      if (!keepSculpt) clearSculptSession();
+      set(restoreHistory(st, next, past, st.future.slice(1), keepSculpt));
     },
 
     applyPrinterPreset: (id) => applyPreset('printer', id),

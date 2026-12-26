@@ -28,12 +28,13 @@ export {
   worldDims,
   worldManifold,
   worldPaint,
+  worldSupportPaint,
   worldTrianglePositions,
   SHAPE_DIMS,
   SHAPE_LABELS,
 } from './scene';
 export type { ShapeKind } from './scene';
-export type { AppState, BoolOp, DirectFeature, DirectEditOp, DirectSelection, CutKeep, GizmoMode, Notice, PendingXform, PlateRecord, SceneObject, Snapshot, Tool, TransformUpdate } from './store-types';
+export type { AppState, BoolOp, DirectFeature, DirectEditOp, DirectSelection, CutKeep, GizmoMode, Notice, PatternOptions, PendingXform, PlateRecord, SceneObject, Snapshot, Tool, TransformUpdate } from './store-types';
 export { PALETTE, DEG, uid, plateUid } from './store-types';
 export { pickExportModels } from './store-helpers';
 export { scheduleRecoverySave, cancelRecoverySave, flushRecoverySave, attachRecoveryAutosave } from './recovery';
@@ -58,6 +59,7 @@ export const useStore = create<AppState>((set, get) => {
     preview: null,
     previewLayer: 0,
     hiddenFeatures: [],
+    showGhost: true,
     ...SIM_OFF,
     simSpeed: 60,
     gcode: null,
@@ -108,9 +110,16 @@ export const useStore = create<AppState>((set, get) => {
     sketchPoints: [],
     paintColor: '#e5484d',
     paintErase: false,
+    paintSupport: null,
     sketchHeight: 10,
     directDist: 5,
     directSize: 2,
+    directSegments: 6,
+    directAngle: 36,
+    sculptBrush: 'inflate',
+    sculptRadius: 8,
+    sculptStrength: 0.5,
+    sculptVoxel: 2,
     directSelection: null,
 
     ...createSettingsActions(core),

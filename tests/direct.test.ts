@@ -19,6 +19,7 @@ import {
 import { coplanarFace } from '../src/core/paint';
 import { DEFAULT_SETTINGS, type Vec3 } from '../src/core/types';
 import { basePrimitive, useStore, worldTrianglePositions, type SceneObject } from '../src/renderer/store';
+import { sharpEdgesForObject } from '../src/renderer/scene';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -504,6 +505,98 @@ describe('store face and edge tool', () => {
     expect(st.notice).toEqual({ kind: 'info', text: 'Rounded the edge with radius 2 mm.' });
     expect(st.objects[0].manifold.volume()).toBeLessThan(27000);
     expect(st.objects[0].manifold.volume()).toBeGreaterThan(26970);
+  });
+
+  test('shift-click adds and removes edges in the pick', () => {
+    const { idx } = topTriangle();
+    useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true, false);
+    useStore.getState().pickDirect('box-1', idx, [0, 14.9, 29.9], true, true);
+    let sel = useStore.getState().directSelection;
+    expect(sel?.kind).toBe('edge');
+    if (sel?.kind !== 'edge') return;
+    expect(sel.edges.length).toBe(2);
+    for (const e of sel.edges) expect(e.convex).toBe(true);
+    // Shift-click the same edge again removes it.
+    useStore.getState().pickDirect('box-1', idx, [0, 14.9, 29.9], true, true);
+    sel = useStore.getState().directSelection;
+    expect(sel?.kind).toBe('edge');
+    if (sel?.kind !== 'edge') return;
+    expect(sel.edges.length).toBe(1);
+    // Shift-click the last edge removes the pick.
+    useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true, true);
+    expect(useStore.getState().directSelection).toBeNull();
+  });
+
+  test('chamfering two picked edges removes more than one edge', () => {
+    const { idx } = topTriangle();
+    useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true);
+    useStore.getState().pickDirect('box-1', idx, [0, 14.9, 29.9], true, true);
+    useStore.getState().applyDirectEdit('chamfer', 2);
+    const st = useStore.getState();
+    expect(st.notice).toEqual({ kind: 'info', text: 'Chamfered 2 edges by 2 mm.' });
+    expect(st.objects[0].manifold.volume()).toBeLessThan(27000 - 100);
+    expect(st.objects[0].features?.[0].kind).toBe('chamfer');
+    if (st.objects[0].features?.[0].kind === 'chamfer') {
+      expect(st.objects[0].features[0].edges.length).toBe(2);
+    }
+  });
+
+  test('the segment count sets the round and is kept in the feature list', () => {
+    const { idx } = topTriangle();
+    useStore.getState().setDirectSegments(2);
+    useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true);
+    useStore.getState().applyDirectEdit('round', 2);
+    let st = useStore.getState();
+    const vol2 = st.objects[0].manifold.volume();
+    const feat = st.objects[0].features?.[0];
+    expect(feat?.kind).toBe('round');
+    if (feat?.kind === 'round') expect(feat.segments).toBe(2);
+
+    // Undo, pick the same edge again with 12 segments: a smoother round removes more material.
+    useStore.getState().undo();
+    useStore.getState().startTool({ kind: 'direct' });
+    useStore.getState().setDirectSegments(12);
+    useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true);
+    useStore.getState().applyDirectEdit('round', 2);
+    st = useStore.getState();
+    const vol12 = st.objects[0].manifold.volume();
+    expect(vol12).toBeLessThan(vol2);
+    expect(vol12).toBeGreaterThan(26970);
+    expect(st.notice).toEqual({ kind: 'info', text: 'Rounded the edge with radius 2 mm.' });
+    const feat2 = st.objects[0].features?.[0];
+    if (feat2?.kind === 'round') expect(feat2.segments).toBe(12);
+    // Bad segment counts are refused.
+    useStore.getState().startTool({ kind: 'direct' });
+    useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true);
+    useStore.setState({ directSegments: 0 });
+    useStore.getState().applyDirectEdit('round', 2);
+    expect(useStore.getState().notice?.text).toContain('Segments must be between 1 and 32');
+  });
+
+  test('the angle limit decides which creases count as sharp edges', () => {
+    const cyl: SceneObject = {
+      id: 'cyl-1',
+      name: 'Cylinder',
+      color: '#4f8cff',
+      manifold: basePrimitive('cylinder'),
+      position: [0, 0, 15],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+    };
+    const rimsOnly = sharpEdgesForObject(cyl, 36);
+    const allCreases = sharpEdgesForObject(cyl, 3);
+    expect(rimsOnly.length).toBe(128);
+    expect(allCreases.length).toBeGreaterThan(128);
+    // The setters keep the values in range.
+    useStore.getState().setDirectAngle(0);
+    expect(useStore.getState().directAngle).toBe(5);
+    useStore.getState().setDirectAngle(200);
+    expect(useStore.getState().directAngle).toBe(85);
+    useStore.getState().setDirectSegments(99);
+    expect(useStore.getState().directSegments).toBe(32);
+    useStore.getState().setDirectSegments(0);
+    expect(useStore.getState().directSegments).toBe(1);
   });
 
   test('bad amounts, wrong picks and empty clicks give clear messages and change nothing', () => {

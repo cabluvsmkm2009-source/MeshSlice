@@ -50,6 +50,45 @@ export function worldManifold(obj: { manifold: Manifold; position: Vec3; rotatio
   return obj.manifold.transform(Array.from(mat4For(obj).elements) as unknown as Mat4);
 }
 
+/** Move local triangle groups into plate coordinates with the object transform. */
+function trianglesToWorld(
+  groups: { positions: Float32Array }[] | undefined,
+  m: ReturnType<typeof mat4For>,
+): Float32Array[] {
+  const v = new Vector3();
+  const out: Float32Array[] = [];
+  for (const g of groups ?? []) {
+    if (g.positions.length < 9) continue;
+    const positions = new Float32Array(g.positions.length);
+    for (let i = 0; i + 2 < g.positions.length; i += 3) {
+      v.set(g.positions[i], g.positions[i + 1], g.positions[i + 2]).applyMatrix4(m);
+      positions[i] = v.x;
+      positions[i + 1] = v.y;
+      positions[i + 2] = v.z;
+    }
+    out.push(positions);
+  }
+  return out;
+}
+
+/** Support enforcer and blocker paint of an object, in plate coordinates. */
+export function worldSupportPaint(obj: {
+  supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[];
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+}): { mode: 'enforce' | 'block'; positions: Float32Array }[] {
+  if (!obj.supportPaint?.length) return [];
+  const out: { mode: 'enforce' | 'block'; positions: Float32Array }[] = [];
+  const groups = trianglesToWorld(obj.supportPaint, mat4For(obj));
+  obj.supportPaint.forEach((g, i) => {
+    if (g.mode !== 'enforce' && g.mode !== 'block') return;
+    const positions = groups[i];
+    if (positions) out.push({ mode: g.mode, positions });
+  });
+  return out;
+}
+
 /**
  * Painted triangles of an object, moved into plate coordinates with the object transform.
  * Paint groups are in the object's local space, the same space as obj.manifold.
@@ -101,22 +140,32 @@ export function worldTrianglePositions(obj: {
 }
 
 /**
- * Sharp edges of an object in plate coordinates. Cached per solid and transform, so the
- * viewport hit test and the store pick share one scan per click.
+ * Sharp edges of an object in plate coordinates. Cached per solid, transform and angle limit,
+ * so the viewport hit test and the store pick share one scan per click.
  */
-const sharpCache = new WeakMap<Manifold, { key: string; edges: SharpEdge[] }>();
+const sharpCache = new WeakMap<Manifold, Map<string, SharpEdge[]>>();
 
-export function sharpEdgesForObject(obj: {
-  manifold: Manifold;
-  position: Vec3;
-  rotation: Vec3;
-  scale: Vec3;
-}): SharpEdge[] {
-  const key = `${obj.position.join(',')}|${obj.rotation.join(',')}|${obj.scale.join(',')}`;
-  const hit = sharpCache.get(obj.manifold);
-  if (hit && hit.key === key) return hit.edges;
-  const edges = findSharpEdges(worldTrianglePositions(obj));
-  sharpCache.set(obj.manifold, { key, edges });
+export function sharpEdgesForObject(
+  obj: {
+    manifold: Manifold;
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+  },
+  minAngleDeg = 36,
+): SharpEdge[] {
+  const angle = Math.round(Math.min(89, Math.max(1, minAngleDeg)) * 10) / 10;
+  const key = `${obj.position.join(',')}|${obj.rotation.join(',')}|${obj.scale.join(',')}|${angle}`;
+  let byKey = sharpCache.get(obj.manifold);
+  if (!byKey) {
+    byKey = new Map<string, SharpEdge[]>();
+    sharpCache.set(obj.manifold, byKey);
+  }
+  const hit = byKey.get(key);
+  if (hit) return hit;
+  const edges = findSharpEdges(worldTrianglePositions(obj), angle);
+  if (byKey.size > 16) byKey.clear();
+  byKey.set(key, edges);
   return edges;
 }
 

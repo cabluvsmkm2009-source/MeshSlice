@@ -5,6 +5,7 @@ import { exportSettingsText } from '../core/profile';
 import {
   worldManifold,
   worldPaint,
+  worldSupportPaint,
 } from './scene';
 import { type AppState, type SceneObject } from './store-types';
 import { exportName, pickExportModels } from './store-helpers';
@@ -53,6 +54,7 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
             settings: o.settings,
             color: o.color,
             paint: worldPaint(o),
+            supportPaint: worldSupportPaint(o),
           }));
           const saved = await window.api.save3mf(exportName(chosen, '3mf'), { objects, settings: st.settings });
           return saved ? `Saved ${saved}` : null;

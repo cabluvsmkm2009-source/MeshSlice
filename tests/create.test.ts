@@ -7,10 +7,10 @@ import { textToManifold } from '../src/core/text';
 import { buildPart, PART_LIBRARY } from '../src/core/parts';
 import { manifoldsToObj, safeExportBaseName } from '../src/core/exporters';
 import { serializeProject, deserializeProject } from '../src/core/project';
-import { manifoldsToBinarySTL } from '../src/core/stl';
+import { manifoldPositions, manifoldsToBinarySTL } from '../src/core/stl';
 import { DEFAULT_SETTINGS, type PrintSettings, type Vec3 } from '../src/core/types';
 import { buildPlate3mf, objectOverride } from '../electron/three-mf';
-import { useStore, worldManifold, pickExportModels } from '../src/renderer/store';
+import { useStore, worldManifold, worldSupportPaint, worldPaint, pickExportModels } from '../src/renderer/store';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -66,6 +66,34 @@ describe('hollow, round and chamfer', () => {
     expect(shell.volume()).toBeCloseTo(30 ** 3 - 26 ** 3, 1);
     expect(shell.genus()).toBe(-1);
     expect(span(shell, 0)).toBeCloseTo(30, 3);
+  });
+
+  test('hollow with drain holes cuts them through the bottom wall', () => {
+    const shell = hollowManifold(cube(30), 2);
+    const one = hollowManifold(cube(30), 2, { drainDiameter: 4, drainCount: 1 });
+    // One 4 mm hole through a 2 mm bottom wall removes about pi * 2^2 * 2 = 25 mm3.
+    const removedOne = shell.volume() - one.volume();
+    expect(removedOne).toBeGreaterThan(24);
+    expect(removedOne).toBeLessThan(25.5);
+    // The hole joins the outside and the inside, so the hollow shell is no longer closed off.
+    expect(shell.genus()).toBe(-1);
+    expect(one.genus()).toBe(0);
+    const two = hollowManifold(cube(30), 2, { drainDiameter: 4, drainCount: 2 });
+    const removedTwo = shell.volume() - two.volume();
+    expect(removedTwo).toBeGreaterThan(48);
+    expect(removedTwo).toBeLessThan(51);
+    // The outer size does not change.
+    expect(span(two, 2)).toBeCloseTo(30, 3);
+    // No holes (0 mm) is the same as the plain hollow shell.
+    const none = hollowManifold(cube(30), 2, { drainDiameter: 0 });
+    expect(none.volume()).toBeCloseTo(shell.volume(), 3);
+  });
+
+  test('drain hole sizes and counts outside the allowed range are refused', () => {
+    expect(() => hollowManifold(cube(30), 2, { drainDiameter: 0.2 })).toThrow(/too small/);
+    expect(() => hollowManifold(cube(30), 2, { drainDiameter: 40 })).toThrow(/too large/);
+    expect(() => hollowManifold(cube(30), 2, { drainDiameter: 4, drainCount: 0 })).toThrow(/1 to 6/);
+    expect(() => hollowManifold(cube(30), 2, { drainDiameter: 4, drainCount: 9 })).toThrow(/1 to 6/);
   });
 
   test('hollow rejects a wall that is too thick or not positive', () => {
@@ -373,6 +401,206 @@ describe('export selection', () => {
 
 describe('store: create and edit actions', () => {
   const s = () => useStore.getState();
+  const twoBoxes = () => {
+    s().addShape('box');
+    const a = s().selectedId!;
+    s().addShape('box');
+    const b = s().selectedId!;
+    const pa = s().objects.find((o) => o.id === a)!.position;
+    return { a, b, pa };
+  };
+
+  test('combine with a second object joins two models and removes the operand', () => {
+    const { a, b, pa } = twoBoxes();
+    s().updateTransform(b, { position: [...pa] as Vec3 });
+    s().select(a);
+    s().startTool({ kind: 'boolean', shape: 'box', op: 'add', operandId: b });
+    expect(s().tool?.kind).toBe('boolean');
+    s().applyTool();
+    expect(s().objects.length).toBe(1);
+    expect(s().objects[0].id).toBe(a);
+    expect(s().tool).toBeNull();
+    expect(worldManifold(s().objects[0]).volume()).toBeCloseTo(27000, 0);
+    s().undo();
+    expect(s().objects.length).toBe(2);
+  });
+
+  test('combine with a second object subtracts the overlap and keeps the rest', () => {
+    const { a, b, pa } = twoBoxes();
+    s().updateTransform(b, { position: [pa[0] + 10, pa[1], pa[2]] as Vec3 });
+    s().select(a);
+    s().startTool({ kind: 'boolean', shape: 'box', op: 'subtract', operandId: b });
+    s().applyTool();
+    expect(s().objects.length).toBe(1);
+    const vol = worldManifold(s().objects[0]).volume();
+    expect(vol).toBeGreaterThan(0);
+    expect(vol).toBeLessThan(27000);
+  });
+
+  test('combine with a second object intersects two models', () => {
+    const { a, b, pa } = twoBoxes();
+    s().updateTransform(b, { position: [...pa] as Vec3 });
+    s().select(a);
+    s().startTool({ kind: 'boolean', shape: 'box', op: 'intersect', operandId: b });
+    s().applyTool();
+    expect(s().objects.length).toBe(1);
+    expect(worldManifold(s().objects[0]).volume()).toBeCloseTo(27000, 0);
+  });
+
+  test('combine rejects the selected model itself as the second object', () => {
+    const { a } = twoBoxes();
+    s().select(a);
+    s().startTool({ kind: 'boolean', shape: 'box', op: 'subtract', operandId: a });
+    expect(s().tool).toBeNull();
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toMatch(/different model/);
+  });
+
+  test('pattern adds a row of copies at the set spacing', () => {
+    s().addShape('box');
+    const a = s().selectedId!;
+    const p0 = [...s().objects[0].position];
+    s().pattern({ mode: 'linear', count: 3, dx: 40, dy: 0, dz: 0, angle: 360 });
+    expect(s().objects.length).toBe(3);
+    expect(s().objects[1].position[0]).toBeCloseTo(p0[0] + 40, 5);
+    expect(s().objects[2].position[0]).toBeCloseTo(p0[0] + 80, 5);
+    expect(s().objects[2].name).toBe('Box 3');
+    s().undo();
+    expect(s().objects.length).toBe(1);
+    expect(s().selectedId).toBe(a);
+  });
+
+  test('circular pattern turns copies around the plate middle with the set spacing', () => {
+    s().addShape('box');
+    const src = s().objects[0];
+    const cx = s().settings.bedX / 2;
+    const cy = s().settings.bedY / 2;
+    // 4 items, 90 degrees apart: an even full circle around the plate middle.
+    s().pattern({ mode: 'circular', count: 4, dx: 0, dy: 0, dz: 0, angle: 90 });
+    expect(s().objects.length).toBe(4);
+    const pts = s().objects.map((o) => [o.position[0], o.position[1]]);
+    const r0 = Math.hypot(src.position[0] - cx, src.position[1] - cy);
+    for (const [x, y] of pts) expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(r0, 4);
+    expect(new Set(pts.map((p) => p.map((v) => v.toFixed(2)).join(','))).size).toBe(4);
+    // Each copy is turned 90 degrees more than the one before.
+    expect(s().objects[1].rotation[2]).toBeCloseTo(90, 3);
+    expect(s().objects[2].rotation[2]).toBeCloseTo(180, 3);
+    // A turn of 270 degrees is the same as -90 degrees.
+    expect(((s().objects[3].rotation[2] % 360) + 360) % 360).toBeCloseTo(270, 3);
+    // The original stays selected in place; the 3 copies are selected, and one Undo removes them all.
+    expect(s().notice?.text).toBe('Added 3 copies.');
+    expect(s().selectedIds.length).toBe(3);
+    expect(s().objects[0].position).toEqual(src.position);
+    s().undo();
+    expect(s().objects.length).toBe(1);
+    expect(s().selectedId).toBe(src.id);
+  });
+
+  test('circular pattern uses the given center point', () => {
+    s().addShape('box');
+    const src = s().objects[0];
+    s().updateTransform(src.id, { position: [150, 70, 0] as Vec3 });
+    const start = s().objects[0];
+    // Turn 180 degrees around (100, 50): (150, 70) goes to (50, 30), and the next copy comes back to the start.
+    s().pattern({ mode: 'circular', count: 3, dx: 0, dy: 0, dz: 0, angle: 180, cx: 100, cy: 50 });
+    expect(s().objects.length).toBe(3);
+    expect(s().objects[1].position[0]).toBeCloseTo(50, 4);
+    expect(s().objects[1].position[1]).toBeCloseTo(30, 4);
+    expect(s().objects[1].rotation[2]).toBeCloseTo(180, 2);
+    expect(s().objects[2].position[0]).toBeCloseTo(150, 4);
+    expect(s().objects[2].position[1]).toBeCloseTo(70, 4);
+    expect(Math.abs(s().objects[2].rotation[2]) % 360).toBeCloseTo(0, 2);
+    expect(start.position[0]).toBe(150);
+    s().undo();
+    expect(s().objects.length).toBe(1);
+    // A negative spacing turns the other way.
+    s().pattern({ mode: 'circular', count: 2, dx: 0, dy: 0, dz: 0, angle: -90, cx: 150, cy: 70 });
+    expect(s().objects[1].rotation[2]).toBeCloseTo(-90, 2);
+    expect(s().objects[1].position[0]).toBeCloseTo(150, 4);
+    expect(s().objects[1].position[1]).toBeCloseTo(70, 4);
+  });
+
+  test('pattern refuses a bad count, zero spacing or zero angle', () => {
+    s().addShape('box');
+    s().pattern({ mode: 'linear', count: 1, dx: 40, dy: 0, dz: 0, angle: 360 });
+    expect(s().notice?.text).toMatch(/2 to 50/);
+    s().pattern({ mode: 'linear', count: 3, dx: 0, dy: 0, dz: 0, angle: 360 });
+    expect(s().notice?.text).toMatch(/spacing/);
+    s().pattern({ mode: 'circular', count: 3, dx: 0, dy: 0, dz: 0, angle: 0 });
+    expect(s().notice?.text).toMatch(/angle/);
+    s().pattern({ mode: 'circular', count: 3, dx: 0, dy: 0, dz: 0, angle: 400 });
+    expect(s().notice?.text).toMatch(/angle/);
+    expect(s().objects.length).toBe(1);
+  });
+
+  test('split parts makes one object for each separate piece', () => {
+    s().addShape('box');
+    const a = s().selectedId!;
+    s().addShape('box');
+    const b = s().selectedId!;
+    const pa = s().objects.find((o) => o.id === a)!.position;
+    s().updateTransform(b, { position: [pa[0] + 60, pa[1], pa[2]] as Vec3 });
+    s().select(a);
+    s().startTool({ kind: 'boolean', shape: 'box', op: 'add', operandId: b });
+    s().applyTool();
+    expect(s().objects.length).toBe(1);
+    s().splitParts(a);
+    expect(s().objects.length).toBe(2);
+    expect(s().notice?.text).toBe('Split into 2 parts.');
+    expect(s().selectedIds.length).toBe(2);
+    s().undo();
+    expect(s().objects.length).toBe(1);
+    // A single box is one piece: nothing changes.
+    s().addShape('box');
+    const c = s().selectedId!;
+    s().splitParts(c);
+    expect(s().objects.length).toBe(2);
+    expect(s().notice?.text).toMatch(/one piece/);
+  });
+
+  test('split parts keeps settings, visibility and paint on the matching piece', () => {
+    s().addShape('box');
+    const a = s().selectedId!;
+    s().addShape('box');
+    const b = s().selectedId!;
+    const pa = s().objects.find((o) => o.id === a)!.position;
+    s().updateTransform(b, { position: [pa[0] + 60, pa[1], pa[2]] as Vec3 });
+    s().select(a);
+    s().startTool({ kind: 'boolean', shape: 'box', op: 'add', operandId: b });
+    s().applyTool();
+    const id = a;
+    s().patchObjectSettings(id, { perimeters: 3 });
+    const obj = s().objects.find((o) => o.id === id)!;
+    // Paint groups use local triangles. Paint one triangle on the right-hand box.
+    const local = manifoldPositions(obj.manifold).positions;
+    let start = -1;
+    for (let t = 0; t < local.length / 9 && start < 0; t++) {
+      const o = t * 9;
+      const minX = Math.min(local[o], local[o + 3], local[o + 6]);
+      const next = (t + 1) * 9;
+      const minX2 = Math.min(local[next], local[next + 3], local[next + 6]);
+      if (minX > 0 && minX2 > 0) start = t;
+    }
+    expect(start).toBeGreaterThanOrEqual(0);
+    s().paintSupportTriangles(id, local.slice(start * 9, start * 9 + 9), 'enforce', false);
+    const painted = worldSupportPaint(s().objects.find((o) => o.id === id)!)[0].positions.slice();
+    expect(worldPaint(s().objects.find((o) => o.id === id)!).length).toBe(0);
+    s().toggleVisible(id);
+    s().splitParts(id);
+    const pieces = s().objects;
+    expect(pieces.length).toBe(2);
+    // Both pieces keep the object settings and the hidden state.
+    for (const piece of pieces) {
+      expect(piece.visible).toBe(false);
+      expect(piece.settings?.perimeters).toBe(3);
+    }
+    // Support paint stays on the piece that owns those triangles, in plate space.
+    const worldSupport = pieces.flatMap((p) => worldSupportPaint(p));
+    expect(worldSupport.length).toBe(1);
+    expect(worldSupport[0].mode).toBe('enforce');
+    expect(worldSupport[0].positions.length).toBe(9);
+    for (let i = 0; i < 9; i++) expect(worldSupport[0].positions[i]).toBeCloseTo(painted[i], 2);
+  });
 
   test('lay flat turns the clicked face down and sets the model on the bed', () => {
     s().addShape('box');
@@ -435,6 +663,29 @@ describe('store: create and edit actions', () => {
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toMatch(/too thick/);
     expect(s().objects.find((o) => o.id === d)!.manifold.volume()).toBe(before);
+    expect(s().busy).toBe(false);
+  });
+
+  test('hollow with drain holes runs in the worker and reports the holes', async () => {
+    s().addShape('box');
+    const id = s().selectedId!;
+    await s().hollow(id, 2, { diameter: 4, count: 2 });
+    const vol = s().objects.find((o) => o.id === id)!.manifold.volume();
+    // Plain hollow of a 30 mm box leaves 30^3 - 26^3 = 9424 mm3. Two 4 mm holes in a 2 mm floor remove about 50 mm3.
+    expect(vol).toBeLessThan(9424 - 45);
+    expect(vol).toBeGreaterThan(9424 - 55);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toMatch(/2 drain holes of 4 mm/);
+    expect(s().busy).toBe(false);
+    expect(s().busyText).toBe('');
+    // Too large a hole is refused and keeps the solid.
+    s().addShape('box');
+    const other = s().selectedId!;
+    const prev = s().objects.find((o) => o.id === other)!.manifold.volume();
+    await s().hollow(other, 2, { diameter: 40, count: 1 });
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toMatch(/too large/);
+    expect(s().objects.find((o) => o.id === other)!.manifold.volume()).toBe(prev);
     expect(s().busy).toBe(false);
   });
 

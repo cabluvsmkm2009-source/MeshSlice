@@ -12,6 +12,7 @@ ipcRenderer.on('menu:action', (_e, action: MenuAction) => {
 const api: MeshSliceApi = {
   openModels: () => ipcRenderer.invoke('dialog:openModels'),
   openScad: () => ipcRenderer.invoke('dialog:openScad'),
+  openSvg: () => ipcRenderer.invoke('dialog:openSvg'),
   detectOpenScad: (userPath) => ipcRenderer.invoke('openscad:detect', userPath),
   renderScad: (req) => ipcRenderer.invoke('openscad:render', req),
   parseStep: (name, data) => ipcRenderer.invoke('step:parse', name, data),

@@ -224,12 +224,13 @@ function setRangeTo(lines: PreviewLines, f: number, end: number, shown: boolean)
 
 /**
  * Show the layers up to the selected layer, and the layer types that are not hidden.
- * With sim set, show the path printed up to that time in full color, the rest dim, and the nozzle marker.
+ * With sim set, show the path printed up to that time in full color, the rest dim (unless showGhost is off), and the nozzle marker.
  */
 export function applyPreviewRange(
   group: THREE.Group,
   layer: number,
   hiddenFeatures: Feature[],
+  showGhost = true,
   sim: PreviewSim | null = null,
 ): void {
   const lines = group.userData.lines as PreviewLines | undefined;
@@ -256,7 +257,7 @@ export function applyPreviewRange(
       const gh = lines.ghost[f];
       if (gh) {
         gh.geometry.setDrawRange(local * 2, Math.max(0, (total - local) * 2));
-        gh.visible = shown[f] && local < total;
+        gh.visible = showGhost && shown[f] && local < total;
       }
     }
 

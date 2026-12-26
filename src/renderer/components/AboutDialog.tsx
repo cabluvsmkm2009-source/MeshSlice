@@ -25,7 +25,10 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
-          <div className="modal-title">About MeshSlice Studio</div>
+          <div className="modal-title">
+            <img className="about-logo" src="./icon.png" alt="" draggable={false} />
+            About MeshSlice Studio
+          </div>
           <button className="icon-btn" onClick={onClose} title="Close">
             ✕
           </button>

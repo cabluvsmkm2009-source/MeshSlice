@@ -22,7 +22,9 @@ export type ToolIconName =
   | 'chamfer'
   | 'cut'
   | 'combine'
-  | 'blocker';
+  | 'blocker'
+  | 'pattern'
+  | 'split';
 
 const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
   // Four-way arrows, like the move tool in Photoshop and Blender.
@@ -176,6 +178,23 @@ const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8" />
       <path d="M6.4 17.6L17.6 6.4" />
+    </>
+  ),
+  // Four squares: copies in a row or a ring.
+  pattern: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  // Two pieces pulled apart: split into parts.
+  split: (
+    <>
+      <path d="M12 3v2.5M12 8.5v3M12 14.5v3M12 19v2" />
+      <path d="M3 8l4 4-4 4z" />
+      <path d="M21 8l-4 4 4 4z" />
     </>
   ),
 };

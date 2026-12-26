@@ -18,6 +18,7 @@ import {
   faceSummary,
   nearestSharpEdge,
   roundEdges,
+  type SharpEdge,
 } from '../core/direct';
 import {
   basePrimitive,
@@ -28,6 +29,20 @@ import {
   sharpEdgesForObject,
 } from './scene';
 import {
+  applyBrushDab,
+  SCULPT_RADIUS_MAX,
+  SCULPT_RADIUS_MIN,
+  SCULPT_STRENGTH_MAX,
+  SCULPT_STRENGTH_MIN,
+  SCULPT_VOXEL_MAX,
+  SCULPT_VOXEL_MIN,
+  sculptGridFromManifold,
+  sculptManifoldFromGrid,
+  type BrushDab,
+  type SculptBrush,
+  type SculptGrid,
+} from '../core/sculpt';
+import {
   PALETTE,
   DEG,
   uid,
@@ -36,6 +51,8 @@ import {
   type SceneObject,
   type CutKeep,
   type DirectEditOp,
+  type SculptPointer,
+  type Snapshot,
 } from './store-types';
 import {
   staleSlice,
@@ -50,6 +67,72 @@ import {
 } from './store-helpers';
 import type { StoreApi } from './store-core';
 
+/** Live sculpt session: the voxel grid and the model it belongs to. Null when sculpt is off. */
+interface SculptSession {
+  objectId: string;
+  grid: SculptGrid;
+  lastPoint: Vec3 | null;
+  /** True from the first changed dab of a stroke until the pointer lifts. */
+  strokeOpen: boolean;
+}
+
+let sculptSession: SculptSession | null = null;
+
+/**
+ * Voxel grid values for undo snapshots made inside a sculpt session.
+ * A stroke pushes a snapshot of the model before it; this map holds the matching grid before it.
+ * Weak so old history entries do not keep grid copies alive.
+ */
+let sculptGrids = new WeakMap<Snapshot, Float32Array>();
+
+/** For tests: the active sculpt grid, or null. */
+export function activeSculptGrid(): SculptGrid | null {
+  return sculptSession?.grid ?? null;
+}
+
+/** Drop the live sculpt grid. Call when the tool ends, Undo/Redo leaves sculpt or another project loads. */
+export function clearSculptSession(): void {
+  sculptSession = null;
+  sculptGrids = new WeakMap();
+}
+
+/**
+ * Undo or Redo step while a sculpt session is live. current gets the grid at that moment;
+ * when target has a saved grid, the session grid goes back to it and true is returned.
+ * False means the step is outside the strokes of this session (for example the start remesh).
+ */
+export function sculptHistoryStep(target: Snapshot, current: Snapshot): boolean {
+  const session = sculptSession;
+  if (!session) return false;
+  sculptGrids.set(current, session.grid.values.slice());
+  const grid = sculptGrids.get(target);
+  if (!grid) return false;
+  session.grid.values.set(grid);
+  session.lastPoint = null;
+  session.strokeOpen = false;
+  return true;
+}
+
+/** Swap the world solid of one object after a sculpt change, without a new undo step. */
+function sculptedObjects(objects: SceneObject[], id: string, world: Manifold): SceneObject[] {
+  return objects.map((o) => {
+    if (o.id !== id) return o;
+    const bb = world.boundingBox();
+    const cx = (bb.min[0] + bb.max[0]) / 2;
+    const cy = (bb.min[1] + bb.max[1]) / 2;
+    const minZ = bb.min[2];
+    // The geometry changed shape, so old paint and stored features no longer fit it.
+    const { paint: _paint, supportPaint: _supportPaint, base: _base, features: _features, featureOrigin: _origin, ...rest } = o;
+    return {
+      ...rest,
+      manifold: world.translate([-cx, -cy, -minZ]),
+      position: [cx, cy, minZ] as Vec3,
+      rotation: [0, 0, 0] as Vec3,
+      scale: [1, 1, 1] as Vec3,
+    };
+  });
+}
+
 /** Error text for a bad amount in a direct edit or a feature change. */
 function amountError(kind: DirectEditOp): string {
   return kind === 'extrude'
@@ -59,11 +142,13 @@ function amountError(kind: DirectEditOp): string {
       : 'Enter a chamfer size greater than zero.';
 }
 
-export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'cancelTool' | 'setPending' | 'applyTool' | 'layFlat' | 'pickDirect' | 'clearDirectSelection' | 'applyDirectEdit' | 'updateDirectFeature' | 'removeDirectFeature' | 'setCutKeep' | 'setPaintErase' | 'setSketchHeight' | 'setDirectDist' | 'setDirectSize' | 'addMeasurePoint' | 'clearMeasure' | 'addSketchPoint' | 'undoSketchPoint' | 'extrudeSketch'> {
-  const { set, get, hist, addObjects, editObjects, replaceWorld, nextDirectToken } = c;
+export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'cancelTool' | 'setPending' | 'applyTool' | 'layFlat' | 'pickDirect' | 'clearDirectSelection' | 'applyDirectEdit' | 'updateDirectFeature' | 'removeDirectFeature' | 'setCutKeep' | 'setPaintErase' | 'setPaintSupport' | 'setSketchHeight' | 'setDirectDist' | 'setDirectSize' | 'setDirectSegments' | 'setDirectAngle' | 'setSculptBrush' | 'setSculptRadius' | 'setSculptStrength' | 'setSculptVoxel' | 'remeshSculpt' | 'sculptPointer' | 'addMeasurePoint' | 'clearMeasure' | 'addSketchPoint' | 'undoSketchPoint' | 'extrudeSketch'> {
+  const { set, get, hist, addObjects, editObjects, replaceWorld, nextDirectToken, snapshotOf } = c;
   return {
     startTool: (tool) => {
       const st = get();
+      // Any new tool ends a running sculpt session. The sculpted shape stays; one Undo reverts it.
+      if (st.tool?.kind === 'sculpt' && tool?.kind !== 'sculpt') sculptSession = null;
       if (tool === null) {
         set({ tool: null, directSelection: null });
         return;
@@ -73,7 +158,15 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
           set({ notice: { kind: 'error', text: 'Add or show a model first, then paint it.' } });
           return;
         }
-        set({ tool, mode: 'model', notice: null, directSelection: null, paintErase: tool.erase });
+        const support = tool.support ?? null;
+        set({
+          tool: support ? { kind: 'paint', erase: tool.erase, support } : { kind: 'paint', erase: tool.erase },
+          mode: 'model',
+          notice: null,
+          directSelection: null,
+          paintErase: tool.erase,
+          paintSupport: support,
+        });
         return;
       }
       if (tool.kind === 'direct') {
@@ -82,6 +175,48 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
           return;
         }
         set({ tool, mode: 'model', notice: null, directSelection: null });
+        return;
+      }
+      if (tool.kind === 'sculpt') {
+        if (st.selectedIds.length !== 1) {
+          set({ notice: { kind: 'error', text: 'Select one model first, then start sculpt.' } });
+          return;
+        }
+        const target = st.objects.find((o) => o.id === st.selectedId);
+        if (!target || target.blocker) {
+          set({ notice: { kind: 'error', text: 'Select a model first, then start sculpt.' } });
+          return;
+        }
+        // Only a model you can see can be clicked with a brush.
+        if (!target.visible) {
+          set({ notice: { kind: 'error', text: 'Show the model first, then start sculpt.' } });
+          return;
+        }
+        try {
+          const world = worldManifold(target);
+          const grid = sculptGridFromManifold(world, st.sculptVoxel);
+          const remeshed = sculptManifoldFromGrid(grid);
+          if (remeshed.isEmpty()) throw new Error('Voxel remesh failed on this model.');
+          sculptSession = { objectId: target.id, grid, lastPoint: null, strokeOpen: false };
+          // One undo step for the remesh. Each stroke then adds its own step.
+          set((cur) => ({
+            ...staleSlice(cur),
+            ...hist(cur),
+            objects: sculptedObjects(cur.objects, target.id, remeshed),
+            selectedId: target.id,
+            selectedIds: [target.id],
+            tool,
+            mode: 'model',
+            directSelection: null,
+            notice: { kind: 'info', text: `Sculpt is on with a ${st.sculptVoxel} mm voxel size.` },
+          }));
+        } catch (err) {
+          sculptSession = null;
+          set({
+            tool: null,
+            notice: { kind: 'error', text: err instanceof Error ? err.message : 'Voxel remesh failed on this model.' },
+          });
+        }
         return;
       }
       if (tool.kind === 'layflat' || tool.kind === 'measure' || tool.kind === 'sketch') {
@@ -108,6 +243,17 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
         set({ notice: { kind: 'error', text: 'Select an object first, then choose the tool.' } });
         return;
       }
+      if (tool.kind === 'boolean' && tool.operandId) {
+        const operand = st.objects.find((o) => o.id === tool.operandId);
+        if (!operand || operand.blocker || !operand.visible) {
+          set({ notice: { kind: 'error', text: 'Pick a visible model as the second object.' } });
+          return;
+        }
+        if (operand.id === obj.id) {
+          set({ notice: { kind: 'error', text: 'Pick a different model as the second object.' } });
+          return;
+        }
+      }
       // A cut plane starts through the centre of the selected object, horizontal by default.
       const startsFlat = tool.kind === 'boolean' || tool.kind === 'blocker';
       const rotation: Vec3 = startsFlat ? [0, 0, 0] : [90, 0, 0];
@@ -120,7 +266,10 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
       });
     },
 
-    cancelTool: () => set(() => ({ tool: null, sketchPoints: [], measurePoints: [], directSelection: null })),
+    cancelTool: () => {
+      clearSculptSession();
+      set(() => ({ tool: null, sketchPoints: [], measurePoints: [], directSelection: null }));
+    },
 
     setPending: (p) => set((st) => ({ pending: { ...st.pending, ...p } })),
 
@@ -160,19 +309,52 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
       }
       const world = worldManifold(sel);
       if (tool.kind === 'boolean') {
-        const prim = basePrimitive(tool.shape).transform(
-          Array.from(mat4For(st.pending).elements) as unknown as Mat4,
-        );
+        // The operand is a shape placed with the gizmo, or a second model on the plate.
+        let other: Manifold | null = null;
+        let otherId: string | null = null;
+        if (tool.operandId) {
+          const op = st.objects.find((o) => o.id === tool.operandId);
+          if (!op || op.blocker) {
+            set({ notice: { kind: 'error', text: 'The second object is gone. Pick another one.' } });
+            return;
+          }
+          if (op.id === sel.id) {
+            set({ notice: { kind: 'error', text: 'Pick a different model as the second object.' } });
+            return;
+          }
+          other = worldManifold(op);
+          otherId = op.id;
+        } else {
+          other = basePrimitive(tool.shape).transform(
+            Array.from(mat4For(st.pending).elements) as unknown as Mat4,
+          );
+        }
         let res: Manifold;
-        if (tool.op === 'add') res = world.add(prim);
-        else if (tool.op === 'subtract') res = world.subtract(prim);
-        else res = world.intersect(prim);
+        if (tool.op === 'add') res = world.add(other);
+        else if (tool.op === 'subtract') res = world.subtract(other);
+        else res = world.intersect(other);
         if (res.isEmpty()) {
-          set({ notice: { kind: 'error', text: 'The result is empty. Move or resize the shape.' } });
+          set({
+            notice: {
+              kind: 'error',
+              text: otherId ? 'The result is empty. Move or turn the second object.' : 'The result is empty. Move or resize the shape.',
+            },
+          });
           return;
         }
         replaceWorld(sel.id, res);
-        set({ tool: null, notice: null });
+        // The second model is used up by the combine: drop it from the plate. One undo brings it back.
+        if (otherId) {
+          set((s) => ({
+            objects: s.objects.filter((o) => o.id !== otherId),
+            selectedId: sel.id,
+            selectedIds: [sel.id],
+            tool: null,
+            notice: null,
+          }));
+        } else {
+          set({ tool: null, notice: null });
+        }
         return;
       }
       // Plane cut: split in two, keep both halves or only the chosen side (+ is the arrow side).
@@ -253,33 +435,62 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
       );
     },
 
-    pickDirect: (objectId, faceIndex, point, preferEdge) => {
+    pickDirect: (objectId, faceIndex, point, preferEdge, additive = false) => {
       const st = get();
       if (!st.tool || st.tool.kind !== 'direct') return;
       if (!objectId) {
-        set({ directSelection: null });
+        if (!additive) set({ directSelection: null });
         return;
       }
       const obj = st.objects.find((o) => o.id === objectId);
       if (!obj || obj.blocker) {
-        set({ directSelection: null });
+        if (!additive) set({ directSelection: null });
         return;
       }
       const tris = worldTrianglePositions(obj);
       if (preferEdge) {
-        // The viewport hit test already scanned the edges; the cache shares that scan.
-        const all = sharpEdgesForObject(obj);
+        // Edges whose faces meet at a sharper angle than the angle limit count as sharp.
+        const all = sharpEdgesForObject(obj, st.directAngle);
         const edge = nearestSharpEdge(all, point);
         if (edge) {
-          const edges = edgeChain(all, edge);
+          const chain = edgeChain(all, edge);
+          const samePoint = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) <= 1e-3 && Math.abs(a[1] - b[1]) <= 1e-3 && Math.abs(a[2] - b[2]) <= 1e-3;
+          const sameEdge = (a: SharpEdge, b: SharpEdge) =>
+            (samePoint(a.a, b.a) && samePoint(a.b, b.b)) || (samePoint(a.a, b.b) && samePoint(a.b, b.a));
+          // Shift-click adds an edge to the pick, or removes it when it is already picked.
+          if (additive && st.directSelection?.kind === 'edge' && st.directSelection.objectId === objectId) {
+            const cur = st.directSelection.edges;
+            const clicked = cur.some((e) => sameEdge(e, edge));
+            let edges: SharpEdge[];
+            if (clicked) {
+              edges = cur.filter((e) => !chain.some((c) => sameEdge(c, e)));
+            } else {
+              edges = [...cur];
+              for (const c of chain) if (!edges.some((e) => sameEdge(e, c))) edges.push(c);
+            }
+            if (edges.length === 0) {
+              set({ directSelection: null, notice: null });
+              return;
+            }
+            const lastEdge = edges.some((e) => sameEdge(e, edge)) ? edge : edges[edges.length - 1];
+            set({
+              directSelection: { token: nextDirectToken(), objectId, objectName: obj.name, kind: 'edge', edge: lastEdge, edges },
+              selectedId: obj.id,
+              selectedIds: [obj.id],
+              notice: null,
+            });
+            return;
+          }
           set({
-            directSelection: { token: nextDirectToken(), objectId, objectName: obj.name, kind: 'edge', edge, edges },
+            directSelection: { token: nextDirectToken(), objectId, objectName: obj.name, kind: 'edge', edge, edges: chain },
             selectedId: obj.id,
             selectedIds: [obj.id],
             notice: null,
           });
           return;
         }
+        // Shift-click on a face keeps the edge pick as it is.
+        if (additive) return;
       }
       const faces = coplanarFace(tris, faceIndex);
       if (curvedFacet(tris, faceIndex)) {
@@ -339,6 +550,11 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
         set({ notice: { kind: 'error', text: amountError(op) } });
         return;
       }
+      const segs = Math.round(st.directSegments);
+      if (op === 'round' && sel.kind === 'edge' && (!Number.isFinite(st.directSegments) || segs < 1 || segs > 32)) {
+        set({ notice: { kind: 'error', text: 'Segments must be between 1 and 32.' } });
+        return;
+      }
       try {
         // With no rotation and unit scale, keep a feature list in the frame of the solid
         // before the first edit. Later edits and amount changes replay from that base.
@@ -366,10 +582,19 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
           if (sel.kind !== 'edge') return;
           const chain = sel.edges ?? [sel.edge];
           if (tracking) {
-            feature = { id: newFeatureId(), kind: op, amount: num, edges: chain.map((e) => shiftEdgeDown(e, origin)) };
+            feature = {
+              id: newFeatureId(),
+              kind: op,
+              amount: num,
+              edges: chain.map((e) => shiftEdgeDown(e, origin)),
+              ...(op === 'round' ? { segments: segs } : {}),
+            };
             res = applyFeature(current, feature);
           } else {
-            res = op === 'chamfer' ? chamferEdges(worldManifold(obj), chain, num) : roundEdges(worldManifold(obj), chain, num);
+            res =
+              op === 'chamfer'
+                ? chamferEdges(worldManifold(obj), chain, num)
+                : roundEdges(worldManifold(obj), chain, num, segs);
           }
         }
         if (tracking && feature) {
@@ -469,12 +694,129 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
 
     setCutKeep: (keep) => set((st) => (st.tool?.kind === 'cut' ? { tool: { kind: 'cut', keep } } : {})),
 
+    setSculptBrush: (brush) => {
+      if (['grab', 'inflate', 'flatten', 'smooth', 'pinch'].includes(brush)) set({ sculptBrush: brush });
+    },
+
+    setSculptRadius: (v) => {
+      if (Number.isFinite(v)) {
+        set({ sculptRadius: Math.min(SCULPT_RADIUS_MAX, Math.max(SCULPT_RADIUS_MIN, Math.round(v * 10) / 10)) });
+      }
+    },
+
+    setSculptStrength: (v) => {
+      if (Number.isFinite(v)) {
+        set({ sculptStrength: Math.min(SCULPT_STRENGTH_MAX, Math.max(SCULPT_STRENGTH_MIN, Math.round(v * 100) / 100)) });
+      }
+    },
+
+    setSculptVoxel: (v) => {
+      if (Number.isFinite(v)) {
+        set({ sculptVoxel: Math.min(SCULPT_VOXEL_MAX, Math.max(SCULPT_VOXEL_MIN, Math.round(v * 10) / 10)) });
+      }
+    },
+
+    remeshSculpt: () => {
+      const st = get();
+      const session = sculptSession;
+      if (st.tool?.kind !== 'sculpt' || !session) return;
+      const obj = st.objects.find((o) => o.id === session.objectId);
+      if (!obj) return;
+      try {
+        const grid = sculptGridFromManifold(worldManifold(obj), st.sculptVoxel);
+        const world = sculptManifoldFromGrid(grid);
+        if (world.isEmpty()) throw new Error('Voxel remesh failed on this model.');
+        session.grid = grid;
+        session.lastPoint = null;
+        set((cur) => ({
+          ...staleSlice(cur),
+          objects: sculptedObjects(cur.objects, obj.id, world),
+          notice: { kind: 'info', text: `Voxel remesh done with a ${st.sculptVoxel} mm voxel size.` },
+        }));
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Voxel remesh failed on this model.' } });
+      }
+    },
+
+    sculptPointer: (p: SculptPointer) => {
+      const st = get();
+      const session = sculptSession;
+      if (st.tool?.kind !== 'sculpt' || !session || !st.objects.some((o) => o.id === session.objectId)) return;
+      if (p.phase === 'end' || !p.point || !p.normal) {
+        if (p.phase === 'end') {
+          session.lastPoint = null;
+          session.strokeOpen = false;
+        }
+        return;
+      }
+      const brush: SculptBrush = st.sculptBrush;
+      const point = p.point;
+      const normal = p.normal;
+      let dab: BrushDab;
+      if (brush === 'grab') {
+        if (!p.delta) return;
+        dab = { brush, center: point, normal, radius: st.sculptRadius, strength: st.sculptStrength, delta: p.delta };
+      } else {
+        // Space out dabs along a drag so the stroke stays even.
+        const last = session.lastPoint;
+        if (p.phase === 'move' && last) {
+          const gap = Math.hypot(point[0] - last[0], point[1] - last[1], point[2] - last[2]);
+          if (gap < Math.max(0.4, st.sculptRadius * 0.25)) return;
+        }
+        dab = { brush, center: point, normal, radius: st.sculptRadius, strength: st.sculptStrength };
+      }
+      const strokeStart = p.phase === 'start' && session.strokeOpen;
+      if (strokeStart) session.strokeOpen = false;
+      session.lastPoint = point;
+      // Remember the grid before the first changed dab of a stroke, so one Undo removes that stroke only.
+      const beforeGrid = session.strokeOpen ? null : session.grid.values.slice();
+      if (!applyBrushDab(session.grid, dab)) return;
+      const world = sculptManifoldFromGrid(session.grid);
+      if (world.isEmpty()) return;
+      if (beforeGrid) {
+        const before = snapshotOf(st);
+        const past = [...st.past, before];
+        if (past.length > 60) past.shift();
+        sculptGrids.set(before, beforeGrid);
+        session.strokeOpen = true;
+        set((cur) => ({
+          ...staleSlice(cur),
+          past,
+          future: [],
+          dirty: true,
+          objects: sculptedObjects(cur.objects, session.objectId, world),
+        }));
+        return;
+      }
+      set((cur) => ({
+        ...staleSlice(cur),
+        objects: sculptedObjects(cur.objects, session.objectId, world),
+      }));
+    },
+
     setPaintErase: (erase) =>
-      set((st) =>
-        st.tool?.kind === 'paint'
-          ? { paintErase: erase, tool: { kind: 'paint', erase } }
-          : { paintErase: erase },
-      ),
+      set((st) => {
+        const paintSupport = erase ? null : st.paintSupport;
+        return st.tool?.kind === 'paint'
+          ? {
+              paintErase: erase,
+              paintSupport,
+              tool: { kind: 'paint', erase, ...(paintSupport ? { support: paintSupport } : {}) },
+            }
+          : { paintErase: erase, ...(erase ? { paintSupport: null } : {}) };
+      }),
+
+    setPaintSupport: (mode) =>
+      set((st) => {
+        const paintErase = mode === null ? st.paintErase : false;
+        return st.tool?.kind === 'paint'
+          ? {
+              paintSupport: mode,
+              paintErase,
+              tool: { kind: 'paint', erase: paintErase, ...(mode ? { support: mode } : {}) },
+            }
+          : { paintSupport: mode, paintErase };
+      }),
 
     setSketchHeight: (v) => {
       if (Number.isFinite(v)) set({ sketchHeight: Math.max(0.2, Math.min(1000, v)) });
@@ -486,6 +828,14 @@ export function createToolsActions(c: StoreApi): Pick<AppState, 'startTool' | 'c
 
     setDirectSize: (v) => {
       if (Number.isFinite(v)) set({ directSize: Math.max(0.2, v) });
+    },
+
+    setDirectSegments: (v) => {
+      if (Number.isFinite(v)) set({ directSegments: Math.min(32, Math.max(1, Math.round(v))) });
+    },
+
+    setDirectAngle: (v) => {
+      if (Number.isFinite(v)) set({ directAngle: Math.min(85, Math.max(5, Math.round(v))) });
     },
 
     addMeasurePoint: (point) => {

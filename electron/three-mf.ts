@@ -4,7 +4,7 @@
 import type { ExternalEngine, InfillPattern, ObjectSettings, PrintSettings } from '../src/core/types';
 import { objectSettingsFrom } from '../src/core/types';
 import { stlToPositions } from '../src/core/stl';
-import { normalizeHex, triangleKey, type PaintTriangles } from '../src/core/paint';
+import { normalizeHex, triangleKey, type PaintTriangles, type SupportPaintGroup, type SupportPaintMode } from '../src/core/paint';
 import { buildZip } from './zip';
 
 export interface MfObject {
@@ -15,6 +15,8 @@ export interface MfObject {
   color?: string;
   /** Painted world-space triangles, each group with its own color (same space as the STL). */
   paint?: PaintTriangles[];
+  /** Support enforcer and blocker paint in the same space as the STL. */
+  supportPaint?: SupportPaintGroup[];
 }
 
 export interface MfInput {
@@ -56,6 +58,8 @@ export function plateColors(objects: MfObject[]): string[] {
 export function needsPlate3mf(objects: MfObject[], blockers: Uint8Array[], settings: PrintSettings): boolean {
   if (blockers.length > 0) return true;
   if (planColors(objects).colors.length > 1) return true;
+  // Support paint only reaches the external slicer in a 3MF plate file.
+  if (objects.some((o) => o.supportPaint?.some((g) => g.positions.length >= 9))) return true;
   return objects.some((o) => Object.keys(objectOverride('prusaslicer', o.settings, settings)).length > 0);
 }
 
@@ -142,6 +146,24 @@ function planColors(objects: MfObject[]): ColorPlan {
 }
 
 /** 3MF base materials group with one entry per plate color. */
+/** Support paint mode of each mesh triangle, matched to STL triangles by coordinates. */
+function planSupport(objects: MfObject[]): Map<string, SupportPaintMode>[] {
+  return objects.map((o) => {
+    const map = new Map<string, SupportPaintMode>();
+    for (const g of o.supportPaint ?? []) {
+      if (g.mode !== 'enforce' && g.mode !== 'block') continue;
+      for (let i = 0; i + 8 < g.positions.length; i += 9) map.set(triangleKey(g.positions, i), g.mode);
+    }
+    return map;
+  });
+}
+
+/** Attribute name and value for one triangle's support paint, per slicer engine. */
+function supportAttr(engine: 'orca' | 'prusaslicer', mode: SupportPaintMode): string {
+  const value = encodePaintState(mode === 'enforce' ? 1 : 2);
+  return engine === 'orca' ? ` paint_supports="${value}"` : ` slic3rpe:custom_supports="${value}"`;
+}
+
 function materialsXml(plan: ColorPlan, id: number, indent: string): string[] {
   if (plan.colors.length === 0) return [];
   const L: string[] = [];
@@ -153,7 +175,14 @@ function materialsXml(plan: ColorPlan, id: number, indent: string): string[] {
   return L;
 }
 
-function trianglesXml(positions: Float32Array, indent: string, color?: ObjectColor, materialId?: number): string[] {
+function trianglesXml(
+  positions: Float32Array,
+  indent: string,
+  color?: ObjectColor,
+  materialId?: number,
+  support?: Map<string, SupportPaintMode>,
+  engine: 'orca' | 'prusaslicer' = 'orca',
+): string[] {
   const L: string[] = [];
   L.push(`${indent}<triangles>`);
   const count = Math.floor(positions.length / 9);
@@ -170,6 +199,8 @@ function trianglesXml(positions: Float32Array, indent: string, color?: ObjectCol
         if (tool > 1) extra += ` paint_color="${encodePaintState(tool)}"`;
       }
     }
+    const mode = support?.get(triangleKey(positions, t * 9));
+    if (mode) extra += supportAttr(engine, mode);
     L.push(`${indent} <triangle v1="${t * 3}" v2="${t * 3 + 1}" v3="${t * 3 + 2}"${extra}/>`);
   }
   L.push(`${indent}</triangles>`);
@@ -200,10 +231,11 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
   const meshes = objects.map((o) => tris(o.stl));
   const blockMeshes = blockers.map((b) => tris(b));
   const colorPlan = planColors(objects);
+  const supportPlan = planSupport(objects);
   const materialId = objects.length + 1;
   const M: string[] = [];
   M.push('<?xml version="1.0" encoding="UTF-8"?>');
-  M.push('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">');
+  M.push('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">');
   M.push(' <metadata name="Application">MeshSlice</metadata>');
   M.push(' <resources>');
   M.push(...materialsXml(colorPlan, materialId, '  '));
@@ -221,7 +253,7 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
     for (const p of parts) for (let k = 0; k < p.length; k++) all.push(p[k]);
     const positions = Float32Array.from(all);
     M.push(...meshXml(positions, '    '));
-    M.push(...trianglesXml(positions, '    ', color, materialId));
+    M.push(...trianglesXml(positions, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
     M.push('   </mesh>');
     M.push('  </object>');
 
@@ -256,6 +288,7 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
 function orcaFiles(input: MfInput): { model: string; config: string } {
   const { objects, blockers, settings } = input;
   const colorPlan = planColors(objects);
+  const supportPlan = planSupport(objects);
   const parts: {
     meshId: number;
     name: string;
@@ -292,7 +325,7 @@ function orcaFiles(input: MfInput): { model: string; config: string } {
     M.push(`  <object id="${part.meshId}" type="model"${colorAttrs}>`);
     M.push('   <mesh>');
     M.push(...meshXml(part.positions, '    '));
-    M.push(...trianglesXml(part.positions, '    ', color, materialId));
+    M.push(...trianglesXml(part.positions, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca'));
     M.push('   </mesh>');
     M.push('  </object>');
   }

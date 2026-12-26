@@ -12,6 +12,8 @@ interface ShapeJob {
   amount: number;
   positions: Float32Array;
   indices: Uint32Array;
+  drainDiameter?: number;
+  drainCount?: number;
 }
 
 const rpc = createWorkerRpc<ShapeJob, ShapeReply>(
@@ -28,8 +30,9 @@ export async function shapeOpInWorker(
   amount: number,
   positions: Float32Array,
   indices: Uint32Array,
+  drain?: { diameter: number; count?: number },
 ): Promise<{ positions: Float32Array; indices: Uint32Array } | null> {
-  const m = await rpc({ kind, amount, positions, indices });
+  const m = await rpc({ kind, amount, positions, indices, drainDiameter: drain?.diameter, drainCount: drain?.count });
   if (!m) return null;
   if (m.ok && m.positions && m.indices) return { positions: m.positions, indices: m.indices };
   throw new Error(m.error ?? 'The shape operation failed.');

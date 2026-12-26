@@ -23,6 +23,8 @@ function ToolBar() {
   const setPaintColor = useStore((s) => s.setPaintColor);
   const paintErase = useStore((s) => s.paintErase);
   const setPaintErase = useStore((s) => s.setPaintErase);
+  const paintSupport = useStore((s) => s.paintSupport);
+  const setPaintSupport = useStore((s) => s.setPaintSupport);
   const gizmoMode = useStore((s) => s.gizmoMode);
   const setGizmoMode = useStore((s) => s.setGizmoMode);
   const applyTool = useStore((s) => s.applyTool);
@@ -41,25 +43,32 @@ function ToolBar() {
   const setDirectDist = useStore((s) => s.setDirectDist);
   const directSize = useStore((s) => s.directSize);
   const setDirectSize = useStore((s) => s.setDirectSize);
+  const directSegments = useStore((s) => s.directSegments);
+  const setDirectSegments = useStore((s) => s.setDirectSegments);
   if (!tool) return null;
 
   if (tool.kind === 'paint') {
     return (
       <div className="toolbar">
         <span className="toolbar-hint">
-          {paintErase
-            ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
-            : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
+          {paintSupport === 'enforce'
+            ? 'Click or drag on a model to force support under the painted faces. A click marks the whole flat face.'
+            : paintSupport === 'block'
+              ? 'Click or drag on a model to block support under the painted faces. A click marks the whole flat face.'
+              : paintErase
+                ? 'Click or drag on a model to remove the paint. A click clears the whole flat face.'
+                : 'Click or drag on a model to paint it with this color. A click colors the whole flat face.'}
         </span>
         <div className="swatches">
           {PAINT_SWATCHES.map((c) => (
             <button
               key={c}
-              className={`swatch ${!paintErase && paintColor === c ? 'active' : ''}`}
+              className={`swatch ${!paintSupport && !paintErase && paintColor === c ? 'active' : ''}`}
               style={{ background: c }}
               title={c}
               onClick={() => {
                 setPaintColor(c);
+                setPaintSupport(null);
                 setPaintErase(false);
               }}
             />
@@ -71,15 +80,44 @@ function ToolBar() {
             type="color"
             value={paintColor}
             title="Paint color"
-            onChange={(e) => setPaintColor(e.target.value)}
+            onChange={(e) => {
+              setPaintColor(e.target.value);
+              setPaintSupport(null);
+            }}
           />
         </label>
         <div className="seg compact">
-          <button className={`seg-btn ${!paintErase ? 'active' : ''}`} onClick={() => setPaintErase(false)}>
+          <button
+            className={`seg-btn ${!paintSupport && !paintErase ? 'active' : ''}`}
+            onClick={() => {
+              setPaintSupport(null);
+              setPaintErase(false);
+            }}
+          >
             Paint
           </button>
-          <button className={`seg-btn ${paintErase ? 'active' : ''}`} onClick={() => setPaintErase(true)}>
+          <button
+            className={`seg-btn ${!paintSupport && paintErase ? 'active' : ''}`}
+            onClick={() => {
+              setPaintSupport(null);
+              setPaintErase(true);
+            }}
+          >
             Erase
+          </button>
+          <button
+            className={`seg-btn ${paintSupport === 'enforce' ? 'active' : ''}`}
+            onClick={() => setPaintSupport(paintSupport === 'enforce' ? null : 'enforce')}
+            title="Force support under the painted faces"
+          >
+            Enforce
+          </button>
+          <button
+            className={`seg-btn ${paintSupport === 'block' ? 'active' : ''}`}
+            onClick={() => setPaintSupport(paintSupport === 'block' ? null : 'block')}
+            title="Stop support under the painted faces"
+          >
+            Block
           </button>
         </div>
       </div>
@@ -150,7 +188,7 @@ function ToolBar() {
       <div className="toolbar">
         {!sel && (
           <span className="toolbar-hint">
-            Click a flat face to extrude it. Click a sharp edge to chamfer or round it. Curved rims and linked edges pick the whole edge chain.
+            Click a flat face to extrude it. Click a sharp edge to chamfer or round it. Shift-click more edges to add them, or Shift-click a picked edge to remove it. The angle limit in the settings sets which creases count as edges.
           </span>
         )}
         {sel && sel.kind === 'face' && (
@@ -205,6 +243,21 @@ function ToolBar() {
               />
               mm
             </label>
+            <label className="toolbar-field">
+              Segments
+              <input
+                type="number"
+                min={1}
+                max={32}
+                step={1}
+                value={directSegments}
+                title="Flat facets in the round arc (1 to 32)"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setDirectSegments(Math.min(32, Math.max(1, Math.round(v))));
+                }}
+              />
+            </label>
             {(sel.edges ?? [sel.edge]).every((e) => e.convex) ? (
               <>
                 <button
@@ -217,9 +270,9 @@ function ToolBar() {
                 <button
                   className="btn"
                   onClick={() => applyDirectEdit('round', directSize)}
-                  title="Round every edge of the pick with this radius"
+                  title="Fillet every edge of the pick with this radius and segment count"
                 >
-                  {(sel.edges?.length ?? 1) > 1 ? 'Round edges' : 'Round edge'}
+                  {(sel.edges?.length ?? 1) > 1 ? 'Fillet edges' : 'Fillet edge'}
                 </button>
               </>
             ) : (
@@ -455,7 +508,7 @@ export default function App() {
     <div className="app">
       <header className={`topbar ${IS_MAC ? 'mac' : ''}`}>
         <div className="brand">
-          <span className="brand-mark" />
+          <img className="brand-mark" src="./icon.png" alt="" draggable={false} />
           MeshSlice Studio
         </div>
         <div className="topbar-group">

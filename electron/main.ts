@@ -232,16 +232,28 @@ function registerIpc(): void {
   ipcMain.handle('dialog:openModels', async (): Promise<OpenedFile[]> => {
     const win = BrowserWindow.getFocusedWindow();
     const res = await dialog.showOpenDialog(win ?? undefined!, {
-      title: 'Import models',
+      title: 'Import models or SVG',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: '3D models', extensions: ['stl', 'obj', '3mf', 'step', 'stp', 'scad'] },
+        { name: '3D models and SVG', extensions: ['stl', 'obj', '3mf', 'step', 'stp', 'scad', 'svg'] },
         { name: 'STL', extensions: ['stl'] },
         { name: 'OBJ', extensions: ['obj'] },
         { name: '3MF', extensions: ['3mf'] },
         { name: 'STEP', extensions: ['step', 'stp'] },
         { name: 'OpenSCAD', extensions: ['scad'] },
+        { name: 'SVG logo', extensions: ['svg'] },
       ],
+    });
+    if (res.canceled) return [];
+    return readOpenedFiles(res.filePaths);
+  });
+
+  ipcMain.handle('dialog:openSvg', async (): Promise<OpenedFile[]> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Import SVG logo',
+      properties: ['openFile'],
+      filters: [{ name: 'SVG logo', extensions: ['svg'] }],
     });
     if (res.canceled) return [];
     return readOpenedFiles(res.filePaths);
@@ -303,6 +315,7 @@ function registerIpc(): void {
       settings: o.settings,
       ...(typeof o.color === 'string' ? { color: o.color } : {}),
       ...(Array.isArray(o.paint) ? { paint: o.paint } : {}),
+      ...(Array.isArray(o.supportPaint) ? { supportPaint: o.supportPaint } : {}),
     }));
     if (objects.length === 0) throw new Error('There is nothing to export.');
     // OrcaSlicer reads Metadata/model_settings.config; PrusaSlicer reads Slic3r_PE_model.config.

@@ -1,4 +1,4 @@
-// Title bar menu: File (import and export), standard menus, and Help > About MeshSlice Studio and Check for Updates…
+// Title bar menu: File (import, open and save project, export), standard menus, and Help > About MeshSlice Studio and Check for Updates…
 import type { MenuItemConstructorOptions } from 'electron';
 import type { MenuAction } from '../src/shared/api';
 
@@ -29,6 +29,8 @@ export function buildMenuTemplate(opts: {
     label: 'File',
     submenu: [
       { label: 'Import model…', click: () => onAction('import') },
+      { label: 'Open project…', click: () => onAction('open-project') },
+      { label: 'Save project…', click: () => onAction('save-project') },
       { type: 'separator' },
       {
         label: 'Export',

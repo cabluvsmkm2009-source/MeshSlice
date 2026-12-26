@@ -14,6 +14,8 @@ export interface ParsedGcode {
   segments: Float32Array;
   /** RGB per vertex, same layout as segments. */
   colors: Float32Array;
+  /** Feature index of each extrusion segment (index in FEATURES), so the preview can show or hide one type. */
+  segFeatures?: Uint8Array;
   travels: Float32Array;
   layers: ParsedLayer[];
   segCount: number;
@@ -134,6 +136,8 @@ export function parseGcode(gcode: string): ParsedGcode {
   const segs: number[] = [];
   const cols: number[] = [];
   const travels: number[] = [];
+  const segFeatureList: number[] = [];
+  const featureIdx = new Map(FEATURES.map((f, i) => [f, i]));
 
   const layers: ParsedLayer[] = [];
   let curLayer: ParsedLayer | null = null;
@@ -299,6 +303,7 @@ export function parseGcode(gcode: string): ParsedGcode {
           if (extruding) {
             pushSeg(segs, px, py, pz, qx, qy, qz);
             for (let k = 0; k < 2; k++) cols.push(c[0], c[1], c[2]);
+            segFeatureList.push(featureIdx.get(feature) ?? 0);
             segCount++;
           } else {
             pushSeg(travels, px, py, pz, qx, qy, qz);
@@ -325,6 +330,7 @@ export function parseGcode(gcode: string): ParsedGcode {
   return {
     segments: new Float32Array(segs),
     colors: new Float32Array(cols),
+    segFeatures: new Uint8Array(segFeatureList),
     travels: new Float32Array(travels),
     layers: used,
     segCount,

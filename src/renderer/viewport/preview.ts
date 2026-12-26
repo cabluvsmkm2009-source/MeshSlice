@@ -1,16 +1,20 @@
-// Toolpath preview lines in the 3D view: extrusion lines and travel lines with a draw range per layer.
-// In print simulation it also draws the path that is not printed yet (dim) and the nozzle marker.
+// Toolpath preview lines in the 3D view: one line set per layer type (skirt, wall, infill, ...) plus travel lines,
+// with a draw range per layer. In print simulation it also draws the path that is not printed yet (dim) and the nozzle marker.
 import * as THREE from 'three';
 import type { ParsedGcode } from '../../core/parseGcode';
-import { FEATURE_COLORS } from '../../core/types';
+import { FEATURES, FEATURE_COLORS, type Feature } from '../../core/types';
 import { getPrintTimeline, sampleTimeline, simPosition } from '../../core/simulate';
 import { layerStartPoint } from '../../core/layers';
 
 interface PreviewLines {
   source: ParsedGcode | null;
-  extrude: THREE.LineSegments | null;
+  /** Extrusion lines for each layer type, in FEATURES order. */
+  extrude: (THREE.LineSegments | null)[];
+  /** Dim not-yet-printed lines for each layer type, in FEATURES order. */
+  ghost: (THREE.LineSegments | null)[];
+  /** Global segment index of each line of a layer type (sorted), to cut it at a layer or time. */
+  featureGlobal: Uint32Array[];
   travel: THREE.LineSegments | null;
-  ghost: THREE.LineSegments | null;
   marker: THREE.Group | null;
   dot: THREE.Mesh | null;
   stem: THREE.Line | null;
@@ -42,14 +46,22 @@ function disposeObject(obj: THREE.Object3D): void {
 }
 
 function clearPreviewLines(group: THREE.Group, lines: PreviewLines): void {
-  for (const obj of [lines.extrude, lines.travel, lines.ghost, lines.marker, lines.layerStart]) {
+  const objs: (THREE.Object3D | null)[] = [
+    ...lines.extrude,
+    ...lines.ghost,
+    lines.travel,
+    lines.marker,
+    lines.layerStart,
+  ];
+  for (const obj of objs) {
     if (!obj) continue;
     group.remove(obj);
     disposeObject(obj);
   }
-  lines.extrude = null;
+  lines.extrude = [];
+  lines.ghost = [];
+  lines.featureGlobal = [];
   lines.travel = null;
-  lines.ghost = null;
   lines.marker = null;
   lines.dot = null;
   lines.stem = null;
@@ -57,14 +69,27 @@ function clearPreviewLines(group: THREE.Group, lines: PreviewLines): void {
   lines.source = null;
 }
 
+/** Number of entries in a sorted index array that are less than v. */
+function countLess(a: Uint32Array, v: number): number {
+  let lo = 0;
+  let hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** Build the preview lines when the parsed G-code changed. */
 export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): void {
   if (!group.userData.lines) {
     group.userData.lines = {
       source: null,
-      extrude: null,
+      extrude: [],
+      ghost: [],
+      featureGlobal: [],
       travel: null,
-      ghost: null,
       marker: null,
       dot: null,
       stem: null,
@@ -77,15 +102,55 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
   lines.source = preview;
   if (!preview) return;
 
-  // One position buffer attribute for the printed path and the dim not-yet-printed path.
-  const posAttr = new THREE.BufferAttribute(preview.segments, 3);
-  const eg = new THREE.BufferGeometry();
-  eg.setAttribute('position', posAttr);
-  eg.setAttribute('color', new THREE.BufferAttribute(preview.colors, 3));
-  lines.extrude = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ vertexColors: true }));
-  lines.extrude.frustumCulled = false;
-  lines.extrude.renderOrder = 1;
-  group.add(lines.extrude);
+  // Split the extrusion segments by layer type, so each type can be shown or hidden on its own.
+  const n = FEATURES.length;
+  const pos: number[][] = Array.from({ length: n }, () => []);
+  const col: number[][] = Array.from({ length: n }, () => []);
+  const gidx: number[][] = Array.from({ length: n }, () => []);
+  const nSeg = Math.min(preview.segCount, Math.floor(preview.segments.length / 6));
+  for (let i = 0; i < nSeg; i++) {
+    const f = preview.segFeatures && i < preview.segFeatures.length ? Math.min(n - 1, preview.segFeatures[i]) : 0;
+    const o = i * 6;
+    for (let k = 0; k < 6; k++) {
+      pos[f].push(preview.segments[o + k]);
+      col[f].push(preview.colors[o + k]);
+    }
+    gidx[f].push(i);
+  }
+  lines.extrude = new Array(n).fill(null);
+  lines.ghost = new Array(n).fill(null);
+  lines.featureGlobal = new Array(n).fill(null).map(() => new Uint32Array(0));
+  for (let f = 0; f < n; f++) {
+    lines.featureGlobal[f] = new Uint32Array(gidx[f]);
+    if (gidx[f].length === 0) continue;
+    const eg = new THREE.BufferGeometry();
+    const posAttr = new THREE.BufferAttribute(new Float32Array(pos[f]), 3);
+    eg.setAttribute('position', posAttr);
+    eg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col[f]), 3));
+    const ex = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ vertexColors: true }));
+    ex.frustumCulled = false;
+    ex.renderOrder = 1;
+    group.add(ex);
+    lines.extrude[f] = ex;
+
+    // Path that is not printed yet (shown dim while the print simulation runs).
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', posAttr);
+    const gh = new THREE.LineSegments(
+      gg,
+      new THREE.LineBasicMaterial({
+        color: GHOST_COLOR,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      }),
+    );
+    gh.frustumCulled = false;
+    gh.renderOrder = 0;
+    gh.visible = false;
+    group.add(gh);
+    lines.ghost[f] = gh;
+  }
 
   const tg = new THREE.BufferGeometry();
   tg.setAttribute('position', new THREE.BufferAttribute(preview.travels, 3));
@@ -100,23 +165,6 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
   );
   lines.travel.frustumCulled = false;
   group.add(lines.travel);
-
-  // Path that is not printed yet (shown dim while the print simulation runs).
-  const gg = new THREE.BufferGeometry();
-  gg.setAttribute('position', posAttr);
-  lines.ghost = new THREE.LineSegments(
-    gg,
-    new THREE.LineBasicMaterial({
-      color: GHOST_COLOR,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
-    }),
-  );
-  lines.ghost.frustumCulled = false;
-  lines.ghost.renderOrder = 0;
-  lines.ghost.visible = false;
-  group.add(lines.ghost);
 
   // Nozzle marker: a bright dot at the current point and a thin line down to the bed.
   const marker = new THREE.Group();
@@ -165,29 +213,52 @@ function placeLayerStart(lines: PreviewLines, p: ParsedGcode, li: number): void 
   marker.visible = true;
 }
 
+/** Show or hide one layer type line set up to a global segment boundary end (exclusive). */
+function setRangeTo(lines: PreviewLines, f: number, end: number, shown: boolean): void {
+  const ex = lines.extrude[f];
+  if (!ex) return;
+  const local = countLess(lines.featureGlobal[f], end);
+  ex.geometry.setDrawRange(0, local * 2);
+  ex.visible = shown && local > 0;
+}
+
 /**
- * Show the layers up to the selected layer, and the travel lines when asked.
+ * Show the layers up to the selected layer, and the layer types that are not hidden.
  * With sim set, show the path printed up to that time in full color, the rest dim, and the nozzle marker.
  */
 export function applyPreviewRange(
   group: THREE.Group,
   layer: number,
-  showTravel: boolean,
+  hiddenFeatures: Feature[],
   sim: PreviewSim | null = null,
 ): void {
   const lines = group.userData.lines as PreviewLines | undefined;
   const p = lines?.source;
-  if (!lines || !p || !lines.extrude || !lines.travel) return;
+  if (!lines || !p || !lines.travel) return;
   const layers = p.layers;
   if (layers.length === 0) return;
+  const hidden = new Set<Feature>(hiddenFeatures);
+  const n = FEATURES.length;
+  const shown = FEATURES.map((f) => !hidden.has(f));
+  const travelShown = !hidden.has('Travel');
 
-  if (sim && lines.ghost && lines.marker && lines.dot && lines.stem && p.segCount > 0) {
+  if (sim && lines.marker && lines.dot && lines.stem && p.segCount > 0) {
     const tl = getPrintTimeline(p, sim.totalSec);
     const s = sampleTimeline(tl, p, sim.time);
     const done = Math.min(p.segCount, s.seg + 1);
-    lines.extrude.geometry.setDrawRange(0, done * 2);
-    lines.ghost.visible = true;
-    lines.ghost.geometry.setDrawRange(done * 2, Math.max(0, (p.segCount - done) * 2));
+    for (let f = 0; f < n; f++) {
+      const ex = lines.extrude[f];
+      if (!ex) continue;
+      const total = lines.featureGlobal[f].length;
+      const local = countLess(lines.featureGlobal[f], done);
+      ex.geometry.setDrawRange(0, local * 2);
+      ex.visible = shown[f] && local > 0;
+      const gh = lines.ghost[f];
+      if (gh) {
+        gh.geometry.setDrawRange(local * 2, Math.max(0, (total - local) * 2));
+        gh.visible = shown[f] && local < total;
+      }
+    }
 
     // Printed travel moves: the same share of the current layer as its extrusion segments.
     const li = Math.min(layers.length - 1, Math.max(0, s.layer));
@@ -203,7 +274,7 @@ export function applyPreviewRange(
     const tEnd = Math.min(p.travelCount, Math.max(tStart, next ? next.travelStart : p.travelCount));
     const tDone = tStart + Math.round(frac * Math.max(0, tEnd - tStart));
     lines.travel.geometry.setDrawRange(0, tDone * 2);
-    lines.travel.visible = showTravel;
+    lines.travel.visible = travelShown;
 
     const [x, y, z] = simPosition(tl, p, sim.time);
     lines.marker.position.set(x, y, 0);
@@ -217,14 +288,17 @@ export function applyPreviewRange(
     return;
   }
 
-  if (lines.ghost) lines.ghost.visible = false;
+  for (let f = 0; f < n; f++) {
+    const gh = lines.ghost[f];
+    if (gh) gh.visible = false;
+  }
   if (lines.marker) lines.marker.visible = false;
   const li = Math.min(layers.length - 1, Math.max(0, Math.round(layer)));
   placeLayerStart(lines, p, li);
   const next = layers[li + 1];
   const end = next ? next.segStart : p.segCount;
-  lines.extrude.geometry.setDrawRange(0, end * 2);
+  for (let f = 0; f < n; f++) setRangeTo(lines, f, end, shown[f]);
   const tEnd = next ? next.travelStart : p.travelCount;
   lines.travel.geometry.setDrawRange(0, tEnd * 2);
-  lines.travel.visible = showTravel;
+  lines.travel.visible = travelShown;
 }

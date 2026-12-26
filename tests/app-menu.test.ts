@@ -42,7 +42,7 @@ describe('title bar Help menu', () => {
 
 describe('title bar File menu', () => {
   for (const isMac of [true, false]) {
-    test(`File has Import and an Export submenu (isMac=${isMac})`, () => {
+    test(`File has Import, Open, Save and an Export submenu (isMac=${isMac})`, () => {
       const actions: string[] = [];
       const template = buildMenuTemplate({
         appName: 'MeshSlice Studio',
@@ -56,14 +56,29 @@ describe('title bar File menu', () => {
       expect(template[isMac ? 1 : 0]).toBe(file!);
       const items = submenuOf(file!);
       const labels = items.filter((i) => i.type !== 'separator').map((i) => i.label ?? i.role);
-      expect(labels).toEqual(isMac ? ['Import model…', 'Export'] : ['Import model…', 'Export', 'quit']);
+      expect(labels).toEqual(
+        isMac
+          ? ['Import model…', 'Open project…', 'Save project…', 'Export']
+          : ['Import model…', 'Open project…', 'Save project…', 'Export', 'quit'],
+      );
       const exp = items.find((i) => i.label === 'Export');
       expect(exp).toBeDefined();
       const exportItems = submenuOf(exp!);
       expect(exportItems.map((i) => i.label)).toEqual(['STL', '3MF', 'OBJ', 'Selected as files…', 'G-code']);
       (items.find((i) => i.label === 'Import model…')!.click as () => void)();
+      (items.find((i) => i.label === 'Open project…')!.click as () => void)();
+      (items.find((i) => i.label === 'Save project…')!.click as () => void)();
       for (const item of exportItems) (item.click as () => void)();
-      expect(actions).toEqual(['import', 'export-stl', 'export-3mf', 'export-obj', 'export-selected', 'export-gcode']);
+      expect(actions).toEqual([
+        'import',
+        'open-project',
+        'save-project',
+        'export-stl',
+        'export-3mf',
+        'export-obj',
+        'export-selected',
+        'export-gcode',
+      ]);
     });
   }
 });

@@ -101,16 +101,20 @@ describe('gizmo drag speed', () => {
     expect(o.position.x).toBeCloseTo(before.p.x, 9);
   });
 
-  test('the store keeps the drag speed in its allowed range', () => {
+  test('the store keeps a custom drag speed in the range 0.1 to 10', () => {
     useStore.setState({ gizmoSpeed: 1, settings: { ...DEFAULT_SETTINGS } });
     useStore.getState().setGizmoSpeed(0.25);
     expect(useStore.getState().gizmoSpeed).toBe(0.25);
-    useStore.getState().setGizmoSpeed(2);
-    expect(useStore.getState().gizmoSpeed).toBe(2);
+    useStore.getState().setGizmoSpeed(3.75);
+    expect(useStore.getState().gizmoSpeed).toBe(3.75);
     useStore.getState().setGizmoSpeed(10);
-    expect(useStore.getState().gizmoSpeed).toBe(2);
+    expect(useStore.getState().gizmoSpeed).toBe(10);
+    useStore.getState().setGizmoSpeed(25);
+    expect(useStore.getState().gizmoSpeed).toBe(10);
+    useStore.getState().setGizmoSpeed(0.1);
+    expect(useStore.getState().gizmoSpeed).toBe(0.1);
     useStore.getState().setGizmoSpeed(0.01);
-    expect(useStore.getState().gizmoSpeed).toBe(0.25);
+    expect(useStore.getState().gizmoSpeed).toBe(0.1);
     useStore.getState().setGizmoSpeed(Number.NaN);
     expect(useStore.getState().gizmoSpeed).toBe(1);
   });

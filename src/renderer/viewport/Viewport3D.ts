@@ -640,7 +640,7 @@ export class Viewport3D {
       applyPreviewRange(
         this.previewGroup,
         state.previewLayer,
-        state.showTravel,
+        state.hiddenFeatures,
         state.simulating ? { time: state.simTime, totalSec: state.simTotal } : null,
       );
     }

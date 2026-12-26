@@ -310,7 +310,17 @@ export interface UpdateProgress {
 }
 
 /** Item picked from the title bar File or Help menu. */
-export type MenuAction = 'about' | 'check-updates' | 'import' | 'export-stl' | 'export-3mf' | 'export-obj' | 'export-selected' | 'export-gcode';
+export type MenuAction =
+  | 'about'
+  | 'check-updates'
+  | 'import'
+  | 'open-project'
+  | 'save-project'
+  | 'export-stl'
+  | 'export-3mf'
+  | 'export-obj'
+  | 'export-selected'
+  | 'export-gcode';
 
 export interface UpdateDownloadResult {
   ok: boolean;

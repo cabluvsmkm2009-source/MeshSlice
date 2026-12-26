@@ -244,7 +244,8 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       }
     },
     setGizmoMode: (gizmoMode) => set({ gizmoMode }),
-    setGizmoSpeed: (v) => set({ gizmoSpeed: Number.isFinite(v) ? Math.min(2, Math.max(0.25, v)) : 1 }),
+    // Custom drag speed: any number from 0.1 to 10; 1 is normal. A bad number resets to 1.
+    setGizmoSpeed: (v) => set({ gizmoSpeed: Number.isFinite(v) ? Math.min(10, Math.max(0.1, v)) : 1 }),
 
     select: (id, additive = false) => {
       const st = get();

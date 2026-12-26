@@ -340,15 +340,12 @@ export default function App() {
   const notice = useStore((s) => s.notice);
   const setNotice = useStore((s) => s.setNotice);
   const sliceNow = useStore((s) => s.sliceNow);
-  const exportModelStl = useStore((s) => s.exportModelStl);
-  const exportGcode = useStore((s) => s.exportGcode);
   const openProject = useStore((s) => s.openProject);
   const openProjectPath = useStore((s) => s.openProjectPath);
   const saveProject = useStore((s) => s.saveProject);
   const selectedId = useStore((s) => s.selectedId);
   const selectedCount = useStore((s) => s.selectedIds.length);
   const recentProjects = useStore((s) => s.recentProjects);
-  const dirty = useStore((s) => s.dirty);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const canUndo = useStore((s) => s.past.length > 0);
@@ -387,6 +384,10 @@ export default function App() {
         if (!st.downloadedUpdate && !st.updateDownloading && !st.updateChecking) void st.checkForUpdate(false);
       } else if (action === 'import') {
         void pickAndImportModels();
+      } else if (action === 'open-project') {
+        void st.openProject();
+      } else if (action === 'save-project') {
+        void st.saveProject();
       } else if (action === 'export-stl') {
         void st.exportModelStl();
       } else if (action === 'export-3mf') {
@@ -450,8 +451,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const onImport = pickAndImportModels;
-
   return (
     <div className="app">
       <header className={`topbar ${IS_MAC ? 'mac' : ''}`}>
@@ -459,50 +458,12 @@ export default function App() {
           <span className="brand-mark" />
           MeshSlice Studio
         </div>
-        <button
-          className="btn menu-toggle"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-pressed={menuOpen}
-          aria-label="Menu"
-          title={menuOpen ? 'Collapse the menu panel' : 'Open the menu panel'}
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="M4 7h16" />
-            <path d="M4 12h16" />
-            <path d="M4 17h16" />
-          </svg>
-        </button>
-        <button
-          className="btn settings-toggle"
-          onClick={() => setSettingsOpen((v) => !v)}
-          aria-pressed={settingsOpen}
-          aria-label="Slicer settings"
-          title={settingsOpen ? 'Collapse the slicer settings' : 'Open the slicer settings'}
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M4 6h10" />
-            <circle cx="17" cy="6" r="2.5" />
-            <path d="M20 12H10" />
-            <circle cx="7" cy="12" r="2.5" />
-            <path d="M4 18h10" />
-            <circle cx="17" cy="18" r="2.5" />
-          </svg>
-        </button>
         <div className="topbar-group">
           <button className="btn" onClick={undo} disabled={!canUndo} title="Undo the last change (Ctrl+Z)">
             Undo
           </button>
           <button className="btn" onClick={redo} disabled={!canRedo} title="Redo the change (Ctrl+Shift+Z)">
             Redo
-          </button>
-          <button className="btn" onClick={onImport} disabled={busy}             title="Import an STL, OBJ, 3MF, STEP or OpenSCAD model. A 3MF project opens with its plates, colors and settings.">
-            Import
-          </button>
-          <button className="btn" onClick={() => openProject()} disabled={busy} title="Open a saved MeshSlice Studio project">
-            Open
-          </button>
-          <button className="btn" onClick={() => saveProject()} disabled={busy} title={dirty ? 'Save the plate and settings as a project (unsaved changes)' : 'Save the plate and settings as a project'}>
-            Save{dirty ? ' •' : ''}
           </button>
           {recentProjects.length > 0 && (
             <select
@@ -522,12 +483,6 @@ export default function App() {
               ))}
             </select>
           )}
-          <button className="btn" onClick={() => exportModelStl()} disabled={busy || objects.length === 0}>
-            Export STL
-          </button>
-          <button className="btn" onClick={() => exportGcode()} disabled={busy || objects.length === 0}>
-            Export G-code
-          </button>
         </div>
         <div className="spacer" />
         <div className="seg tabs">

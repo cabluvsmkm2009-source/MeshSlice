@@ -1,6 +1,6 @@
 // Types shared by the 3D view modules: the state that it reads and the callbacks that it sends.
 import type { ParsedGcode } from '../../core/parseGcode';
-import type { Vec3 } from '../../core/types';
+import type { Feature, Vec3 } from '../../core/types';
 import type {
   DirectSelection,
   GizmoMode,
@@ -36,7 +36,7 @@ export interface ViewportState {
   bedY: number;
   preview: ParsedGcode | null;
   previewLayer: number;
-  showTravel: boolean;
+  hiddenFeatures: Feature[];
   /** Print simulation is running: show the printed path up to simTime and the nozzle marker. */
   simulating: boolean;
   simTime: number;

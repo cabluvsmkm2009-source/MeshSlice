@@ -1,6 +1,6 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
 import type { Manifold } from 'manifold-3d';
-import type { ExternalEngine, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
+import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
 import type { SharpEdge } from '../core/direct';
 import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
@@ -172,7 +172,8 @@ export interface AppState {
   gizmoSpeed: number;
   preview: ParsedGcode | null;
   previewLayer: number;
-  showTravel: boolean;
+  /** Feature types (skirt, brim, travel, ...) hidden in the preview. */
+  hiddenFeatures: Feature[];
   /** Print simulation: true while the simulation controls are active. */
   simulating: boolean;
   simPlaying: boolean;
@@ -428,6 +429,7 @@ export interface AppState {
   stepSimulation: (deltaSec: number) => void;
   /** Advance the simulation while it plays; dt is real elapsed seconds. */
   advanceSimulation: (dtSec: number) => void;
-  setShowTravel: (v: boolean) => void;
+  /** Show or hide one feature type in the preview. */
+  toggleFeature: (f: Feature) => void;
 }
 

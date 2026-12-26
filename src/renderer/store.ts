@@ -57,7 +57,7 @@ export const useStore = create<AppState>((set, get) => {
     gizmoSpeed: 1,
     preview: null,
     previewLayer: 0,
-    showTravel: true,
+    hiddenFeatures: [],
     ...SIM_OFF,
     simSpeed: 60,
     gcode: null,

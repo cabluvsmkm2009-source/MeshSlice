@@ -5,13 +5,10 @@ import type { Vec3 } from '../../core/types';
 
 const AXES = ['X', 'Y', 'Z'] as const;
 
-/** Drag speed choices for the Move, Rotate and Scale gizmo: finer below 1, faster above 1. */
-const GIZMO_SPEEDS: { value: number; label: string; title: string }[] = [
-  { value: 0.25, label: '¼×', title: 'Fine: the model moves a quarter of the pointer movement' },
-  { value: 0.5, label: '½×', title: 'Slow: the model moves half the pointer movement' },
-  { value: 1, label: '1×', title: 'Normal drag speed' },
-  { value: 2, label: '2×', title: 'Fast: the model moves twice the pointer movement' },
-];
+/** Allowed range for the custom Drag speed (1 is normal; below 1 is finer, above 1 is faster). */
+const SPEED_MIN = 0.1;
+const SPEED_MAX = 10;
+const SPEED_STEP = 0.25;
 
 const fmtNum = (v: number) => {
   const r = Math.round(v * 100) / 100;
@@ -75,6 +72,51 @@ function AxisField(props: {
   );
 }
 
+/** Custom drag speed number box. Typing works freely; every valid number goes to the store, which limits it to 0.1–10. */
+function SpeedField(props: { value: number; onChange: (v: number) => void }) {
+  const [focused, setFocused] = useState(false);
+  const [text, setText] = useState(fmtNum(props.value));
+  useEffect(() => {
+    if (!focused) setText(fmtNum(props.value));
+  }, [props.value, focused]);
+  const commit = (raw: string) => {
+    setText(raw);
+    const v = Number(raw);
+    if (raw.trim() === '' || !Number.isFinite(v)) return;
+    props.onChange(v);
+  };
+  const title = `Drag speed: 1 is normal. Below 1 is finer, above 1 is faster (allowed ${SPEED_MIN} to ${SPEED_MAX}).`;
+  return (
+    <div className="tf-speed" role="group" aria-label="Drag speed">
+      <span className="tf-title">Drag speed</span>
+      <label className="tf-axis" title={title}>
+        <input
+          type="number"
+          value={text}
+          min={SPEED_MIN}
+          max={SPEED_MAX}
+          step={SPEED_STEP}
+          aria-label="Drag speed multiplier"
+          title={title}
+          onFocus={() => {
+            setFocused(true);
+            setText(fmtNum(props.value));
+          }}
+          onChange={(e) => commit(e.target.value)}
+          onBlur={() => {
+            setFocused(false);
+            setText(fmtNum(props.value));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+        />
+        <span className="tf-axis-label">×</span>
+      </label>
+    </div>
+  );
+}
+
 function LockIcon({ locked }: { locked: boolean }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -86,9 +128,9 @@ function LockIcon({ locked }: { locked: boolean }) {
 }
 
 /**
- * Transform bar in the top right corner of the view: the Move, Rotate and Scale icon buttons, and the
- * position, rotation or size boxes for the selected button when one model is selected. The lock button
- * keeps the three sizes in proportion: change one and the other two follow.
+ * Transform bar in the top left corner of the view: the Move, Rotate and Scale icon buttons, then the
+ * position, rotation or size boxes for the selected button when one model is selected, then the custom
+ * Drag speed. The lock button keeps the three sizes in proportion: change one and the other two follow.
  */
 export function TransformOverlay() {
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId) ?? null);
@@ -161,22 +203,6 @@ export function TransformOverlay() {
         })}
       </div>
 
-      <div className="tf-speed" role="group" aria-label="Drag speed">
-        <span className="tf-title">Drag speed</span>
-        {GIZMO_SPEEDS.map((sp) => (
-          <button
-            key={sp.value}
-            type="button"
-            className={`tf-speed-btn ${gizmoSpeed === sp.value ? 'active' : ''}`}
-            aria-pressed={gizmoSpeed === sp.value}
-            title={sp.title}
-            onClick={() => setGizmoSpeed(sp.value)}
-          >
-            {sp.label}
-          </button>
-        ))}
-      </div>
-
       {single && (
         <div className="tf-fields" role="group" aria-label={modeLabel}>
           <span className="tf-title">{modeLabel}</span>
@@ -239,6 +265,8 @@ export function TransformOverlay() {
           )}
         </div>
       )}
+
+      <SpeedField value={gizmoSpeed} onChange={setGizmoSpeed} />
 
       {single && worldSize && (
         <span className="tf-onplate" title="Size on the plate after rounding and turning">

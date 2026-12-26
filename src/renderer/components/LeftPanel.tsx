@@ -256,6 +256,88 @@ function OpenScadSection() {
   );
 }
 
+type MenuGroupId = 'scene' | 'add' | 'edit';
+type MenuItemId =
+  | 'plates'
+  | 'objects'
+  | 'shape'
+  | 'parts'
+  | 'calibration'
+  | 'openscad'
+  | 'text'
+  | 'selection'
+  | 'tools'
+  | 'edit-model'
+  | 'features'
+  | 'object-settings'
+  | 'height-ranges';
+
+/** Group tiles of the left menu, like the settings tiles on the right: one group opens at a time. */
+const MENU_GROUPS: { id: MenuGroupId; label: string; title: string; items: { id: MenuItemId; label: string; title: string }[] }[] = [
+  {
+    id: 'scene',
+    label: 'Scene',
+    title: 'Plates and objects',
+    items: [
+      { id: 'plates', label: 'Plates', title: 'Plates of the project' },
+      { id: 'objects', label: 'Objects', title: 'Objects on the current plate' },
+    ],
+  },
+  {
+    id: 'add',
+    label: 'Add',
+    title: 'Add shapes, parts, tests and text',
+    items: [
+      { id: 'shape', label: 'Shape', title: 'Add a box, cylinder, sphere or cone' },
+      { id: 'parts', label: 'Parts', title: 'Add a part from the part library' },
+      { id: 'calibration', label: 'Calibration', title: 'Add a calibration test print' },
+      { id: 'openscad', label: 'OpenSCAD', title: 'Render a .scad file' },
+      { id: 'text', label: 'Text', title: 'Add or emboss text' },
+    ],
+  },
+  {
+    id: 'edit',
+    label: 'Edit',
+    title: 'Select, edit and change objects',
+    items: [
+      { id: 'selection', label: 'Selection', title: 'Duplicate, delete, align and space objects' },
+      { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint and face & edge' },
+      { id: 'edit-model', label: 'Edit model', title: 'Smooth, simplify, drop to bed, center, mirror and more' },
+    ],
+  },
+];
+
+/** Simple icons for the three left menu group tiles. */
+function MenuGroupIcon({ id }: { id: MenuGroupId }) {
+  if (id === 'scene') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+        <path d="M12 12l8-4.5" />
+        <path d="M12 12v9" />
+        <path d="M12 12L4 7.5" />
+      </svg>
+    );
+  }
+  if (id === 'add') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M12 8v8" />
+        <path d="M8 12h8" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 7h10" />
+      <circle cx="17" cy="7" r="2.5" />
+      <path d="M20 17H10" />
+      <circle cx="7" cy="17" r="2.5" />
+    </svg>
+  );
+}
+
 export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const objects = useStore((s) => s.objects);
   const selectedId = useStore((s) => s.selectedId);
@@ -317,9 +399,18 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const chamfer = useStore((s) => s.chamfer);
   const busy = useStore((s) => s.busy);
 
-  // Scene and Edit group buttons open and close their sections. Both start open.
-  const [sceneOpen, setSceneOpen] = useState(true);
-  const [editOpen, setEditOpen] = useState(true);
+  // Group tiles (Scene, Add, Edit) open and close like the settings tiles; one group and one item show at a time.
+  const [openGroup, setOpenGroup] = useState<MenuGroupId | null>('scene');
+  const [openItem, setOpenItem] = useState<MenuItemId | null>('plates');
+  const chooseGroup = (g: MenuGroupId) => {
+    if (openGroup === g) {
+      setOpenGroup(null);
+      setOpenItem(null);
+    } else {
+      setOpenGroup(g);
+      setOpenItem(MENU_GROUPS.find((x) => x.id === g)?.items[0].id ?? null);
+    }
+  };
   const [modelAction, setModelAction] = useState<ModelAction | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
@@ -372,6 +463,20 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const modelIds = selectedIds.filter((id) => objects.some((o) => o.id === id && !o.blocker));
   const partDef = PART_LIBRARY.find((p) => p.id === partId);
   const calDef = CALIBRATION_TOOLS.find((c) => c.id === calId);
+  // Sub-buttons of the open group. Object settings, height ranges and features show only when a model is selected.
+  const groupItems = MENU_GROUPS.find((g) => g.id === openGroup)?.items ?? [];
+  const subItems: { id: MenuItemId; label: string; title: string }[] = [
+    ...groupItems,
+    ...(openGroup === 'edit' && selected && hasSelection
+      ? [
+          ...((selected.features?.length ?? 0) > 0
+            ? [{ id: 'features' as const, label: 'Features', title: 'Steps of the selected model' }]
+            : []),
+          { id: 'object-settings' as const, label: 'Object settings', title: "Walls, solid layers and infill for this object" },
+          { id: 'height-ranges' as const, label: 'Height ranges', title: 'Height range modifiers for this object' },
+        ]
+      : []),
+  ];
 
   return (
     <aside className={`panel left menu-panel ${collapsed ? 'collapsed' : ''}`}>
@@ -390,20 +495,43 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         <h2>Menu</h2>
       </div>
       <div className="menu-body">
-      <button
-        type="button"
-        className="menu-group-btn menu-group-label"
-        aria-expanded={sceneOpen}
-        onClick={() => setSceneOpen((v) => !v)}
-        title={sceneOpen ? 'Hide the Scene sections' : 'Show the Scene sections'}
-      >
-        <span>Scene</span>
-        <svg className="menu-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
-      </button>
-      {sceneOpen && (
-        <>
+      <div className="tool-grid menu-group-grid" role="group" aria-label="Menu groups">
+        {MENU_GROUPS.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            className={`tool-tile ${openGroup === g.id ? 'active' : ''}`}
+            aria-pressed={openGroup === g.id}
+            title={`${g.title}: open or close these items`}
+            onClick={() => chooseGroup(g.id)}
+          >
+            <span className="tool-tile-icon">
+              <MenuGroupIcon id={g.id} />
+            </span>
+            <span className="tool-tile-label">{g.label}</span>
+          </button>
+        ))}
+      </div>
+      {openGroup && (
+        <div className="menu-sub-row" role="group" aria-label={`${openGroup} items`}>
+          {subItems.map((it) => (
+            <button
+              key={it.id}
+              type="button"
+              className={`menu-sub-btn ${openItem === it.id ? 'active' : ''}`}
+              aria-pressed={openItem === it.id}
+              title={it.title}
+              onClick={() => setOpenItem(it.id)}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {openGroup === null && (
+        <p className="muted small right-group-hint">Click a tile to open its items. Click the same tile again to close them.</p>
+      )}
+      {openItem === 'plates' && (
       <section className="section">
         <div className="section-head">
           <h3>Plates</h3>
@@ -460,7 +588,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           Each plate has its own objects and settings. Slice and export use the current plate only. Save keeps all plates.
         </p>
       </section>
+      )}
 
+      {openItem === 'objects' && (
       <section className="section">
         <div className="section-head">
           <h3>Plate objects</h3>
@@ -499,11 +629,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           ))}
         </ul>
       </section>
-
-        </>
       )}
 
-      <div className="menu-group-label">Add</div>
+      {openItem === 'shape' && (
       <section className="section">
         <div className="section-head">
           <h3>Add shape</h3>
@@ -516,7 +644,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           ))}
         </div>
       </section>
+      )}
 
+      {openItem === 'parts' && (
       <section className="section">
         <div className="section-head">
           <h3>Part library</h3>
@@ -543,7 +673,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           Add part
         </button>
       </section>
+      )}
 
+      {openItem === 'calibration' && (
       <section className="section">
         <div className="section-head">
           <h3>Calibration</h3>
@@ -571,9 +703,11 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         </button>
         <p className="muted small">Add one test per plate. Each test goes in the middle of the bed.</p>
       </section>
+      )}
 
-      <OpenScadSection />
+      {openItem === 'openscad' && <OpenScadSection />}
 
+      {openItem === 'text' && (
       <section className="section">
         <div className="section-head">
           <h3>Text</h3>
@@ -647,28 +781,16 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           the selected model.
         </p>
       </section>
+      )}
 
-      <button
-        type="button"
-        className="menu-group-btn menu-group-label"
-        aria-expanded={editOpen}
-        onClick={() => setEditOpen((v) => !v)}
-        title={editOpen ? 'Hide the Edit sections' : 'Show the Edit sections'}
-      >
-        <span>Edit</span>
-        <svg className="menu-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
-      </button>
-      {editOpen && (
-        <>
+      {openItem === 'selection' && (
       <section className="section">
         <div className="section-head">
           <h3>Selection</h3>
         </div>
         {!multi && (
           <p className="muted small">
-            Select two or more objects on the plate to duplicate, delete, align or space them. Use the Move, Rotate and Scale buttons in the top right corner of the view to move, turn or resize a model.
+            Select two or more objects on the plate to duplicate, delete, align or space them. Use the Move, Rotate and Scale buttons in the top left corner of the view to move, turn or resize a model.
           </p>
         )}
         {multi && (
@@ -716,7 +838,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           </>
         )}
       </section>
+      )}
 
+      {openItem === 'tools' && (
       <section className="section">
         <div className="section-head">
           <h3>Tools</h3>
@@ -859,7 +983,9 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           </div>
         )}
       </section>
+      )}
 
+      {openItem === 'edit-model' && (
       <section className="section">
         <div className="section-head">
           <h3>Edit model</h3>
@@ -1008,9 +1134,11 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           Hollow, round and chamfer work on one model. Round and chamfer change the outer edges.
         </p>
       </section>
-      <FeatureSection />
+      )}
 
-      {selected && hasSelection && (
+      {openItem === 'features' && <FeatureSection />}
+
+      {selected && hasSelection && openItem === 'object-settings' && (
         <section className="section">
           <div className="section-head">
             <h3>Object settings</h3>
@@ -1079,7 +1207,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         </section>
       )}
 
-      {selected && hasSelection && (
+      {selected && hasSelection && openItem === 'height-ranges' && (
         <section className="section">
           <div className="section-head">
             <h3>Height range modifiers</h3>
@@ -1167,9 +1295,6 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
             rest of the object keeps its settings. Built-in engine only.
           </p>
         </section>
-      )}
-
-        </>
       )}
       </div>
     </aside>

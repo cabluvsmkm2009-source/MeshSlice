@@ -22,7 +22,7 @@ export function createSliceActions(c: StoreApi): Pick<
   AppState,
   | 'sliceNow'
   | 'setPreviewLayer'
-  | 'setShowTravel'
+  | 'toggleFeature'
   | 'startSimulation'
   | 'stopSimulation'
   | 'setSimPlaying'
@@ -187,7 +187,12 @@ export function createSliceActions(c: StoreApi): Pick<
       }
       set({ previewLayer });
     },
-    setShowTravel: (showTravel) => set({ showTravel }),
+    toggleFeature: (f) =>
+      set((st) => ({
+        hiddenFeatures: st.hiddenFeatures.includes(f)
+          ? st.hiddenFeatures.filter((x) => x !== f)
+          : [...st.hiddenFeatures, f],
+      })),
 
     startSimulation: () => {
       const st = get();

@@ -18,7 +18,7 @@ function snapshot(st: AppState): ViewportState {
     bedY: st.settings.bedY,
     preview: st.preview,
     previewLayer: st.previewLayer,
-    showTravel: st.showTravel,
+    hiddenFeatures: st.hiddenFeatures,
     simulating: st.simulating,
     simTime: st.simTime,
     simTotal: st.simTotal,

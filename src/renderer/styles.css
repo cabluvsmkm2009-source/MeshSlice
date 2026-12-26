@@ -431,33 +431,42 @@ select {
   margin: 2px 0 10px;
 }
 
-/* Scene and Edit group labels are buttons: they open and close their sections. */
-.menu-group-btn {
+/* Left menu group tiles (Scene, Add, Edit) open one group; sub-buttons pick the item in it. */
+.menu-group-grid {
+  margin-bottom: 2px;
+}
+
+.menu-sub-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 4px 0;
-  background: none;
-  border: none;
-  font-family: inherit;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 10px 0 12px;
+}
+
+.menu-sub-btn {
+  padding: 4px 9px;
+  background: #1d2739;
+  border: 1px solid #2d3b56;
+  border-radius: 999px;
+  color: #c4d0e3;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
-  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.menu-group-btn:hover {
-  color: #9bd9ff;
+.menu-sub-btn:hover {
+  background: #26344c;
+  border-color: #3b4d6e;
+  color: #ffffff;
 }
 
-.menu-group-chevron {
-  width: 14px;
-  height: 14px;
-  display: block;
-  transition: transform 0.12s;
-}
-
-.menu-group-btn[aria-expanded="true"] .menu-group-chevron {
-  transform: rotate(90deg);
+.menu-sub-btn.active,
+.menu-sub-btn.active:hover {
+  background: rgba(79, 140, 255, 0.2);
+  border-color: rgba(79, 140, 255, 0.75);
+  color: #ffffff;
 }
 
 .panel.right {
@@ -997,15 +1006,16 @@ select {
   overflow: hidden;
 }
 
-/* Transform bar in the top right corner of the view: Move/Rotate/Scale buttons, the fields for the picked button and the size lock. */
+/* Transform bar in the top left corner of the view: Move/Rotate/Scale buttons, the fields for the picked button, then the custom Drag speed, all on one level. */
 .transform-overlay {
   position: absolute;
   top: 12px;
-  right: 12px;
+  left: 12px;
   z-index: 5;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   max-width: calc(100% - 24px);
   pointer-events: none;
@@ -1015,12 +1025,15 @@ select {
   pointer-events: auto;
 }
 
+/* One control height for the whole bar: the buttons, the position boxes and the Drag speed box match the Drag speed bar. */
 .tf-icons,
 .tf-fields,
 .tf-speed {
   display: flex;
   align-items: center;
   gap: 6px;
+  height: 38px;
+  box-sizing: border-box;
   padding: 4px 6px;
   background: rgba(19, 25, 38, 0.82);
   border: 1px solid var(--border);
@@ -1035,14 +1048,15 @@ select {
 
 .tf-btn {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  width: 48px;
-  padding: 6px 2px 4px;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 7px;
   color: var(--muted);
   cursor: pointer;
   font: inherit;
@@ -1065,13 +1079,13 @@ select {
 }
 
 .tf-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   display: block;
 }
 
 .tf-btn-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.1;
 }
@@ -1086,33 +1100,12 @@ select {
 }
 
 .tf-speed {
-  gap: 3px;
-  padding: 3px 4px 3px 8px;
+  gap: 6px;
+  padding: 4px 8px;
 }
 
-.tf-speed-btn {
-  min-width: 30px;
-  padding: 3px 5px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--muted);
-  font: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-.tf-speed-btn:hover {
-  background: var(--panel-3);
-  color: var(--text);
-}
-
-.tf-speed-btn.active {
-  background: rgba(79, 140, 255, 0.18);
-  border-color: var(--accent);
-  color: var(--text);
+.tf-speed .tf-axis input {
+  width: 54px;
 }
 
 .tf-axis {
@@ -1126,7 +1119,9 @@ select {
 
 .tf-axis input {
   width: 64px;
-  padding: 4px 6px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 2px 6px;
   text-align: right;
   background: #0f1522;
   border: 1px solid #2d3b56;
@@ -1451,6 +1446,82 @@ select {
   align-items: center;
   gap: 7px;
   color: #c3cfe1;
+}
+
+.legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: #93a4bd;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+
+.legend-all {
+  padding: 1px 7px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: #9bd9ff;
+  font: inherit;
+  font-size: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.legend-all:hover {
+  border-color: #9bd9ff;
+}
+
+.legend-toggle {
+  width: 100%;
+  padding: 4px 7px;
+  background: rgba(79, 140, 255, 0.09);
+  border: 1px solid rgba(79, 140, 255, 0.28);
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.legend-toggle:hover {
+  background: rgba(79, 140, 255, 0.16);
+  border-color: rgba(79, 140, 255, 0.5);
+}
+
+.legend-toggle.off {
+  background: transparent;
+  border-color: var(--border);
+  color: #7f8ea6;
+}
+
+.legend-toggle.off .swatch {
+  opacity: 0.3;
+}
+
+.legend-name {
+  flex: 1;
+}
+
+.legend-eye {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.legend-toggle.off .legend-eye {
+  opacity: 0.5;
+}
+
+.legend-hint {
+  margin: 2px 0 0;
 }
 
 .swatch {

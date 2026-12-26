@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
 import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -86,7 +86,8 @@ function createWindow(): BrowserWindow {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#101319',
-    title: 'MeshSlice',
+    title: 'MeshSlice Studio',
+    icon: path.join(__dirname, 'icon.png'),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -126,7 +127,7 @@ function createWindow(): BrowserWindow {
       buttons: ['Cancel', 'Close without saving'],
       defaultId: 0,
       cancelId: 0,
-      title: 'MeshSlice',
+      title: 'MeshSlice Studio',
       message: 'You have unsaved changes.',
       detail: 'Close the window and lose your changes?',
     });
@@ -160,7 +161,8 @@ function sendMenuAction(action: MenuAction): void {
 /** Menu bar for the title bar: File, standard menus, and Help > About MeshSlice and Check for Updates. */
 function buildAppMenu(): void {
   const template = buildMenuTemplate({
-    appName: app.name,
+    // Display name only: keep app.name ('MeshSlice') so the app data folder does not change.
+    appName: 'MeshSlice Studio',
     isMac: process.platform === 'darwin',
     onAction: sendMenuAction,
   });
@@ -169,6 +171,11 @@ function buildAppMenu(): void {
 
 app.whenReady().then(() => {
   registerIpc();
+  // The packaged macOS app uses its bundle icon; a dev start sets the dock icon from the PNG.
+  if (process.platform === 'darwin' && app.dock && !app.isPackaged) {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
+    if (!icon.isEmpty()) app.dock.setIcon(icon);
+  }
   buildAppMenu();
   createWindow();
   void cleanUpdateParts(path.join(app.getPath('userData'), 'updates'));
@@ -344,7 +351,7 @@ function registerIpc(): void {
     const res = await dialog.showSaveDialog(win ?? undefined!, {
       title: 'Save project',
       defaultPath: `${base}.meshslice`,
-      filters: [{ name: 'MeshSlice project', extensions: ['meshslice'] }],
+      filters: [{ name: 'MeshSlice Studio project', extensions: ['meshslice'] }],
     });
     if (res.canceled || !res.filePath) return null;
     await fs.writeFile(res.filePath, content, 'utf8');
@@ -357,7 +364,7 @@ function registerIpc(): void {
     const res = await dialog.showOpenDialog(win ?? undefined!, {
       title: 'Open project',
       properties: ['openFile'],
-      filters: [{ name: 'MeshSlice project', extensions: ['meshslice', 'json'] }],
+      filters: [{ name: 'MeshSlice Studio project', extensions: ['meshslice', 'json'] }],
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     const file = res.filePaths[0];
@@ -369,7 +376,7 @@ function registerIpc(): void {
   ipcMain.handle('project:openPath', async (_e, filePath: string): Promise<OpenedProject> => {
     if (typeof filePath !== 'string' || !filePath) throw new Error('No project path was given.');
     if (!(await isKnownProject(app.getPath('userData'), filePath))) {
-      throw new Error('MeshSlice opens recent projects only after you pick them once in the Open dialog. Use Open to find the file.');
+      throw new Error('MeshSlice Studio opens recent projects only after you pick them once in the Open dialog. Use Open to find the file.');
     }
     const content = await fs.readFile(filePath, 'utf8');
     return { name: path.basename(filePath), path: filePath, content };
@@ -419,7 +426,7 @@ function registerIpc(): void {
       buttons: ['Cancel', 'Discard changes'],
       defaultId: 0,
       cancelId: 0,
-      title: 'MeshSlice',
+      title: 'MeshSlice Studio',
       message: String(message || 'Discard the unsaved changes?'),
       detail: 'The unsaved changes cannot be restored.',
     });
@@ -602,9 +609,9 @@ function registerIpc(): void {
       buttons: ['Cancel', 'Use this address'],
       defaultId: 0,
       cancelId: 0,
-      title: 'MeshSlice',
+      title: 'MeshSlice Studio',
       message: 'Use this update feed address?',
-      detail: `${normalized}\n\nMeshSlice will look for updates and download them from this server.`,
+      detail: `${normalized}\n\nMeshSlice Studio will look for updates and download them from this server.`,
     });
     if (choice.response !== 1) {
       return { ok: false, error: 'The update feed address was not changed.' };
@@ -661,7 +668,7 @@ function registerIpc(): void {
   ipcMain.handle('update:install', async () => {
     const d = verifiedDownload;
     if (!d) {
-      return { ok: false, error: 'Download the update first. MeshSlice installs only the update it downloaded and checked.' };
+      return { ok: false, error: 'Download the update first. MeshSlice Studio installs only the update it downloaded and checked.' };
     }
     // The file must still be the exact file that passed the SHA-256 check after download.
     let currentSha = '';
@@ -688,9 +695,9 @@ function registerIpc(): void {
         buttons: ['Cancel', 'Install update'],
         defaultId: 0,
         cancelId: 0,
-        title: 'MeshSlice',
-        message: `Install MeshSlice ${d.version}?`,
-        detail: `The installer was downloaded from ${d.host || 'the update feed'} and passed its SHA-256 check. MeshSlice will close and start the installer.`,
+        title: 'MeshSlice Studio',
+        message: `Install MeshSlice Studio ${d.version}?`,
+        detail: `The installer was downloaded from ${d.host || 'the update feed'} and passed its SHA-256 check. MeshSlice Studio will close and start the installer.`,
       });
       if (choice.response !== 1) {
         return { ok: false, canceled: true, error: 'The update install was canceled.' };

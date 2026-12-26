@@ -36,14 +36,14 @@ export function UpdatePrompt() {
     <div className="modal-overlay">
       <div className="modal-card narrow" role="dialog" aria-label="Update available">
         <div className="modal-head">
-          <div className="modal-title">MeshSlice {prompt.version} is available</div>
+          <div className="modal-title">MeshSlice Studio {prompt.version} is available</div>
           <button className="icon-btn" onClick={dismiss} disabled={downloading} title="Close">
             ✕
           </button>
         </div>
         <div className="modal-body">
           <p className="small">
-            You have MeshSlice {prompt.currentVersion}. Do you want to install the new version now?
+            You have MeshSlice Studio {prompt.currentVersion}. Do you want to install the new version now?
           </p>
           {info?.notes && <p className="muted small">{info.notes}</p>}
           {downloading ? (
@@ -65,7 +65,7 @@ export function UpdatePrompt() {
             </>
           ) : asset ? (
             <p className="muted small">
-              MeshSlice downloads {fileName}, checks it, then starts the installer. On macOS, MeshSlice shows the
+              MeshSlice Studio downloads {fileName}, checks it, then starts the installer. On macOS, MeshSlice Studio shows the
               downloaded file for you to open.
             </p>
           ) : (

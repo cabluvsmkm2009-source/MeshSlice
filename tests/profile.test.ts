@@ -193,7 +193,7 @@ describe('profile import parsing', () => {
     // The file keeps all settings, but import leaves the machine's engine and path alone.
     expect(json.settings.engine).toBe('orca');
     const res = parseProfileFile(text);
-    expect(res.source).toBe('MeshSlice settings');
+    expect(res.source).toBe('MeshSlice Studio settings');
     expect(res.patch).toMatchObject({ bedX: 300, layerHeight: 0.28, pauseAtZ: 12, layerChangeGcode: 'M117 hi' });
     expect(res.patch.engine).toBeUndefined();
     expect(res.patch.externalPath).toBeUndefined();
@@ -203,8 +203,8 @@ describe('profile import parsing', () => {
   test('empty, broken and unknown files give clear errors', () => {
     expect(() => parseProfileFile('', 'x.ini')).toThrow('The file is empty.');
     expect(() => parseProfileFile('{ not json', 'x.json')).toThrow('not valid JSON');
-    expect(() => parseProfileFile('{ "name": "my profile" }', 'x.json')).toThrow('no settings that MeshSlice can read');
-    expect(() => parseProfileFile('hello world\n', 'x.ini')).toThrow('no settings that MeshSlice can read');
+    expect(() => parseProfileFile('{ "name": "my profile" }', 'x.json')).toThrow('no settings that MeshSlice Studio can read');
+    expect(() => parseProfileFile('hello world\n', 'x.ini')).toThrow('no settings that MeshSlice Studio can read');
   });
 });
 
@@ -318,7 +318,7 @@ describe('settings profile store actions', () => {
     await useStore.getState().importSettingsProfile();
     const st = useStore.getState();
     expect(st.notice?.kind).toBe('error');
-    expect(st.notice?.text).toContain('no settings that MeshSlice can read');
+    expect(st.notice?.text).toContain('no settings that MeshSlice Studio can read');
     expect(st.settings).toEqual(DEFAULT_SETTINGS);
     expect(st.past.length).toBe(0);
   });

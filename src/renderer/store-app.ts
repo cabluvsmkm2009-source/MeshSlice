@@ -87,14 +87,14 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
             set({
               notice: {
                 kind: 'info',
-                text: `MeshSlice ${res.latestVersion} is available. Use Help › Check for Updates… to download it.`,
+                text: `MeshSlice Studio ${res.latestVersion} is available. Use Help › Check for Updates… to download it.`,
               },
             });
           }
         } else if (!res.ok && !silent) {
           set({ notice: { kind: 'error', text: res.error ?? 'The update check failed.' } });
         } else if (res.ok && !silent) {
-          set({ notice: { kind: 'info', text: `MeshSlice ${res.currentVersion} is up to date.` } });
+          set({ notice: { kind: 'info', text: `MeshSlice Studio ${res.currentVersion} is up to date.` } });
         }
       } catch (err) {
         if (!silent) set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
@@ -122,7 +122,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
           downloadedUpdate: { filePath: res.filePath, version },
           notice: {
             kind: 'info',
-            text: `MeshSlice ${version} is downloaded. Open Help › Check for Updates… and click Install update.`,
+            text: `MeshSlice Studio ${version} is downloaded. Open Help › Check for Updates… and click Install update.`,
           },
         });
       } catch (err) {
@@ -136,10 +136,10 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
       const d = get().downloadedUpdate;
       if (!d) return;
       try {
-        // Installing closes MeshSlice: ask first when the plate has unsaved changes.
+        // Installing closes MeshSlice Studio: ask first when the plate has unsaved changes.
         if (get().dirty) {
           const ok = await window.api.confirmDiscard(
-            'Close MeshSlice and install the update? The unsaved changes will be lost.',
+            'Close MeshSlice Studio and install the update? The unsaved changes will be lost.',
           );
           if (!ok) return;
         }
@@ -155,7 +155,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         }
         set({
           updateInstallMessage: '',
-          notice: { kind: 'info', text: `Installing MeshSlice ${d.version}. MeshSlice will close.` },
+          notice: { kind: 'info', text: `Installing MeshSlice Studio ${d.version}. MeshSlice Studio will close.` },
         });
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
@@ -235,7 +235,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
           busy: false,
           busyText: '',
           slicerProgress: null,
-          notice: { kind: 'info', text: `${label} is ready. MeshSlice will use it for slicing.` },
+          notice: { kind: 'info', text: `${label} is ready. MeshSlice Studio will use it for slicing.` },
         });
         void get().loadSlicerDownloads();
       } catch (err) {

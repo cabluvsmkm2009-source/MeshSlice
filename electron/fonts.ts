@@ -37,7 +37,7 @@ export function fontFilePath(dir: string, font: FontFile): string {
 export async function saveFont(dir: string, fileName: string, data: Uint8Array): Promise<FontFile> {
   const ext = path.extname(String(fileName ?? '')).slice(1).toLowerCase();
   if (!isFontExt(ext)) {
-    throw new Error('This is not a font file MeshSlice can read. Use a TTF, OTF or WOFF file.');
+    throw new Error('This is not a font file MeshSlice Studio can read. Use a TTF, OTF or WOFF file.');
   }
   if (!data || data.length === 0) throw new Error('The font file is empty.');
   if (data.length > MAX_FONT_BYTES) throw new Error('The font file is too large (more than 20 MB).');

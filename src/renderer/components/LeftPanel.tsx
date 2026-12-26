@@ -256,7 +256,7 @@ function OpenScadSection() {
   );
 }
 
-export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
+export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const objects = useStore((s) => s.objects);
   const selectedId = useStore((s) => s.selectedId);
   const selectedIds = useStore((s) => s.selectedIds);
@@ -315,12 +315,11 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
   const hollow = useStore((s) => s.hollow);
   const fillet = useStore((s) => s.fillet);
   const chamfer = useStore((s) => s.chamfer);
-  const exportModelStl = useStore((s) => s.exportModelStl);
-  const exportModelObj = useStore((s) => s.exportModelObj);
-  const exportModel3mf = useStore((s) => s.exportModel3mf);
-  const exportSelectedFiles = useStore((s) => s.exportSelectedFiles);
   const busy = useStore((s) => s.busy);
 
+  // Scene and Edit group buttons open and close their sections. Both start open.
+  const [sceneOpen, setSceneOpen] = useState(true);
+  const [editOpen, setEditOpen] = useState(true);
   const [modelAction, setModelAction] = useState<ModelAction | null>(null);
   const [op, setOp] = useState<BoolOp>('subtract');
   const [shape, setShape] = useState<ShapeKind>('box');
@@ -375,22 +374,36 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
   const calDef = CALIBRATION_TOOLS.find((c) => c.id === calId);
 
   return (
-    <aside className="panel left menu-panel">
+    <aside className={`panel left menu-panel ${collapsed ? 'collapsed' : ''}`}>
       <button
         className="menu-collapse"
-        onClick={onCollapse}
-        title="Collapse this menu"
-        aria-label="Collapse this menu"
+        onClick={onToggle}
+        title={collapsed ? 'Open the menu' : 'Collapse the menu'}
+        aria-label={collapsed ? 'Open the menu' : 'Collapse the menu'}
+        aria-expanded={!collapsed}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M14 6l-6 6 6 6" />
+          <path d={collapsed ? 'M10 6l6 6-6 6' : 'M14 6l-6 6 6 6'} />
         </svg>
       </button>
       <div className="menu-head">
         <h2>Menu</h2>
       </div>
       <div className="menu-body">
-      <div className="menu-group-label">Scene</div>
+      <button
+        type="button"
+        className="menu-group-btn menu-group-label"
+        aria-expanded={sceneOpen}
+        onClick={() => setSceneOpen((v) => !v)}
+        title={sceneOpen ? 'Hide the Scene sections' : 'Show the Scene sections'}
+      >
+        <span>Scene</span>
+        <svg className="menu-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </button>
+      {sceneOpen && (
+        <>
       <section className="section">
         <div className="section-head">
           <h3>Plates</h3>
@@ -486,6 +499,9 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
           ))}
         </ul>
       </section>
+
+        </>
+      )}
 
       <div className="menu-group-label">Add</div>
       <section className="section">
@@ -632,7 +648,20 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
         </p>
       </section>
 
-      <div className="menu-group-label">Edit</div>
+      <button
+        type="button"
+        className="menu-group-btn menu-group-label"
+        aria-expanded={editOpen}
+        onClick={() => setEditOpen((v) => !v)}
+        title={editOpen ? 'Hide the Edit sections' : 'Show the Edit sections'}
+      >
+        <span>Edit</span>
+        <svg className="menu-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </button>
+      {editOpen && (
+        <>
       <section className="section">
         <div className="section-head">
           <h3>Selection</h3>
@@ -1140,34 +1169,8 @@ export function LeftPanel({ onCollapse }: { onCollapse: () => void }) {
         </section>
       )}
 
-      <div className="menu-group-label">Export</div>
-      <section className="section">
-        <div className="section-head">
-          <h3>Export</h3>
-        </div>
-        <div className="btn-grid">
-          {[
-            { label: 'STL', run: exportModelStl, title: 'Export the selected models to one STL file, or all models when nothing is selected' },
-            { label: '3MF', run: exportModel3mf, title: 'Export the selected models to one 3MF file with their settings' },
-            { label: 'OBJ', run: exportModelObj, title: 'Export the selected models to one OBJ file' },
-          ].map((x) => (
-            <button key={x.label} className="btn" disabled={busy || objects.length === 0} onClick={() => x.run()} title={x.title}>
-              {x.label}
-            </button>
-          ))}
-        </div>
-        <button
-          className="btn wide"
-          disabled={busy || modelIds.length === 0}
-          onClick={() => exportSelectedFiles()}
-          title="Save each selected model as its own STL file in a folder you pick"
-        >
-          Export selected as files
-        </button>
-        <p className="muted small">
-          STL, 3MF and OBJ take the selected models, or all models when nothing is selected. 3MF keeps object names and settings.
-        </p>
-      </section>
+        </>
+      )}
       </div>
     </aside>
   );

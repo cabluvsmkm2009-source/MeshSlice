@@ -350,13 +350,13 @@ describe('AppRun program check', () => {
     // The real slicer call refuses a foreign AppRun before it starts anything.
     const foreignRes = await runExternalSlicer(req(foreignFile), data);
     expect(foreignRes.ok).toBe(false);
-    expect(foreignRes.error).toContain('not the slicer MeshSlice installed');
+    expect(foreignRes.error).toContain('not the slicer MeshSlice Studio installed');
     const hiddenRes = await runExternalSlicer(req(hiddenFile), data);
     expect(hiddenRes.ok).toBe(false);
-    expect(hiddenRes.error).toContain('not the slicer MeshSlice installed');
+    expect(hiddenRes.error).toContain('not the slicer MeshSlice Studio installed');
     const noData = await runExternalSlicer(req(foreignFile));
     expect(noData.ok).toBe(false);
-    expect(noData.error).toContain('not the slicer MeshSlice installed');
+    expect(noData.error).toContain('not the slicer MeshSlice Studio installed');
     // A normal slicer program name passes the program checks and stops at the empty plate.
     const good = await runExternalSlicer(req(goodFile), data);
     expect(good.ok).toBe(false);

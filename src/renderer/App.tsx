@@ -457,7 +457,7 @@ export default function App() {
       <header className={`topbar ${IS_MAC ? 'mac' : ''}`}>
         <div className="brand">
           <span className="brand-mark" />
-          MeshSlice
+          MeshSlice Studio
         </div>
         <button
           className="btn menu-toggle"
@@ -498,7 +498,7 @@ export default function App() {
           <button className="btn" onClick={onImport} disabled={busy}             title="Import an STL, OBJ, 3MF, STEP or OpenSCAD model. A 3MF project opens with its plates, colors and settings.">
             Import
           </button>
-          <button className="btn" onClick={() => openProject()} disabled={busy} title="Open a saved MeshSlice project">
+          <button className="btn" onClick={() => openProject()} disabled={busy} title="Open a saved MeshSlice Studio project">
             Open
           </button>
           <button className="btn" onClick={() => saveProject()} disabled={busy} title={dirty ? 'Save the plate and settings as a project (unsaved changes)' : 'Save the plate and settings as a project'}>
@@ -566,7 +566,7 @@ export default function App() {
       </header>
 
       <div className="body">
-        {menuOpen && <LeftPanel onCollapse={() => setMenuOpen(false)} />}
+        <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
         <main className="stage">
           <Viewport />
           {mode === 'model' && <TransformOverlay />}
@@ -585,7 +585,7 @@ export default function App() {
             </div>
           )}
         </main>
-        {settingsOpen && <RightPanel onCollapse={() => setSettingsOpen(false)} />}
+        <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
       </div>
 
       {notice && (

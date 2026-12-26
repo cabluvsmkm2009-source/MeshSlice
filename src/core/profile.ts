@@ -15,7 +15,7 @@ export interface ImportedProfile {
 export const SETTINGS_FILE_FORMAT = 'meshslice-settings';
 
 const NO_SETTINGS =
-  'The file has no settings that MeshSlice can read. Use a PrusaSlicer .ini, an OrcaSlicer .json or a MeshSlice settings file.';
+  'The file has no settings that MeshSlice Studio can read. Use a PrusaSlicer .ini, an OrcaSlicer .json or a MeshSlice Studio settings file.';
 
 /** JSON text with all current settings; Import profile reads it back. */
 export function exportSettingsText(settings: PrintSettings): string {
@@ -99,7 +99,7 @@ function mapPattern(v: unknown): InfillPattern | null {
   return null;
 }
 
-/** Map plain key/value pairs (from an .ini or a .json) to MeshSlice settings. */
+/** Map plain key/value pairs (from an .ini or a .json) to MeshSlice Studio settings. */
 function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   const out: Out = {};
 
@@ -188,7 +188,7 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   return out as Partial<PrintSettings>;
 }
 
-/** Read a settings file. Accepts MeshSlice settings JSON, OrcaSlicer-style JSON, and PrusaSlicer-style .ini text. */
+/** Read a settings file. Accepts MeshSlice Studio settings JSON, OrcaSlicer-style JSON, and PrusaSlicer-style .ini text. */
 export function parseProfileFile(text: string, _fileName = ''): ImportedProfile {
   const src = String(text ?? '').trim();
   if (!src) throw new Error('The file is empty.');
@@ -208,7 +208,7 @@ export function parseProfileFile(text: string, _fileName = ''): ImportedProfile 
       // The engine and the slicer program path belong to the machine, not to the settings file.
       delete patch.engine;
       delete patch.externalPath;
-      return { patch, count: Object.keys(patch).length, source: 'MeshSlice settings' };
+      return { patch, count: Object.keys(patch).length, source: 'MeshSlice Studio settings' };
     }
     const map = new Map<string, unknown>();
     for (const [k, v] of Object.entries(rec)) {

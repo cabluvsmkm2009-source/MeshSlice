@@ -581,7 +581,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                   <button className="btn primary" disabled={!activePrinter || busy} onClick={() => void onSend()}>
                     Upload and print
                   </button>
-                  <span className="muted small">MeshSlice asks you before the print starts.</span>
+                  <span className="muted small">MeshSlice Studio asks you before the print starts.</span>
                 </div>
               </>
             )}

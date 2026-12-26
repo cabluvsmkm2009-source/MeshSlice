@@ -96,7 +96,7 @@ export async function listObicoPrinters(url: string, token: string): Promise<Obi
     const res = await obicoSend(url, token, '/api/v1/printers/');
     if (!res.ok) return { ok: false, error: await obicoFailText(res) };
     const body = (await res.json()) as unknown;
-    if (!Array.isArray(body)) return { ok: false, error: 'Obico sent an answer that MeshSlice could not read.' };
+    if (!Array.isArray(body)) return { ok: false, error: 'Obico sent an answer that MeshSlice Studio could not read.' };
     const printers = body
       .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
       .map((p) => ({

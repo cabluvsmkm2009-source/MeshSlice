@@ -341,10 +341,10 @@ export function deserializeProject(text: string): LoadedProject {
   try {
     raw = JSON.parse(text) as Partial<ProjectFile>;
   } catch {
-    throw new Error('This file is not valid JSON and cannot be a MeshSlice project.');
+    throw new Error('This file is not valid JSON and cannot be a MeshSlice Studio project.');
   }
   if (!raw || raw.format !== 'meshslice-project' || !Array.isArray(raw.objects)) {
-    throw new Error('This file is not a MeshSlice project.');
+    throw new Error('This file is not a MeshSlice Studio project.');
   }
   const settings = sanitizeSettings(raw.settings);
   const objects = capRangeLayerHeight(readProjectObjects(raw.objects), settings.layerHeight);

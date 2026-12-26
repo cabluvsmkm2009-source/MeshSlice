@@ -48,7 +48,16 @@ export function Viewport() {
     });
     setViewport(vp);
     vp.sync(snapshot(useStore.getState()));
-    const unsub = useStore.subscribe((st) => vp.sync(snapshot(st)));
+    // After an import or an add, the new object is selected: bring the view to it so it sits in the middle of the screen.
+    let knownIds = new Set(useStore.getState().objects.map((o) => o.id));
+    const unsub = useStore.subscribe((st) => {
+      vp.sync(snapshot(st));
+      const fresh = st.objects.filter((o) => !knownIds.has(o.id));
+      knownIds = new Set(st.objects.map((o) => o.id));
+      if (fresh.length > 0 && st.mode === 'model' && fresh.some((o) => st.selectedIds.includes(o.id))) {
+        vp.focusSelection();
+      }
+    });
     return () => {
       unsub();
       setViewport(null);

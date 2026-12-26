@@ -11,7 +11,7 @@ describe('title bar Help menu', () => {
     test(`Help has About MeshSlice and Check for Updates (isMac=${isMac})`, () => {
       const actions: string[] = [];
       const template = buildMenuTemplate({
-        appName: 'MeshSlice',
+        appName: 'MeshSlice Studio',
         isMac,
         onAction: (action) => actions.push(action),
       });
@@ -24,15 +24,15 @@ describe('title bar Help menu', () => {
       const help = template.find((m) => m.label === 'Help');
       expect(help).toBeDefined();
       const items = submenuOf(help!);
-      expect(items.map((i) => i.label)).toEqual(['About MeshSlice', 'Check for Updates…']);
+      expect(items.map((i) => i.label)).toEqual(['About MeshSlice Studio', 'Check for Updates…']);
       for (const item of items) (item.click as () => void)();
       expect(actions).toEqual(['about', 'check-updates']);
 
       // The app menu on macOS also shows About MeshSlice.
-      const appMenu = template.find((m) => m.label === 'MeshSlice');
+      const appMenu = template.find((m) => m.label === 'MeshSlice Studio');
       if (isMac) {
         expect(appMenu).toBeDefined();
-        expect(submenuOf(appMenu!).some((i) => i.label === 'About MeshSlice')).toBe(true);
+        expect(submenuOf(appMenu!).some((i) => i.label === 'About MeshSlice Studio')).toBe(true);
       } else {
         expect(appMenu).toBeUndefined();
       }
@@ -45,7 +45,7 @@ describe('title bar File menu', () => {
     test(`File has Import and an Export submenu (isMac=${isMac})`, () => {
       const actions: string[] = [];
       const template = buildMenuTemplate({
-        appName: 'MeshSlice',
+        appName: 'MeshSlice Studio',
         isMac,
         onAction: (action) => actions.push(action),
       });

@@ -128,7 +128,7 @@ export async function listSpoolmanSpools(url: string): Promise<SpoolmanListResul
     const res = await spoolmanSend(root, '/api/v1/spool');
     if (!res.ok) return { ok: false, error: await failText(res, 'server') };
     const body = (await res.json()) as unknown;
-    if (!Array.isArray(body)) return { ok: false, error: 'Spoolman sent an answer that MeshSlice could not read.' };
+    if (!Array.isArray(body)) return { ok: false, error: 'Spoolman sent an answer that MeshSlice Studio could not read.' };
     const spools = body
       .filter((s): s is RawSpool => !!s && typeof s === 'object')
       .map(spoolSummary)

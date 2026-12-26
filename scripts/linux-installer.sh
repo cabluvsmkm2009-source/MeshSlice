@@ -1,5 +1,5 @@
 #!/bin/sh
-# MeshSlice __VERSION__ installer for Linux x64.
+# MeshSlice Studio __VERSION__ installer for Linux x64.
 # Usage: sh MeshSlice-__VERSION__-linux-x64.run [--uninstall]
 set -eu
 INSTALL_DIR="${MESHSLICE_INSTALL_DIR:-$HOME/.local/share/MeshSlice}"
@@ -27,7 +27,7 @@ if [ "${1:-}" = "--uninstall" ]; then
   if [ -n "$OLD_DESKTOP_FILE" ]; then rm -f "$OLD_DESKTOP_FILE"; fi
   rm -rf "$INSTALL_DIR"
   rm -f "$BIN_DIR/meshslice" "$APPS_DIR/meshslice.desktop" "$DESKTOP_FILE"
-  echo "MeshSlice removed."
+  echo "MeshSlice Studio removed."
   exit 0
 fi
 
@@ -51,9 +51,10 @@ chmod +x "$BIN_DIR/meshslice"
 cat > "$APPS_DIR/meshslice.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=MeshSlice
+Name=MeshSlice Studio
 Comment=3D modeling and slicing
 Exec="$INSTALL_DIR/meshslice" %U
+Icon=$INSTALL_DIR/resources/app/dist-electron/icon.png
 Terminal=false
 Categories=Graphics;3DGraphics;
 DESKTOP
@@ -62,7 +63,7 @@ DESKTOP
 # or output sent to a file) an existing desktop icon is kept where it is, and a new one is
 # not added.
 if [ -t 0 ] && [ -t 1 ]; then
-  printf 'Add a MeshSlice icon to your desktop? [Y/n] '
+  printf 'Add a MeshSlice Studio icon to your desktop? [Y/n] '
   ANSWER=""
   read -r ANSWER || ANSWER=""
   case "$ANSWER" in
@@ -106,7 +107,7 @@ if [ "$(id -u)" = "0" ]; then
   chmod 4755 "$INSTALL_DIR/chrome-sandbox" 2>/dev/null || true
 fi
 
-echo "MeshSlice __VERSION__ is installed in $INSTALL_DIR"
+echo "MeshSlice Studio __VERSION__ is installed in $INSTALL_DIR"
 echo "Run it as: $BIN_DIR/meshslice"
 echo "If Electron stops with a sandbox error, run:"
 echo "  sudo chown root:root \"$INSTALL_DIR/chrome-sandbox\""

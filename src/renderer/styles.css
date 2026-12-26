@@ -381,6 +381,29 @@ select {
   display: block;
 }
 
+/* A collapsed panel keeps the handle on the screen edge, so the same button opens it again. */
+.panel.left.menu-panel.collapsed,
+.panel.right.settings-panel.collapsed {
+  width: 0;
+  min-width: 0;
+  border: none;
+}
+
+.panel.collapsed .menu-head,
+.panel.collapsed .menu-body {
+  display: none;
+}
+
+.panel.left.collapsed .menu-collapse {
+  right: auto;
+  left: 0;
+}
+
+.panel.right.collapsed .menu-collapse {
+  left: auto;
+  right: 0;
+}
+
 .menu-body {
   flex: 1;
   min-height: 0;
@@ -406,6 +429,35 @@ select {
   letter-spacing: 1px;
   color: var(--accent);
   margin: 2px 0 10px;
+}
+
+/* Scene and Edit group labels are buttons: they open and close their sections. */
+.menu-group-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.menu-group-btn:hover {
+  color: #9bd9ff;
+}
+
+.menu-group-chevron {
+  width: 14px;
+  height: 14px;
+  display: block;
+  transition: transform 0.12s;
+}
+
+.menu-group-btn[aria-expanded="true"] .menu-group-chevron {
+  transform: rotate(90deg);
 }
 
 .panel.right {

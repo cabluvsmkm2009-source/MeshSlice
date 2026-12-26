@@ -45,7 +45,7 @@ const TARGETS: Target[] = [
     appExe: 'MeshSlice.exe',
     tar: false,
     readme: [
-      'MeshSlice test build for Windows (64-bit)',
+      'MeshSlice Studio test build for Windows (64-bit)',
       '',
       '1. Extract this zip to a folder.',
       '2. Run MeshSlice.exe.',
@@ -62,7 +62,7 @@ const TARGETS: Target[] = [
     appExe: 'meshslice',
     tar: true,
     readme: [
-      'MeshSlice test build for Linux (64-bit)',
+      'MeshSlice Studio test build for Linux (64-bit)',
       '',
       '1. Extract this archive to a folder.',
       '2. Run ./meshslice',
@@ -118,6 +118,8 @@ async function packageTarget(t: Target): Promise<void> {
   await fsp.cp(path.join(root, 'dist'), path.join(appFolder, 'dist'), { recursive: true });
   await fsp.cp(path.join(root, 'dist-electron'), path.join(appFolder, 'dist-electron'), { recursive: true });
   const appPkg = {
+    // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
+    // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
     name: 'meshslice',
     productName: 'MeshSlice',
     version: pkg.version,
@@ -126,6 +128,8 @@ async function packageTarget(t: Target): Promise<void> {
   };
   await fsp.writeFile(path.join(appFolder, 'package.json'), JSON.stringify(appPkg, null, 2) + '\n');
   await fsp.writeFile(path.join(appDir, 'READ-ME.txt'), t.readme);
+  // Windows shortcut icon (the app exe itself keeps the Electron icon).
+  if (t.id === 'win-x64') await fsp.copyFile(path.join(root, 'build/icon.ico'), path.join(appDir, 'MeshSlice.ico'));
   if (t.id === 'win-x64' && signWindowsFile(path.join(appDir, t.appExe))) {
     console.log(`Signed ${t.appExe}`);
   }
@@ -219,6 +223,7 @@ async function makeWinInstaller(t: Target): Promise<void> {
       `-DAPP_SIZE_KB=${sizeKb}`,
       `-DOUT_FILE=${outExe}`,
       `-DSTAGE_DIR=${stageRoot}`,
+      `-DICON_FILE=${path.join(root, 'build/icon.ico')}`,
       path.join(root, 'scripts/installer.nsi'),
     ],
     stageRoot,
@@ -246,22 +251,24 @@ interface MacTarget {
   electronZip: string;
 }
 
-/** macOS app bundle (MeshSlice.app), as a zip and as a dmg with an Applications link. */
+/** macOS app bundle (MeshSlice Studio.app), as a zip and as a dmg with an Applications link. */
 async function packageMacTarget(t: MacTarget): Promise<void> {
   const zipPath = await download(t.electronZip);
   const stageDir = path.join(releaseDir, '.stage-mac');
-  const appDir = path.join(stageDir, 'MeshSlice.app');
+  const appDir = path.join(stageDir, 'MeshSlice Studio.app');
   await fsp.rm(stageDir, { recursive: true, force: true });
   await fsp.mkdir(stageDir, { recursive: true });
   run('unzip', ['-q', zipPath, '-d', stageDir], stageDir);
   // The archive holds Electron.app: give the bundle and its main program the product name.
   await fsp.rename(path.join(stageDir, 'Electron.app'), appDir);
-  await fsp.rename(path.join(appDir, 'Contents', 'MacOS', 'Electron'), path.join(appDir, 'Contents', 'MacOS', 'MeshSlice'));
+  await fsp.rename(path.join(appDir, 'Contents', 'MacOS', 'Electron'), path.join(appDir, 'Contents', 'MacOS', 'MeshSlice Studio'));
+  await fsp.copyFile(path.join(root, 'build/icon.icns'), path.join(appDir, 'Contents', 'Resources', 'icon.icns'));
   const plistPath = path.join(appDir, 'Contents', 'Info.plist');
   const plist = (await fsp.readFile(plistPath, 'utf8'))
-    .replace(/(<key>CFBundleExecutable<\/key>\s*<string>)[^<]*(<\/string>)/, '$1MeshSlice$2')
-    .replace(/(<key>CFBundleName<\/key>\s*<string>)[^<]*(<\/string>)/, '$1MeshSlice$2')
-    .replace(/(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*(<\/string>)/, '$1MeshSlice$2')
+    .replace(/(<key>CFBundleExecutable<\/key>\s*<string>)[^<]*(<\/string>)/, '$1MeshSlice Studio$2')
+    .replace(/(<key>CFBundleName<\/key>\s*<string>)[^<]*(<\/string>)/, '$1MeshSlice Studio$2')
+    .replace(/(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*(<\/string>)/, '$1MeshSlice Studio$2')
+    .replace(/(<key>CFBundleIconFile<\/key>\s*<string>)[^<]*(<\/string>)/, '$1icon$2')
     .replace(/(<key>CFBundleIdentifier<\/key>\s*<string>)[^<]*(<\/string>)/, '$1com.meshslice.app$2')
     .replace(/(<key>CFBundleShortVersionString<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${pkg.version}$2`)
     .replace(/(<key>CFBundleVersion<\/key>\s*<string>)[^<]*(<\/string>)/, `$1${pkg.version}$2`);
@@ -274,6 +281,7 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
   await fsp.cp(path.join(root, 'dist'), path.join(appFolder, 'dist'), { recursive: true });
   await fsp.cp(path.join(root, 'dist-electron'), path.join(appFolder, 'dist-electron'), { recursive: true });
   const appPkg = {
+    // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
     name: 'meshslice',
     productName: 'MeshSlice',
     version: pkg.version,
@@ -286,32 +294,32 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
 
   const outZip = archiveBase(t.id) + '.zip';
   await fsp.rm(outZip, { force: true });
-  run('zip', ['-r', '-y', '-q', outZip, 'MeshSlice.app'], stageDir);
+  run('zip', ['-r', '-y', '-q', outZip, 'MeshSlice Studio.app'], stageDir);
   console.log(`Made ${path.relative(root, outZip)}`);
 
   // dmg: the app plus a link to Applications and a short READ-ME.
   const dmgDir = path.join(releaseDir, '.stage-dmg');
   await fsp.rm(dmgDir, { recursive: true, force: true });
   await fsp.mkdir(dmgDir, { recursive: true });
-  run('cp', ['-R', appDir, path.join(dmgDir, 'MeshSlice.app')], stageDir);
+  run('cp', ['-R', appDir, path.join(dmgDir, 'MeshSlice Studio.app')], stageDir);
   run('ln', ['-s', '/Applications', path.join(dmgDir, 'Applications')], dmgDir);
   await fsp.writeFile(
     path.join(dmgDir, 'READ-ME.txt'),
     [
-      `MeshSlice ${pkg.version} for macOS (${t.id.replace('mac-', '')})`,
+      `MeshSlice Studio ${pkg.version} for macOS (${t.id.replace('mac-', '')})`,
       '',
-      '1. Drag MeshSlice to the Applications folder.',
-      '2. Open MeshSlice from Applications.',
+      '1. Drag MeshSlice Studio to the Applications folder.',
+      '2. Open MeshSlice Studio from Applications.',
       '',
-      'This build is not signed or notarized. The first time, right-click MeshSlice',
+      'This build is not signed or notarized. The first time, right-click MeshSlice Studio',
       'in Applications and choose Open, then Open again. Or run:',
-      '  xattr -dr com.apple.quarantine /Applications/MeshSlice.app',
+      '  xattr -dr com.apple.quarantine "/Applications/MeshSlice Studio.app"',
       '',
     ].join('\n'),
   );
   const outDmg = archiveBase(t.id) + '.dmg';
   await fsp.rm(outDmg, { force: true });
-  run('hdiutil', ['create', '-volname', 'MeshSlice', '-srcfolder', dmgDir, '-ov', '-format', 'UDZO', outDmg], releaseDir);
+  run('hdiutil', ['create', '-volname', 'MeshSlice Studio', '-srcfolder', dmgDir, '-ov', '-format', 'UDZO', outDmg], releaseDir);
   console.log(`Made ${path.relative(root, outDmg)}`);
 
   await fsp.rm(stageDir, { recursive: true, force: true });

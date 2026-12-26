@@ -270,13 +270,13 @@ function SlicerDownload(props: { engine: ExternalEngine; busy: boolean }) {
       <p className="muted small">
         {info.installed
           ? `${label} ${info.version} is already in the MeshSlice data folder. This button selects it.`
-          : `MeshSlice downloads ${label} ${info.version} once into its own data folder and sets the program path. You need internet for this.`}
+          : `MeshSlice Studio downloads ${label} ${info.version} once into its own data folder and sets the program path. You need internet for this.`}
       </p>
     </>
   );
 }
 
-export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
+export function RightPanel({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const s = useStore((st) => st.settings);
   const set = useStore((st) => st.setSettings);
   const detected = useStore((st) => st.detectedSlicers);
@@ -340,15 +340,16 @@ export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
   }, [loadSlicerDownloads]);
 
   return (
-    <aside className="panel right settings-panel">
+    <aside className={`panel right settings-panel ${collapsed ? 'collapsed' : ''}`}>
       <button
         className="menu-collapse"
-        onClick={onCollapse}
-        title="Collapse the slicer settings"
-        aria-label="Collapse the slicer settings"
+        onClick={onToggle}
+        title={collapsed ? 'Open the slicer settings' : 'Collapse the slicer settings'}
+        aria-label={collapsed ? 'Open the slicer settings' : 'Collapse the slicer settings'}
+        aria-expanded={!collapsed}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M10 6l6 6-6 6" />
+          <path d={collapsed ? 'M14 6l-6 6 6 6' : 'M10 6l6 6-6 6'} />
         </svg>
       </button>
       <div className="menu-head">
@@ -463,7 +464,7 @@ export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
             className="btn small"
             disabled={busy}
             onClick={() => void importSettingsProfile()}
-            title="Read settings from a PrusaSlicer .ini, an OrcaSlicer .json or a MeshSlice settings file"
+            title="Read settings from a PrusaSlicer .ini, an OrcaSlicer .json or a MeshSlice Studio settings file"
           >
             Import profile…
           </button>
@@ -491,11 +492,11 @@ export function RightPanel({ onCollapse }: { onCollapse: () => void }) {
           ))}
         </div>
         {s.engine === 'builtin' ? (
-          <p className="muted small">MeshSlice slices the plate itself. No extra software needed.</p>
+          <p className="muted small">MeshSlice Studio slices the plate itself. No extra software needed.</p>
         ) : (
           <div className="stack">
             <p className="muted small">
-              {SLICER_NAMES[s.engine]} does the slicing. MeshSlice sends the plate with per-object settings and support
+              {SLICER_NAMES[s.engine]} does the slicing. MeshSlice Studio sends the plate with per-object settings and support
               blockers, and shows the result in Preview. The program needs its printer profile set up once.
             </p>
             <SlicerDownload engine={s.engine} busy={busy} />

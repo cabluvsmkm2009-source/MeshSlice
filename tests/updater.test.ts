@@ -693,7 +693,7 @@ describe('store update actions', () => {
     expect(st.updateInfo?.latestVersion).toBe('0.3.0');
     expect(st.updateChecking).toBe(false);
     expect(st.notice?.kind).toBe('info');
-    expect(st.notice?.text).toContain('MeshSlice 0.3.0 is available');
+    expect(st.notice?.text).toContain('MeshSlice Studio 0.3.0 is available');
   });
 
   test('the start check is silent when up to date or the feed is down', async () => {
@@ -719,7 +719,7 @@ describe('store update actions', () => {
     // A manual check keeps the notice and does not open the prompt.
     await useStore.getState().checkForUpdate(false);
     expect(useStore.getState().updatePrompt).toBeNull();
-    expect(useStore.getState().notice?.text).toContain('MeshSlice 0.3.0 is available');
+    expect(useStore.getState().notice?.text).toContain('MeshSlice Studio 0.3.0 is available');
   });
 
   test('download stores the checked file and install starts it', async () => {
@@ -738,7 +738,7 @@ describe('store update actions', () => {
     await useStore.getState().installDownloadedUpdate();
     expect(calls[3]).toBe('install');
     st = useStore.getState();
-    expect(st.notice?.text).toContain('Installing MeshSlice 0.3.0');
+    expect(st.notice?.text).toContain('Installing MeshSlice Studio 0.3.0');
     expect(st.updateInstallMessage).toBe('');
   });
 
@@ -751,7 +751,7 @@ describe('store update actions', () => {
 
     downloadResult = { ok: true, filePath: '/data/updates/x.exe', version: '0.3.0' };
     await useStore.getState().downloadUpdate();
-    installResult = { ok: false, error: 'MeshSlice can install an update by itself only in a packaged build.' };
+    installResult = { ok: false, error: 'MeshSlice Studio can install an update by itself only in a packaged build.' };
     await useStore.getState().installDownloadedUpdate();
     expect(useStore.getState().updateInstallMessage).toContain('packaged build');
     expect(useStore.getState().notice?.kind).toBe('error');
@@ -798,7 +798,7 @@ describe('store update actions', () => {
     expect(useStore.getState().updateInstallMessage).toBe('');
   });
 
-  test('install asks before it closes MeshSlice with unsaved changes', async () => {
+  test('install asks before it closes MeshSlice Studio with unsaved changes', async () => {
     await useStore.getState().checkForUpdate(false);
     await useStore.getState().downloadUpdate();
     useStore.setState({ dirty: true, notice: null });
@@ -806,12 +806,12 @@ describe('store update actions', () => {
     confirmResult = false;
     await useStore.getState().installDownloadedUpdate();
     expect(calls.includes('install')).toBe(false);
-    expect(calls[0]).toContain('confirm:Close MeshSlice and install the update?');
+    expect(calls[0]).toContain('confirm:Close MeshSlice Studio and install the update?');
     expect(useStore.getState().notice).toBeNull();
     confirmResult = true;
     await useStore.getState().installDownloadedUpdate();
     expect(calls.includes('install')).toBe(true);
-    expect(useStore.getState().notice?.text).toContain('Installing MeshSlice 0.3.0');
+    expect(useStore.getState().notice?.text).toContain('Installing MeshSlice Studio 0.3.0');
     expect(confirmCalls).toBe(2);
   });
 

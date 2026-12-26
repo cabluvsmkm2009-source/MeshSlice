@@ -221,7 +221,7 @@ export async function checkForUpdate(
     return {
       ok: false,
       currentVersion: current,
-      error: `The update feed has a version MeshSlice cannot read: ${manifest.version}.`,
+      error: `The update feed has a version MeshSlice Studio cannot read: ${manifest.version}.`,
     };
   }
   let asset: UpdateAsset | null = null;
@@ -279,7 +279,7 @@ export async function downloadUpdate(
     return { ok: false, error: 'The update download address must start with https:// (http:// is allowed only for localhost).' };
   }
   if (!/^[0-9a-f]{64}$/.test(sha)) {
-    return { ok: false, error: 'The update feed has no valid SHA-256 checksum for this file. MeshSlice will not download it.' };
+    return { ok: false, error: 'The update feed has no valid SHA-256 checksum for this file. MeshSlice Studio will not download it.' };
   }
   const dest = path.resolve(destDir);
   const finalPath = path.join(dest, updateFileName(url));
@@ -306,7 +306,7 @@ export async function downloadUpdate(
       if (done) break;
       received += value.byteLength;
       if (received > MAX_UPDATE_BYTES) {
-        failure = 'The update file is larger than 500 MB. MeshSlice stopped the download.';
+        failure = 'The update file is larger than 500 MB. MeshSlice Studio stopped the download.';
         await reader.cancel().catch(() => undefined);
         break;
       }
@@ -327,7 +327,7 @@ export async function downloadUpdate(
     await fsp.rm(partPath, { force: true });
     return {
       ok: false,
-      error: 'The downloaded update failed its SHA-256 check. MeshSlice deleted the file. Try again or get the file from the release page.',
+      error: 'The downloaded update failed its SHA-256 check. MeshSlice Studio deleted the file. Try again or get the file from the release page.',
     };
   }
   await fsp.rename(partPath, finalPath);
@@ -456,7 +456,7 @@ export function installUpdate(filePath: string, opts: InstallUpdateOptions): Upd
   if (!opts.packaged) {
     return {
       ok: false,
-      error: `MeshSlice can install an update by itself only in a packaged build. Close MeshSlice and run this file to update: ${file}`,
+      error: `MeshSlice Studio can install an update by itself only in a packaged build. Close MeshSlice Studio and run this file to update: ${file}`,
     };
   }
   if (platform === 'darwin') {

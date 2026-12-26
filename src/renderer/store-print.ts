@@ -151,7 +151,7 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
       const gcode = st.gcode;
       if (!gcode) {
         set({
-          notice: { kind: 'error', text: 'Slice the plate first. Then MeshSlice can send the G-code to the printer.' },
+          notice: { kind: 'error', text: 'Slice the plate first. Then MeshSlice Studio can send the G-code to the printer.' },
         });
         return;
       }

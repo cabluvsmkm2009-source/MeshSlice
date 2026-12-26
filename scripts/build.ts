@@ -26,6 +26,8 @@ async function buildElectron(): Promise<void> {
     entryPoints: [path.join(root, 'electron/preload.ts')],
     outfile: path.join(root, 'dist-electron/preload.cjs'),
   });
+  // App icon: the main process and the Linux window use this PNG.
+  await fsp.copyFile(path.join(root, 'build/icon.png'), path.join(root, 'dist-electron/icon.png'));
 }
 
 export async function buildAll(): Promise<void> {

@@ -33,12 +33,12 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
       return <p className="update-status err small">{updateInfo.error ?? 'The update check failed.'}</p>;
     }
     if (!updateInfo.updateAvailable) {
-      return <p className="muted small update-status">MeshSlice {updateInfo.currentVersion} is up to date.</p>;
+      return <p className="muted small update-status">MeshSlice Studio {updateInfo.currentVersion} is up to date.</p>;
     }
     return (
       <>
         <p className="update-status small">
-          MeshSlice <strong>{updateInfo.latestVersion}</strong> is available (you have {updateInfo.currentVersion}).
+          MeshSlice Studio <strong>{updateInfo.latestVersion}</strong> is available (you have {updateInfo.currentVersion}).
         </p>
         {updateInfo.notes && <p className="muted small update-notes">{updateInfo.notes}</p>}
         {!updateInfo.asset ? (
@@ -103,7 +103,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
               checked={updateAutoCheck}
               onChange={(e) => setUpdateAutoCheck(e.target.checked)}
             />
-            <span className="small">Check when MeshSlice starts</span>
+            <span className="small">Check when MeshSlice Studio starts</span>
           </label>
           <button
             className="btn wide"
@@ -116,13 +116,13 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
           {status}
           {downloadedUpdate && !updateInstallMessage && (
             <p className="muted small update-status">
-              MeshSlice {downloadedUpdate.version} is downloaded and checked.
+              MeshSlice Studio {downloadedUpdate.version} is downloaded and checked.
             </p>
           )}
           {updateInstallMessage && <p className="update-status err small">{updateInstallMessage}</p>}
           <p className="muted small">
             The feed is a small JSON file (latest.json) with the version, notes and download links. A new address
-            needs your OK in a MeshSlice dialog before MeshSlice uses it. Downloads are checked with SHA-256, and the
+            needs your OK in a MeshSlice Studio dialog before MeshSlice Studio uses it. Downloads are checked with SHA-256, and the
             install asks before it starts.
           </p>
           <div className="print-actions">

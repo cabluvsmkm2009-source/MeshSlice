@@ -80,10 +80,10 @@ describe('outline font text', () => {
     const opts = { height: 10, depth: 2, data: FONT, name: 'My Font' };
     const ttc = new Uint8Array(16);
     ttc.set([0x74, 0x74, 0x63, 0x66], 0); // ttcf
-    expect(() => fontTextToManifold('A', { ...opts, data: ttc })).toThrow(/font collection \(\.ttc\), which MeshSlice cannot read/);
+    expect(() => fontTextToManifold('A', { ...opts, data: ttc })).toThrow(/font collection \(\.ttc\), which MeshSlice Studio cannot read/);
     const woff2 = new Uint8Array(16);
     woff2.set([0x77, 0x4f, 0x46, 0x32], 0); // wOF2
-    expect(() => fontTextToManifold('A', { ...opts, data: woff2 })).toThrow('is a WOFF2 file, which MeshSlice cannot read');
+    expect(() => fontTextToManifold('A', { ...opts, data: woff2 })).toThrow('is a WOFF2 file, which MeshSlice Studio cannot read');
     // Valid TTF signature, but nothing behind it: the opentype.js reason is kept.
     const broken = new Uint8Array(64);
     broken.set([0x00, 0x01, 0x00, 0x00], 0);

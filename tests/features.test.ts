@@ -587,7 +587,7 @@ describe('project save and load', () => {
 
   test('bad files give clear errors', () => {
     expect(() => deserializeProject('not json')).toThrow(/JSON/);
-    expect(() => deserializeProject('{"format":"other"}')).toThrow(/not a MeshSlice project/);
+    expect(() => deserializeProject('{"format":"other"}')).toThrow(/not a MeshSlice Studio project/);
   });
 
   test('bad setting values and unknown keys are dropped on load', () => {

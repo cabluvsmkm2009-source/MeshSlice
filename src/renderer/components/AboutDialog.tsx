@@ -21,18 +21,18 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
       <div
         className="modal-card narrow"
         role="dialog"
-        aria-label="About MeshSlice"
+        aria-label="About MeshSlice Studio"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
-          <div className="modal-title">About MeshSlice</div>
+          <div className="modal-title">About MeshSlice Studio</div>
           <button className="icon-btn" onClick={onClose} title="Close">
             ✕
           </button>
         </div>
         <div className="modal-body">
           <p className="small">
-            MeshSlice <strong>{version ? `version ${version}` : 'version…'}</strong>
+            MeshSlice Studio <strong>{version ? `version ${version}` : 'version…'}</strong>
           </p>
           <p className="muted small">3D modeling and slicing in one desktop app.</p>
           <p className="muted small">

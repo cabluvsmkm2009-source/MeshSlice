@@ -371,7 +371,7 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
   if (parts[parts.length - 1] === 'AppRun' && !isOwnedAppRun(exe, engine, userDataDir)) {
     return {
       ok: false,
-      error: 'That AppRun file is not the slicer MeshSlice installed. Download the slicer in Slicer settings, or pick the slicer program itself.',
+      error: 'That AppRun file is not the slicer MeshSlice Studio installed. Download the slicer in Slicer settings, or pick the slicer program itself.',
     };
   }
   if (objects.length === 0) return { ok: false, error: 'Nothing to slice: the plate is empty.' };

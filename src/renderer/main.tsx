@@ -21,7 +21,7 @@ boot().catch((err) => {
   const rootEl = document.getElementById('root');
   if (rootEl) {
     rootEl.innerHTML = `<div style="padding:40px;color:#fecaca;font-family:system-ui">
-      <h2>MeshSlice could not start</h2>
+      <h2>MeshSlice Studio could not start</h2>
       <pre style="white-space:pre-wrap">${String(err?.stack ?? err)}</pre>
     </div>`;
   }

@@ -22,19 +22,19 @@ function fontReadError(label: string, data: Uint8Array, detail?: string): Error 
   const tag = data.length >= 4 ? String.fromCharCode(data[0], data[1], data[2], data[3]) : '';
   if (tag === 'ttcf') {
     return new Error(
-      `The font "${label}" is a font collection (.ttc), which MeshSlice cannot read. Use a single TTF, OTF or WOFF font file.`,
+      `The font "${label}" is a font collection (.ttc), which MeshSlice Studio cannot read. Use a single TTF, OTF or WOFF font file.`,
     );
   }
   if (tag === 'wOF2') {
-    return new Error(`The font "${label}" is a WOFF2 file, which MeshSlice cannot read. Use a TTF, OTF or WOFF font file.`);
+    return new Error(`The font "${label}" is a WOFF2 file, which MeshSlice Studio cannot read. Use a TTF, OTF or WOFF font file.`);
   }
   const known = tag === '\u0000\u0001\u0000\u0000' || tag === 'OTTO' || tag === 'true' || tag === 'typ1' || tag === 'wOFF';
   if (!known) {
-    return new Error(`The font "${label}" is not a font file MeshSlice can read. Use a TTF, OTF or WOFF font file.`);
+    return new Error(`The font "${label}" is not a font file MeshSlice Studio can read. Use a TTF, OTF or WOFF font file.`);
   }
   const why = detail ? ` (${detail})` : '';
   return new Error(
-    `The font "${label}" could not be read${why}. The file may be damaged or use font features MeshSlice cannot handle.`,
+    `The font "${label}" could not be read${why}. The file may be damaged or use font features MeshSlice Studio cannot handle.`,
   );
 }
 

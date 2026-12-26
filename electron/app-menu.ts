@@ -1,4 +1,4 @@
-// Title bar menu: File (import and export), standard menus, and Help > About MeshSlice and Check for Updates…
+// Title bar menu: File (import and export), standard menus, and Help > About MeshSlice Studio and Check for Updates…
 import type { MenuItemConstructorOptions } from 'electron';
 import type { MenuAction } from '../src/shared/api';
 
@@ -14,7 +14,7 @@ export function buildMenuTemplate(opts: {
         {
           label: appName,
           submenu: [
-            { label: 'About MeshSlice', click: () => onAction('about') },
+            { label: 'About MeshSlice Studio', click: () => onAction('about') },
             { type: 'separator' },
             { role: 'hide' },
             { role: 'hideOthers' },
@@ -53,7 +53,7 @@ export function buildMenuTemplate(opts: {
     {
       label: 'Help',
       submenu: [
-        { label: 'About MeshSlice', click: () => onAction('about') },
+        { label: 'About MeshSlice Studio', click: () => onAction('about') },
         { label: 'Check for Updates…', click: () => onAction('check-updates') },
       ],
     },

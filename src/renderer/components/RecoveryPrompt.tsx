@@ -17,8 +17,8 @@ export function RecoveryPrompt() {
         <div className="modal-body">
           <p className="recovery-text">
             {when
-              ? `MeshSlice closed before your last save. Unsaved work was found from ${when}.`
-              : 'MeshSlice closed before your last save. Unsaved work was found from an earlier session.'}
+              ? `MeshSlice Studio closed before your last save. Unsaved work was found from ${when}.`
+              : 'MeshSlice Studio closed before your last save. Unsaved work was found from an earlier session.'}
           </p>
           <div className="print-grid">
             <div>

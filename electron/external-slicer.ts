@@ -109,7 +109,18 @@ function execFileP(
   });
 }
 
-const INFILL_NAME: Record<InfillPattern, string> = { lines: 'line', grid: 'grid', concentric: 'concentric' };
+const INFILL_NAME: Record<InfillPattern, string> = {
+  lines: 'line',
+  grid: 'grid',
+  concentric: 'concentric',
+  gyroid: 'gyroid',
+  cubic: 'cubic',
+  adaptivecubic: 'adaptivecubic',
+  honeycomb: 'honeycomb',
+  triangles: 'triangles',
+  trihexagon: 'tri-hexagon',
+  lightning: 'lightning',
+};
 
 export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?: string[]): string {
   const lines: string[] = [];

@@ -4,6 +4,9 @@ import { parseGcode, type ParsedGcode } from '../core/parseGcode';
 import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
 import { manifoldPositions, manifoldsToBinarySTL } from '../core/stl';
 import { checkPlate, thinWallWarnings } from '../core/plate';
+import type { Manifold } from 'manifold-3d';
+import { trianglesOfManifold } from '../core/direct';
+import { analyzeMesh, meshIssueText, type MeshReport } from '../core/repair';
 import { postProcessGcode } from '../core/gcode-post';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
 import {
@@ -18,6 +21,9 @@ import type { StoreApi } from './store-core';
 function timelineOf(preview: ParsedGcode | null, stats: SliceStats | null) {
   return preview ? getPrintTimeline(preview, stats?.timeSec) : null;
 }
+
+/** Watertight reports per local solid, so external engines do not re-check the mesh on every slice. */
+const meshReportCache = new WeakMap<Manifold, MeshReport>();
 
 export function createSliceActions(c: StoreApi): Pick<
   AppState,
@@ -95,6 +101,18 @@ export function createSliceActions(c: StoreApi): Pick<
           gcode = res.gcode;
           stats = res.stats;
         } else {
+          // The built-in engine checks watertight in slice() inside the worker. External
+          // engines need the check here, with a report cached per local solid.
+          const meshErrors: string[] = [];
+          for (const o of modelObjects) {
+            let report = meshReportCache.get(o.manifold);
+            if (!report) {
+              report = analyzeMesh(trianglesOfManifold(o.manifold));
+              meshReportCache.set(o.manifold, report);
+            }
+            meshErrors.push(...meshIssueText(o.name, report));
+          }
+          if (meshErrors.length) throw new Error(meshErrors.join(' '));
           // Objects stay in plate coordinates (0..bed). The external profiles set a
           // bed that starts at 0,0, and the slicers are told not to rearrange them.
           const objects = objs.map((o) => ({

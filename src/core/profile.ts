@@ -96,6 +96,13 @@ function mapPattern(v: unknown): InfillPattern | null {
   if (p === 'grid') return 'grid';
   if (p === 'lines' || p === 'line' || p === 'rectilinear') return 'lines';
   if (p === 'concentric') return 'concentric';
+  if (p === 'gyroid') return 'gyroid';
+  if (p === 'cubic') return 'cubic';
+  if (p === 'adaptivecubic' || p === 'adaptive cubic' || p === 'adaptive_cubic') return 'adaptivecubic';
+  if (p === 'honeycomb') return 'honeycomb';
+  if (p === 'triangles') return 'triangles';
+  if (p === 'tri-hexagon' || p === 'trihexagon' || p === 'tri_hexagon') return 'trihexagon';
+  if (p === 'lightning') return 'lightning';
   return null;
 }
 
@@ -163,6 +170,15 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   const pattern = mapPattern(pick(map, ['fill_pattern', 'sparse_infill_pattern']));
   if (pattern) out.infillPattern = pattern;
 
+  const ironing = pick(map, ['ironing', 'ironing_type']);
+  if (typeof ironing === 'string' && ironing.trim().toLowerCase() === 'no ironing') out.ironing = false;
+  else setBool(out, 'ironing', ironing);
+  const topPattern = pick(map, ['top_infill_pattern', 'top_surface_pattern']);
+  if (typeof topPattern === 'string' && topPattern.toLowerCase().includes('monotonic')) out.monotonicTop = true;
+  setNum(out, 'ironingFlow', pick(map, ['ironing_flow']), 0, 100);
+  setNum(out, 'ironingSpeed', pick(map, ['ironing_speed']), 5, 600);
+  setNum(out, 'ironingSpacing', pick(map, ['ironing_spacing']), 0.02, 5);
+
   setBool(out, 'support', pick(map, ['support_material', 'enable_support']));
   setNum(out, 'brimWidth', pick(map, ['brim_width']), 0, 50, true);
   setNum(out, 'skirtLoops', pick(map, ['skirts', 'skirt_loops']), 0, 10, true);
@@ -176,14 +192,23 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   setSpeed(out, 'wallSpeed', pick(map, ['perimeter_speed', 'inner_wall_speed', 'outer_wall_speed']), 5, 600);
   setSpeed(out, 'infillSpeed', pick(map, ['infill_speed', 'sparse_infill_speed']), 5, 600);
   setSpeed(out, 'solidSpeed', pick(map, ['solid_infill_speed', 'internal_solid_infill_speed']), 5, 600);
+  setSpeed(out, 'gapFillSpeed', pick(map, ['gap_fill_speed']), 5, 600);
+  setSpeed(out, 'skirtSpeed', pick(map, ['skirt_speed']), 5, 300);
+  setSpeed(out, 'brimSpeed', pick(map, ['brim_speed']), 5, 300);
+  setSpeed(out, 'supportInterfaceSpeed', pick(map, ['support_interface_speed']), 5, 600);
+  setSpeed(out, 'overhangSpeed', pick(map, ['overhang_speed', 'overhang_wall_speed']), 5, 600);
   setSpeed(out, 'firstLayerSpeed', pick(map, ['first_layer_speed', 'initial_layer_speed']), 5, 300);
   setSpeed(out, 'travelSpeed', pick(map, ['travel_speed']), 20, 1000);
   setNum(out, 'acceleration', pick(map, ['default_acceleration']), 100, 20000);
+  setNum(out, 'pressureAdvance', pick(map, ['pressure_advance', 'linear_advance']), 0, 2, true);
 
   setNum(out, 'retractLength', pick(map, ['retract_length', 'retraction_length']), 0, 20, true);
   setNum(out, 'retractSpeed', pick(map, ['retract_speed', 'retraction_speed']), 5, 200);
   setNum(out, 'zHop', pick(map, ['retract_lift', 'z_hop']), 0, 10, true);
   setNum(out, 'retractMinTravel', pick(map, ['retract_before_travel', 'retraction_minimum_travel']), 0, 50, true);
+  setBool(out, 'wipeOnRetract', pick(map, ['wipe', 'wipe_on_retract']));
+  setBool(out, 'wipeBeforeTravel', pick(map, ['wipe_before_travel']));
+  setNum(out, 'wipeDistance', pick(map, ['wipe_distance', 'wipe_length']), 0, 20, true);
 
   return out as Partial<PrintSettings>;
 }

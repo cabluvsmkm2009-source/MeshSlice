@@ -2,7 +2,9 @@ import type { Manifold } from 'manifold-3d';
 import { manifoldFromTriangles, manifoldsToBinarySTL, stlToPositions, trianglesToBinarySTL } from './stl';
 import {
   DEFAULT_SETTINGS,
+  INFILL_PATTERN_IDS,
   OBJECT_SETTING_KEYS,
+  isInfillPattern,
   objectSettingsFrom,
   type HeightRange,
   type LayerHeightBand,
@@ -100,7 +102,7 @@ export interface ProjectExtra {
 }
 
 const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
-  infillPattern: ['grid', 'lines', 'concentric'],
+  infillPattern: INFILL_PATTERN_IDS,
   wallOrder: ['inner-first', 'outer-first'],
   seamPosition: ['aligned', 'nearest', 'random'],
   adhesion: ['skirt', 'brim', 'none'],
@@ -169,7 +171,7 @@ export function sanitizeHeightRanges(raw: unknown): HeightRange[] | undefined {
     const infillDensity = Number(r.infillDensity);
     if (![fromZ, toZ, layerHeight, perimeters, infillDensity].every(Number.isFinite)) return;
     if (fromZ < 0 || toZ <= fromZ) return;
-    const pattern = r.infillPattern === 'grid' || r.infillPattern === 'lines' || r.infillPattern === 'concentric' ? r.infillPattern : 'grid';
+    const pattern = isInfillPattern(r.infillPattern) ? r.infillPattern : ('grid' as const);
     out.push({
       id: typeof r.id === 'string' && r.id ? r.id : `hr_${i + 1}`,
       fromZ,
@@ -191,7 +193,7 @@ function sanitizeObjectSettings(raw: unknown): ObjectSettings | undefined {
   for (const key of OBJECT_SETTING_KEYS) {
     const v = src[key];
     if (key === 'infillPattern') {
-      if (v === 'grid' || v === 'lines' || v === 'concentric') out.infillPattern = v;
+      if (isInfillPattern(v)) out.infillPattern = v;
       continue;
     }
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(0, v);

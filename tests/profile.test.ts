@@ -125,6 +125,7 @@ describe('profile import parsing', () => {
       topLayers: 5,
       bottomLayers: 3,
       infillDensity: 15,
+      infillPattern: 'gyroid',
       support: true,
       lineWidth: 0.42,
       wallSpeed: 150,
@@ -142,8 +143,26 @@ describe('profile import parsing', () => {
       nozzle: 0.4,
       flow: 105,
     });
-    // Gyroid is not a MeshSlice pattern; the setting is left out instead of guessed.
-    expect(res.patch.infillPattern).toBeUndefined();
+  });
+
+  test('all infill pattern names map to MeshSlice patterns', () => {
+    const cases: [string, string][] = [
+      ['gyroid', 'gyroid'],
+      ['cubic', 'cubic'],
+      ['adaptivecubic', 'adaptivecubic'],
+      ['adaptive cubic', 'adaptivecubic'],
+      ['honeycomb', 'honeycomb'],
+      ['triangles', 'triangles'],
+      ['tri-hexagon', 'trihexagon'],
+      ['lightning', 'lightning'],
+      ['grid', 'grid'],
+      ['rectilinear', 'lines'],
+      ['concentric', 'concentric'],
+    ];
+    for (const [name, id] of cases) {
+      expect(parseProfileFile(`fill_pattern = ${name}\n`).patch.infillPattern).toBe(id);
+      expect(parseProfileFile(JSON.stringify({ sparse_infill_pattern: name }), 'p.json').patch.infillPattern).toBe(id);
+    }
   });
 
   test('patterns, flavors and percent speeds are handled', () => {

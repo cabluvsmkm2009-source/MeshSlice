@@ -39,6 +39,7 @@ export function normalizeFeature(raw: string): Feature | null {
   ) {
     return 'Wall-Inner';
   }
+  if (n.includes('ironing')) return 'Ironing';
   if (n.includes('solid') || n.includes('bridge') || n.includes('thin wall')) return 'Solid';
   if (n.includes('infill')) return 'Infill';
   return null;

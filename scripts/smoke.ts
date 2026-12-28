@@ -171,7 +171,13 @@ async function run(): Promise<void> {
   const port = await freePort();
   const electronPath = await resolveElectron();
   console.log('Starting the app...');
-  child = spawn(electronPath, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`], {
+  // Headless Linux (CI with Xvfb) has no sandbox permission or GPU. Use software WebGL.
+  const linuxFlags =
+    process.platform === 'linux'
+      ? ['--no-sandbox', '--disable-gpu', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']
+      : [];
+  const args = [...linuxFlags, '.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  child = spawn(electronPath, args, {
     cwd: root,
     stdio: ['ignore', 'ignore', 'pipe'],
   });

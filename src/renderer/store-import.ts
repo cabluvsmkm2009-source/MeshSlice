@@ -17,6 +17,7 @@ import {
   basePrimitive,
   objectFromWorld,
   SHAPE_LABELS,
+  worldManifold,
 } from './scene';
 import {
   PALETTE,
@@ -79,21 +80,12 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           errors.push(`${sourceName}: ${err instanceof Error ? err.message : String(err)}`);
         }
       };
-      // Parse 3MF files first. A slicer project replaces the whole project, so it cannot mix with other files.
+      // Parse 3MF files first. Every 3MF adds its models to the current plate and keeps the work already there.
       const parsed3mf = new Map<(typeof files)[number], ThreeMfImport>();
       for (const f of files) {
         if (f.ext.toLowerCase() !== '3mf') continue;
         try {
-          const parsed = parse3mf(f.data, f.name);
-          if (parsed.kind === 'project') {
-            if (files.length === 1) {
-              void get().import3mfProject(f, parsed);
-              return;
-            }
-            set({ notice: { kind: 'error', text: `A 3MF project replaces the current project. Drop ${f.name} alone to open it.` } });
-            return;
-          }
-          parsed3mf.set(f, parsed);
+          parsed3mf.set(f, parse3mf(f.data, f.name));
         } catch (err) {
           errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -140,7 +132,8 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
             }
           }
           if (objs.length) {
-            // Put the imported models near the bed centre as one group, keeping their spacing.
+            // Put the imported models on the plate as one group, keeping their spacing. An empty plate gets the
+            // group in the middle; when models are already there, the group goes to the first free spot in rows.
             let minX = Infinity;
             let minY = Infinity;
             let minZ = Infinity;
@@ -154,10 +147,34 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
               maxY = Math.max(maxY, bb.max[1] + o.position[1]);
               minZ = Math.min(minZ, bb.min[2] + o.position[2]);
             }
-            const dx = st.settings.bedX / 2 - (minX + maxX) / 2;
-            const dy = st.settings.bedY / 2 - (minY + maxY) / 2;
+            const live = get();
+            const groupW = maxX - minX;
+            const groupD = maxY - minY;
+            let dx = live.settings.bedX / 2 - (minX + maxX) / 2;
+            let dy = live.settings.bedY / 2 - (minY + maxY) / 2;
+            if (live.objects.length > 0) {
+              const gap = 8;
+              const margin = 8;
+              const occupied = live.objects.map((o) => worldManifold(o).boundingBox());
+              let found = false;
+              for (let y = margin; !found && y + groupD <= live.settings.bedY - margin + 1e-6; y += groupD + gap) {
+                for (let x = margin; x + groupW <= live.settings.bedX - margin + 1e-6; x += groupW + gap) {
+                  const box = { minX: x, maxX: x + groupW, minY: y, maxY: y + groupD };
+                  const hit = occupied.some(
+                    (bb) =>
+                      box.minX < bb.max[0] - 1e-6 && box.maxX > bb.min[0] + 1e-6 && box.minY < bb.max[1] - 1e-6 && box.maxY > bb.min[1] + 1e-6,
+                  );
+                  if (hit) continue;
+                  dx = x - minX;
+                  dy = y - minY;
+                  found = true;
+                  break;
+                }
+              }
+            }
             for (const o of objs) o.position = [o.position[0] + dx, o.position[1] + dy, o.position[2] - minZ];
             added.push(...objs);
+            if (parsed.kind === 'project') noteParts.push('models added to the current plate');
             if (paints > 0) noteParts.push(`${paints} paint color${paints === 1 ? '' : 's'} kept`);
             if (supports > 0) noteParts.push(`${supports} support paint area${supports === 1 ? '' : 's'} kept`);
           }

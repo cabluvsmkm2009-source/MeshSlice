@@ -1,6 +1,37 @@
 export type Vec3 = [number, number, number];
 
-export type InfillPattern = 'grid' | 'lines' | 'concentric';
+export type InfillPattern =
+  | 'grid'
+  | 'lines'
+  | 'triangles'
+  | 'trihexagon'
+  | 'honeycomb'
+  | 'gyroid'
+  | 'cubic'
+  | 'adaptivecubic'
+  | 'concentric'
+  | 'lightning';
+
+/** Infill patterns in menu order, with a short note on what each one is good for. */
+export const INFILL_PATTERNS: { id: InfillPattern; label: string; hint: string }[] = [
+  { id: 'grid', label: 'Grid', hint: 'Fast and simple, with two crossing line directions. Good for everyday parts.' },
+  { id: 'lines', label: 'Rectilinear (lines)', hint: 'Fastest full-coverage pattern. Strong along one direction.' },
+  { id: 'triangles', label: 'Triangles', hint: 'Three line directions. Good shear and side-load resistance for flat parts.' },
+  { id: 'trihexagon', label: 'Tri-hexagon', hint: 'Hexagons with triangles. Good shear and side-load resistance for flat parts.' },
+  { id: 'honeycomb', label: 'Honeycomb', hint: 'Very rigid and impact resistant, but slower and uses more material.' },
+  { id: 'gyroid', label: 'Gyroid', hint: 'Wavy lines that change angle and wave each layer (a 2D approximation of gyroid). Nearly equal strength in every direction.' },
+  { id: 'cubic', label: 'Cubic', hint: 'Square grid that shifts each layer (a 2D approximation of cubic). Strong support in all three axes.' },
+  { id: 'adaptivecubic', label: 'Adaptive cubic', hint: 'Dense near the walls and sparse in the center. Good for large parts.' },
+  { id: 'concentric', label: 'Concentric', hint: 'Nested outlines. A usual choice for flexible parts such as TPU.' },
+  { id: 'lightning', label: 'Lightning', hint: 'Sparse short branches. Fastest and uses the least filament, but adds almost no strength and does not support top surfaces.' },
+];
+
+export const INFILL_PATTERN_IDS: readonly InfillPattern[] = INFILL_PATTERNS.map((p) => p.id);
+
+/** True for a valid infill pattern id. */
+export function isInfillPattern(v: unknown): v is InfillPattern {
+  return typeof v === 'string' && (INFILL_PATTERN_IDS as readonly string[]).includes(v);
+}
 export type ExternalEngine = 'orca' | 'prusaslicer';
 export type SliceEngine = 'builtin' | ExternalEngine;
 export type AdhesionType = 'skirt' | 'brim' | 'none';
@@ -22,6 +53,7 @@ export type Feature =
   | 'Wall-Outer'
   | 'Gap-Fill'
   | 'Solid'
+  | 'Ironing'
   | 'Infill'
   | 'Support';
 
@@ -33,6 +65,7 @@ export const FEATURES: Feature[] = [
   'Wall-Outer',
   'Gap-Fill',
   'Solid',
+  'Ironing',
   'Infill',
   'Support',
 ];
@@ -45,6 +78,7 @@ export const FEATURE_COLORS: Record<Feature, string> = {
   'Wall-Outer': '#ffd166',
   'Gap-Fill': '#f59e0b',
   Solid: '#ff7b54',
+  Ironing: '#c084fc',
   Infill: '#e0457b',
   Support: '#a78bfa',
 };
@@ -57,6 +91,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'Wall-Outer': 'Outer wall',
   'Gap-Fill': 'Gap fill',
   Solid: 'Solid layer',
+  Ironing: 'Ironing',
   Infill: 'Infill',
   Support: 'Support',
 };
@@ -223,6 +258,16 @@ export interface PrintSettings {
   wallOrder: WallOrder;
   seamPosition: SeamPosition;
   gapFill: boolean;
+  /** Monotonic top fill: print top solid lines in one direction and keep them in order. */
+  monotonicTop: boolean;
+  /** Ironing: print slow, low-flow lines over top solid layers to smooth them. */
+  ironing: boolean;
+  /** Ironing flow in percent of normal flow. */
+  ironingFlow: number;
+  /** Ironing speed (mm/s). */
+  ironingSpeed: number;
+  /** Distance between ironing lines (mm). */
+  ironingSpacing: number;
   // Infill
   infillDensity: number; // percent
   infillPattern: InfillPattern;
@@ -233,6 +278,8 @@ export interface PrintSettings {
   supportGap: number; // mm between support and model walls
   supportInterfaceLayers: number;
   supportSpeed: number; // mm/s
+  /** Support interface (dense) layer speed (mm/s). */
+  supportInterfaceSpeed: number;
   // Adhesion
   adhesion: AdhesionType;
   skirtLoops: number;
@@ -244,15 +291,31 @@ export interface PrintSettings {
   solidSpeed: number;
   /** Speed for solid lines over air (bridges), mm/s. */
   bridgeSpeed: number;
+  /** Gap fill speed (mm/s). */
+  gapFillSpeed: number;
+  /** Skirt speed on the first layer (mm/s). */
+  skirtSpeed: number;
+  /** Brim speed on the first layer (mm/s). */
+  brimSpeed: number;
+  /** Outer wall speed on layers with overhang (mm/s). */
+  overhangSpeed: number;
   firstLayerSpeed: number;
   travelSpeed: number;
   acceleration: number; // mm/s^2
+  /** Pressure advance (linear advance). 0 = off. Klipper: SET_PRESSURE_ADVANCE, Marlin: M900. */
+  pressureAdvance: number;
   // Retraction
   retract: boolean;
   retractLength: number;
   retractSpeed: number;
   retractMinTravel: number;
   zHop: number;
+  /** Move back along the last extrusion path while retracting, to wipe the nozzle. */
+  wipeOnRetract: boolean;
+  /** Wipe along the last extrusion line before a travel move, also when retraction is off. */
+  wipeBeforeTravel: boolean;
+  /** Maximum wipe distance (mm). */
+  wipeDistance: number;
   // Cooling
   fanPercent: number;
   fanFromLayer: number;
@@ -294,6 +357,11 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   wallOrder: 'inner-first',
   seamPosition: 'aligned',
   gapFill: true,
+  monotonicTop: false,
+  ironing: false,
+  ironingFlow: 10,
+  ironingSpeed: 30,
+  ironingSpacing: 0.1,
   infillDensity: 20,
   infillPattern: 'grid',
   support: false,
@@ -302,6 +370,7 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   supportGap: 0.8,
   supportInterfaceLayers: 3,
   supportSpeed: 80,
+  supportInterfaceSpeed: 50,
   adhesion: 'skirt',
   skirtLoops: 1,
   skirtDistance: 6,
@@ -310,14 +379,22 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   infillSpeed: 100,
   solidSpeed: 80,
   bridgeSpeed: 30,
+  gapFillSpeed: 40,
+  skirtSpeed: 30,
+  brimSpeed: 30,
+  overhangSpeed: 30,
   firstLayerSpeed: 25,
   travelSpeed: 150,
   acceleration: 3000,
+  pressureAdvance: 0,
   retract: true,
   retractLength: 0.8,
   retractSpeed: 35,
   retractMinTravel: 2,
   zHop: 0.2,
+  wipeOnRetract: false,
+  wipeBeforeTravel: false,
+  wipeDistance: 2,
   fanPercent: 100,
   fanFromLayer: 2,
   flavor: 'marlin',

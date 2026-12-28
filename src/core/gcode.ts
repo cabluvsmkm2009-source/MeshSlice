@@ -72,6 +72,8 @@ export class GcodeWriter {
   travelMm = 0;
   timeSec = 0;
   accel = 3000;
+  /** Last extrusion segment, for wipe-on-retraction. */
+  private lastSeg: { sx: number; sy: number; ex: number; ey: number; len: number } | null = null;
 
   cmd(line: string): void {
     this.lines.push(line);
@@ -94,9 +96,23 @@ export class GcodeWriter {
 
   retract(s: PrintSettings): void {
     if (!s.retract || this.retracted) return;
-    this.lines.push(`G1 E${f5(-s.retractLength)}${this.feed(s.retractSpeed * 60)}`);
+    const seg = this.lastSeg;
+    const onEnd = seg !== null && Math.hypot(this.x - seg.ex, this.y - seg.ey) < 1e-6;
+    const wipe = s.wipeOnRetract && onEnd && s.wipeDistance > 0 ? Math.min(s.wipeDistance, seg.len) : 0;
+    if (wipe > 0 && seg) {
+      const ux = (seg.sx - seg.ex) / seg.len;
+      const uy = (seg.sy - seg.ey) / seg.len;
+      const nx = seg.ex + ux * wipe;
+      const ny = seg.ey + uy * wipe;
+      this.lines.push(`G1 X${f3(nx)} Y${f3(ny)} E${f5(-s.retractLength)}${this.feed(s.retractSpeed * 60)}`);
+      this.x = nx;
+      this.y = ny;
+      this.timeSec += moveTime(wipe, s.retractSpeed, this.accel);
+    } else {
+      this.lines.push(`G1 E${f5(-s.retractLength)}${this.feed(s.retractSpeed * 60)}`);
+      this.timeSec += moveTime(s.retractLength, s.retractSpeed, this.accel);
+    }
     this.retracted = true;
-    this.timeSec += moveTime(s.retractLength, s.retractSpeed, this.accel);
   }
 
   unretract(s: PrintSettings): void {
@@ -106,11 +122,30 @@ export class GcodeWriter {
     this.timeSec += moveTime(s.retractLength, s.retractSpeed, this.accel);
   }
 
+  /** Move back along the last extrusion line without changing E (wipe before travel). */
+  private wipeMove(s: PrintSettings): void {
+    const seg = this.lastSeg;
+    if (!seg || s.wipeDistance <= 0) return;
+    if (Math.hypot(this.x - seg.ex, this.y - seg.ey) > 1e-6) return;
+    const wipe = Math.min(s.wipeDistance, seg.len);
+    if (wipe <= 0) return;
+    const nx = seg.ex + ((seg.sx - seg.ex) / seg.len) * wipe;
+    const ny = seg.ey + ((seg.sy - seg.ey) / seg.len) * wipe;
+    this.lines.push(`G1 X${f3(nx)} Y${f3(ny)}${this.feed(s.retractSpeed * 60)}`);
+    this.x = nx;
+    this.y = ny;
+    this.timeSec += moveTime(wipe, s.retractSpeed, this.accel);
+  }
+
   /** Travel straight to (x, y) at layer height z, with optional retraction. */
   travelTo(x: number, y: number, z: number, s: PrintSettings): void {
+    if (Math.hypot(x - this.x, y - this.y) < 0.005) return;
+    const willRetract = s.retract && Math.hypot(x - this.x, y - this.y) >= s.retractMinTravel;
+    // A retract move that wipes already does the wipe, so do not wipe twice.
+    if (s.wipeBeforeTravel && !(willRetract && s.wipeOnRetract)) this.wipeMove(s);
     const dist = Math.hypot(x - this.x, y - this.y);
     if (dist < 0.005) return;
-    const doRetract = s.retract && dist >= s.retractMinTravel;
+    const doRetract = willRetract;
     if (doRetract) this.retract(s);
     if (doRetract && s.zHop > 0) {
       this.lines.push(`G0 Z${f3(z + s.zHop)}${this.feed(s.travelSpeed * 60)}`);
@@ -135,6 +170,7 @@ export class GcodeWriter {
     const dist = Math.hypot(x - this.x, y - this.y);
     if (dist < 1e-5) return;
     this.lines.push(`G1 X${f3(x)} Y${f3(y)} E${f5(e)}${this.feed(feedRate)}`);
+    this.lastSeg = { sx: this.x, sy: this.y, ex: x, ey: y, len: dist };
     this.x = x;
     this.y = y;
     this.extrudedMm += dist;

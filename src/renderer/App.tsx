@@ -478,6 +478,12 @@ export default function App() {
         st.redo();
         return;
       }
+      // Ctrl/Cmd+D copies the selected models next to the original.
+      if (mod && e.key.toLowerCase() === 'd' && st.selectedIds.length > 0 && st.mode === 'model' && !st.tool) {
+        e.preventDefault();
+        st.duplicateMany(st.selectedIds);
+        return;
+      }
       if (e.key === 'Escape' && st.tool) {
         e.preventDefault();
         st.cancelTool();

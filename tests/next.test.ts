@@ -3,7 +3,7 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { setKernel, getKernel } from '../src/core/kernel';
 import { manifoldPositions, manifoldsToBinarySTL } from '../src/core/stl';
-import { solidFromTriangles } from '../src/core/repair';
+import { analyzeMesh, meshIssues, solidFromTriangles } from '../src/core/repair';
 import { checkPlate, type PlateSolid } from '../src/core/plate';
 import { slice } from '../src/core/slicer';
 import { deserializeProject, serializeProject, sanitizeSettings } from '../src/core/project';
@@ -108,6 +108,181 @@ describe('mesh repair on import', () => {
 
   test('a single open triangle cannot be repaired', () => {
     expect(solidFromTriangles(new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]))).toBeNull();
+  });
+
+  test('a clean cube passes the watertight check with one shell', () => {
+    const soup = soupOf(makeCube());
+    const r = analyzeMesh(soup);
+    expect(r.ok).toBe(true);
+    expect(r.watertight).toBe(true);
+    expect(r.holes).toBe(0);
+    expect(r.shells).toBe(1);
+    expect(r.triangles).toBe(soup.length / 9);
+    expect(meshIssues('Box', soup)).toEqual([]);
+  });
+
+  test('the watertight check reports holes and flipped triangles', () => {
+    const soup = soupOf(makeCube());
+    const holed = soup.slice(9);
+    const rh = analyzeMesh(holed);
+    expect(rh.watertight).toBe(false);
+    expect(rh.holes).toBe(1);
+    expect(rh.boundaryEdges).toBe(3);
+    const issue = meshIssues('Holed', holed).join(' ');
+    expect(issue).toContain('Holed is not watertight');
+    expect(issue).toContain('1 hole');
+    expect(issue).toContain('Repair');
+
+    const bad = soup.slice();
+    for (let k = 0; k < 3; k++) {
+      const tmp = bad[k];
+      bad[k] = bad[3 + k];
+      bad[3 + k] = tmp;
+    }
+    const rf = analyzeMesh(bad);
+    expect(rf.watertight).toBe(true);
+    expect(rf.normalsOk).toBe(false);
+    expect(rf.ok).toBe(false);
+    const flippedIssue = meshIssues('Flipped', bad).join(' ');
+    expect(flippedIssue).toContain('wrong direction');
+  });
+
+  test('an inside-out cube is reported, then repaired to the right volume', () => {
+    const soup = soupOf(makeCube());
+    const inv = new Float32Array(soup.length);
+    for (let o = 0; o < soup.length; o += 9) {
+      inv.set(soup.subarray(o, o + 3), o);
+      inv.set(soup.subarray(o + 6, o + 9), o + 3);
+      inv.set(soup.subarray(o + 3, o + 6), o + 6);
+    }
+    const r = analyzeMesh(inv);
+    expect(r.insideOut).toBe(true);
+    expect(r.ok).toBe(false);
+    const res = solidFromTriangles(inv);
+    expect(res).not.toBeNull();
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+  });
+
+  test('two separate holes are closed and the volume stays the same', () => {
+    const soup = soupOf(makeCube());
+    // Tri 0 and tri 6 sit on different cube faces.
+    const holed = new Float32Array(soup.length - 18);
+    holed.set(soup.subarray(9, 54), 0);
+    holed.set(soup.subarray(63), 45);
+    const r = analyzeMesh(holed);
+    expect(r.holes).toBe(2);
+    const res = solidFromTriangles(holed);
+    expect(res).not.toBeNull();
+    expect(res!.repaired).toBe(true);
+    expect(res!.holesFilled).toBe(2);
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+  });
+
+  test('a duplicate triangle is removed and the mesh becomes watertight', () => {
+    const soup = soupOf(makeCube());
+    const dup = new Float32Array(soup.length + 9);
+    dup.set(soup, 0);
+    dup.set(soup.subarray(0, 9), soup.length);
+    const r = analyzeMesh(dup);
+    expect(r.duplicateTriangles).toBe(1);
+    expect(r.watertight).toBe(false);
+    const res = solidFromTriangles(dup);
+    expect(res).not.toBeNull();
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+    expect(analyzeMesh(soupOf(res!.manifold)).ok).toBe(true);
+  });
+
+  test('a large square hole is closed with ear clipping, not a fan', () => {
+    const soup = soupOf(makeCube());
+    // Keep all triangles except the two on the x = +5 face, so the hole is a square.
+    const kept: number[] = [];
+    for (let o = 0; o < soup.length; o += 9) {
+      let onFace = true;
+      for (let k = 0; k < 3; k++) if (Math.abs(soup[o + k * 3] - 5) > 1e-4) onFace = false;
+      if (!onFace) for (let k = 0; k < 9; k++) kept.push(soup[o + k]);
+    }
+    const open = new Float32Array(kept);
+    expect(analyzeMesh(open).boundaryEdges).toBe(4);
+    const res = solidFromTriangles(open);
+    expect(res).not.toBeNull();
+    expect(res!.holesFilled).toBe(1);
+    expect(res!.manifold.volume()).toBeCloseTo(1000, 1);
+    expect(analyzeMesh(soupOf(res!.manifold)).ok).toBe(true);
+    // 10 kept triangles + 2 ear-clipped triangles. A centre fan would add 4 and leave 14.
+    expect(analyzeMesh(soupOf(res!.manifold)).triangles).toBe(12);
+  });
+
+  test('two overlapping shells are joined into one clean solid', () => {
+    const a = cube([10, 10, 10], [-2.5, 0, 0]);
+    const b = cube([10, 10, 10], [2.5, 0, 0]);
+    const sa = soupOf(a);
+    const sb = soupOf(b);
+    const both = new Float32Array(sa.length + sb.length);
+    both.set(sa, 0);
+    both.set(sb, sa.length);
+    const r = analyzeMesh(both);
+    expect(r.watertight).toBe(true);
+    expect(r.selfIntersections).toBeGreaterThan(0);
+    expect(r.ok).toBe(false);
+    expect(meshIssues('Overlap', both).join(' ')).toContain('self-intersection');
+    const res = solidFromTriangles(both);
+    expect(res).not.toBeNull();
+    expect(res!.repaired).toBe(true);
+    expect(res!.selfIntersections).toBe(r.selfIntersections);
+    // Union of two 10 mm cubes shifted by 5 mm: 2000 - overlap 500 = 1500 mm3.
+    expect(res!.manifold.volume()).toBeCloseTo(1500, 1);
+    const clean = analyzeMesh(soupOf(res!.manifold));
+    expect(clean.ok).toBe(true);
+    expect(clean.selfIntersections).toBe(0);
+    expect(clean.shells).toBe(1);
+    // The repaired solid passes the same watertight check that slice() uses.
+    expect(meshIssues('Overlap', soupOf(res!.manifold))).toEqual([]);
+    const placed = res!.manifold.translate([110, 110, 10]);
+    const cut = slice([{ id: 'a', name: 'repaired', manifold: placed }], S);
+    expect(cut.gcode).toContain(';TYPE:Infill');
+  });
+
+  test('a single shell that folds through itself is cleaned', () => {
+    // Push the x = +5, y = +5 edge into the cube, so two side faces cross.
+    const folded = cube([10, 10, 10], [0, 0, 0]).warp((v) => {
+      if (v[0] > 4 && v[1] > 4) {
+        v[0] = -2;
+        v[1] = -2;
+      }
+    });
+    const soup = soupOf(folded);
+    const r = analyzeMesh(soup);
+    expect(r.shells).toBe(1);
+    expect(r.selfIntersections).toBeGreaterThan(0);
+    expect(r.ok).toBe(false);
+    const res = solidFromTriangles(soup);
+    expect(res).not.toBeNull();
+    expect(res!.repaired).toBe(true);
+    expect(res!.removedTriangles).toBeGreaterThan(0);
+    expect(res!.selfIntersections).toBe(r.selfIntersections);
+    const clean = analyzeMesh(soupOf(res!.manifold));
+    expect(clean.ok).toBe(true);
+    expect(clean.selfIntersections).toBe(0);
+    expect(res!.manifold.volume()).toBeGreaterThan(0);
+    expect(meshIssues('Folded', soupOf(res!.manifold))).toEqual([]);
+    const placed = res!.manifold.translate([110, 110, 10]);
+    expect(slice([{ id: 'a', name: 'repaired', manifold: placed }], S).gcode).toContain(';TYPE:Infill');
+  });
+
+  test('a non-manifold edge is repaired by dropping the extra triangle', () => {
+    const soup = soupOf(makeCube());
+    // Add a flap triangle on the first cube edge, so three triangles share that edge.
+    const flap = new Float32Array(soup.length + 9);
+    flap.set(soup, 0);
+    flap.set(soup.subarray(0, 3), soup.length);
+    flap.set(soup.subarray(3, 6), soup.length + 3);
+    flap.set([20, 20, 20], soup.length + 6);
+    expect(analyzeMesh(flap).nonManifoldEdges).toBeGreaterThan(0);
+    const res = solidFromTriangles(flap);
+    expect(res).not.toBeNull();
+    expect(res!.repaired).toBe(true);
+    expect(res!.removedTriangles).toBeGreaterThan(0);
+    expect(analyzeMesh(soupOf(res!.manifold)).ok).toBe(true);
   });
 });
 

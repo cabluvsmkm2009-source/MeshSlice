@@ -142,6 +142,7 @@ export function TransformOverlay() {
   const setGizmoSpeed = useStore((s) => s.setGizmoSpeed);
   const cancelTool = useStore((s) => s.cancelTool);
   const updateTransform = useStore((s) => s.updateTransform);
+  const duplicate = useStore((s) => s.duplicate);
   const [lockScale, setLockScale] = useState(false);
 
   // The cut, combine shapes and support blocker tools use the gizmo. The other tools hide it.
@@ -202,6 +203,19 @@ export function TransformOverlay() {
           );
         })}
       </div>
+
+      {single && !toolActive && (
+        <div className="tf-icons" role="group" aria-label="Copy">
+          <button
+            type="button"
+            className="tf-btn"
+            onClick={() => duplicate(selected.id)}
+            title="Add a copy next to the model in a row (Ctrl+D). More copies fill the row, then start the next row."
+          >
+            <span className="tf-btn-label">Copy</span>
+          </button>
+        </div>
+      )}
 
       {single && (
         <div className="tf-fields" role="group" aria-label={modeLabel}>

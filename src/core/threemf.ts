@@ -640,6 +640,13 @@ function settingsFromMeta(meta: MetaMap): Partial<ObjectSettings> {
   if (pattern === 'grid') out.infillPattern = 'grid';
   else if (pattern === 'line' || pattern === 'lines' || pattern === 'rectilinear') out.infillPattern = 'lines';
   else if (pattern === 'concentric') out.infillPattern = 'concentric';
+  else if (pattern === 'gyroid') out.infillPattern = 'gyroid';
+  else if (pattern === 'cubic') out.infillPattern = 'cubic';
+  else if (pattern === 'adaptivecubic' || pattern === 'adaptive cubic' || pattern === 'adaptive_cubic') out.infillPattern = 'adaptivecubic';
+  else if (pattern === 'honeycomb') out.infillPattern = 'honeycomb';
+  else if (pattern === 'triangles') out.infillPattern = 'triangles';
+  else if (pattern === 'tri-hexagon' || pattern === 'trihexagon' || pattern === 'tri_hexagon') out.infillPattern = 'trihexagon';
+  else if (pattern === 'lightning') out.infillPattern = 'lightning';
   return out;
 }
 

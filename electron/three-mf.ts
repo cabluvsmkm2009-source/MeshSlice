@@ -26,7 +26,18 @@ export interface MfInput {
   settings: PrintSettings;
 }
 
-const PATTERN: Record<InfillPattern, string> = { lines: 'line', grid: 'grid', concentric: 'concentric' };
+const PATTERN: Record<InfillPattern, string> = {
+  lines: 'line',
+  grid: 'grid',
+  concentric: 'concentric',
+  gyroid: 'gyroid',
+  cubic: 'cubic',
+  adaptivecubic: 'adaptivecubic',
+  honeycomb: 'honeycomb',
+  triangles: 'triangles',
+  trihexagon: 'tri-hexagon',
+  lightning: 'lightning',
+};
 
 /** Settings that differ from the plate settings, as option key -> text value for the given engine. */
 export function objectOverride(engine: ExternalEngine, obj: Partial<ObjectSettings> | undefined, plate: PrintSettings): Record<string, string> {

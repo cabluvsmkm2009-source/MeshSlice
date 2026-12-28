@@ -1,4 +1,6 @@
 import type { CrossSection, Manifold } from 'manifold-3d';
+import { trianglesOfManifold } from './direct';
+import { analyzeMesh, meshIssueText, type MeshReport } from './repair';
 import { crossSectionPolygons, unionAll } from './crossSection';
 import { planSupports, type SupportModifiers } from './supports';
 import { getKernel } from './kernel';
@@ -15,10 +17,13 @@ import {
 import { normalizeHex, type PaintTriangles, type SupportPaintGroup } from './paint';
 import { PaintSurface, segmentColor } from './slicePaint';
 import type { Pt } from './infill';
-import { GcodeWriter, expandTemplate, f3 } from './gcode';
+import { GcodeWriter, expandTemplate, f3, f5 } from './gcode';
 import type { Feature, HeightRange, ObjectSettings, PrintSettings } from './types';
 
 export { crossSectionPolygons } from './crossSection';
+
+/** Watertight reports, cached per solid so a new slice does not analyze the same mesh again. */
+const meshReportCache = new WeakMap<Manifold, MeshReport>();
 
 export interface SliceObject {
   id: string;
@@ -381,6 +386,19 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   const objs = objects.filter((o) => o.manifold && !o.manifold.isEmpty());
   if (objs.length === 0) throw new Error('Nothing to slice: the plate is empty.');
 
+  // Watertight check for every mesh. This runs inside slice(), so the worker path does it off
+  // the main thread. The report is cached per solid and shared across slices.
+  const meshErrors: string[] = [];
+  for (const o of objs) {
+    let report = meshReportCache.get(o.manifold);
+    if (!report) {
+      report = analyzeMesh(trianglesOfManifold(o.manifold));
+      meshReportCache.set(o.manifold, report);
+    }
+    meshErrors.push(...meshIssueText(o.name, report));
+  }
+  if (meshErrors.length) throw new Error(meshErrors.join(' '));
+
   // Each color on the plate gets one tool number, in plate order: the object base color first,
   // then its paint colors. Tool 0 is the first color, so a plate with no paint uses no tool changes.
   const toolColors: string[] = [];
@@ -566,6 +584,10 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   w.cmd('G21 ; millimeters');
   w.cmd('G90 ; absolute coordinates');
   w.cmd('M83 ; relative extrusion');
+  if (s.pressureAdvance > 0) {
+    if (s.flavor === 'klipper') w.cmd(`SET_PRESSURE_ADVANCE ADVANCE=${f5(s.pressureAdvance)}`);
+    else if (s.flavor === 'marlin') w.cmd(`M900 K${f5(s.pressureAdvance)}`);
+  }
   // Klipper shows the layer number on its screen and in Moonraker when the G-code sends it.
   if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO TOTAL_LAYER=${totalLayers}`);
 
@@ -677,12 +699,18 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
         density: oDensity,
         infillPattern: oPattern,
         wallSpeed,
+        outerWallSpeed: overAir ? Math.min(wallSpeed, s.overhangSpeed) : wallSpeed,
         solidSpeed,
+        gapFillSpeed: li === 0 ? Math.min(s.firstLayerSpeed, s.gapFillSpeed) : s.gapFillSpeed,
         infillSpeed,
         alignedSeam,
         paint,
         overAir,
         bridgeSpeed: s.bridgeSpeed,
+        // Ironing runs only on the topmost layer of the part, not on every top-shell layer.
+        topSurface: topBand && li === lastPrinted[oi],
+        monotonicTop: s.monotonicTop,
+        ironing: s.ironing ? { flow: Math.max(0, s.ironingFlow) / 100, speed: s.ironingSpeed, spacing: s.ironingSpacing } : undefined,
       });
     }
 
@@ -690,7 +718,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     const order: Feature[] = ['Skirt', 'Brim', 'Support'];
     if (s.wallOrder === 'outer-first') order.push('Wall-Outer', 'Wall-Inner');
     else order.push('Wall-Inner', 'Wall-Outer');
-    order.push('Gap-Fill', 'Solid', 'Infill');
+    order.push('Gap-Fill', 'Solid', 'Ironing', 'Infill');
 
     const ordered: ToolPath[] = [];
     let seed = li * 7919;
@@ -761,7 +789,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
         const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
         if (len < 1e-5) continue;
         const width = path.width ?? lw;
-        const e = (len * width * h * flow) / filamentArea;
+        const e = (len * width * h * flow * (path.flow ?? 1)) / filamentArea;
         w.extrudeTo(b[0], b[1], e, feedRate, path.speed);
         pos = [b[0], b[1]];
       }

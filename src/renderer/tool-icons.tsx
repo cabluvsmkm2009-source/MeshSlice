@@ -24,7 +24,9 @@ export type ToolIconName =
   | 'combine'
   | 'blocker'
   | 'pattern'
-  | 'split';
+  | 'split'
+  | 'repair'
+  | 'bedfit';
 
 const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
   // Four-way arrows, like the move tool in Photoshop and Blender.
@@ -196,6 +198,25 @@ const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
       <path d="M3 8l4 4-4 4z" />
       <path d="M21 8l-4 4 4 4z" />
     </>
+  ),
+  // Block cut in two halves: split a model that is too big for the bed.
+  bedfit: (
+    <>
+      <rect x="3" y="6.5" width="7" height="11" rx="1.4" />
+      <rect x="14" y="6.5" width="7" height="11" rx="1.4" />
+      <path d="M12 3v18" strokeDasharray="2.2 2.6" />
+      <path d="M10.2 12H6" />
+      <path d="M13.8 12H18" />
+    </>
+  ),
+  // Adhesive bandage: check and repair the mesh.
+  repair: (
+    <g transform="rotate(-45 12 12)">
+      <rect x="2.5" y="8" width="19" height="8" rx="4" />
+      <rect x="9" y="8" width="6" height="8" />
+      <path d="M5.5 11v2" />
+      <path d="M18.5 11v2" />
+    </g>
   ),
 };
 

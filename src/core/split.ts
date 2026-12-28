@@ -1,0 +1,365 @@
+// Split a model that is too large for the build volume into bed-sized parts, with optional joints.
+import type { Manifold } from 'manifold-3d';
+import { getKernel } from './kernel';
+import { crossSectionPolygons } from './crossSection';
+import type { Vec3 } from './types';
+
+type Axis = 0 | 1 | 2;
+type Pt = [number, number];
+type Poly = Pt[];
+
+/** How two neighbor parts join at a cut: flat faces, round pins, or square tabs. */
+export type JointStyle = 'none' | 'pins' | 'tabs';
+
+export const JOINT_STYLES: { id: JointStyle; label: string; title: string }[] = [
+  { id: 'none', label: 'Flat', title: 'Plain cut faces. Glue the parts together.' },
+  { id: 'pins', label: 'Pins', title: 'Round pins in one part fit into matching holes in the other part.' },
+  { id: 'tabs', label: 'Tabs', title: 'Square tabs in one part fit into matching slots in the other part.' },
+];
+
+export interface BedSplitOptions {
+  bedX: number;
+  bedY: number;
+  bedZ: number;
+  /** Free space kept on every side of the bed, in mm. Default 2. */
+  margin?: number;
+  /** Joint style for the cut faces. Default 'none'. */
+  joint?: JointStyle;
+  /** Gap between a pin or tab and its hole, in mm. Default 0.25. */
+  gap?: number;
+  /** Base size of a joint in mm: pin diameter and depth, tab width is twice this. Default 6. */
+  jointSize?: number;
+  /** Place of a single cut on an axis, from 0.2 to 0.8 of the length. Default 0.5 (middle). */
+  cutPosition?: number;
+}
+
+export interface BedSplitResult {
+  /** World-space pieces, in the same frame as the input solid. Empty when the solid already fits. */
+  pieces: Manifold[];
+  /** Number of cuts along each axis (0 means no cut on that axis). */
+  cuts: [number, number, number];
+  /** Joint features placed over all cut planes (pins or tabs). */
+  joints: number;
+  /** True when the solid already fits the bed; no split was made. */
+  fits: boolean;
+  /** Size of the input solid in mm. */
+  size: [number, number, number];
+}
+
+const PIN_SEGMENTS = 20;
+const MAX_PIECES = 64;
+const MAX_JOINTS_PER_PLANE = 12;
+
+const AXES: Axis[] = [0, 1, 2];
+/** In-plane axes (b, c) for a cut whose normal is axis a. */
+const IN_PLANE: [Axis, Axis][] = [
+  [1, 2],
+  [0, 2],
+  [0, 1],
+];
+
+function pointInPolys(polys: Poly[], x: number, y: number): boolean {
+  let inside = false;
+  for (const poly of polys) {
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Nearest distance from a point to any edge of the cross-section outlines. */
+function distToBoundary(polys: Poly[], x: number, y: number): number {
+  let best = Infinity;
+  for (const poly of polys) {
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const ax = poly[j][0], ay = poly[j][1];
+      const bx = poly[i][0], by = poly[i][1];
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (ax + dx * t), y - (ay + dy * t));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * Candidate joint centres inside the cross-section, within the 2D rectangle of one cell.
+ * Points stay `margin` away from every outline so the pin or tab stays in the material.
+ */
+function jointPoints(polys: Poly[], rect: { u0: number; u1: number; v0: number; v1: number }, spacing: number, margin: number): Pt[] {
+  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  for (const poly of polys) {
+    for (const p of poly) {
+      if (p[0] < minU) minU = p[0];
+      if (p[0] > maxU) maxU = p[0];
+      if (p[1] < minV) minV = p[1];
+      if (p[1] > maxV) maxV = p[1];
+    }
+  }
+  const u0 = Math.max(rect.u0, minU);
+  const u1 = Math.min(rect.u1, maxU);
+  const v0 = Math.max(rect.v0, minV);
+  const v1 = Math.min(rect.v1, maxV);
+  const w = u1 - u0;
+  const h = v1 - v0;
+  if (w <= 0 || h <= 0) return [];
+  const cols = Math.max(1, Math.round(w / spacing));
+  const rows = Math.max(1, Math.round(h / spacing));
+  const du = w / cols;
+  const dv = h / rows;
+  const out: Pt[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const u = u0 + du * (c + 0.5);
+      const v = v0 + dv * (r + 0.5);
+      if (!pointInPolys(polys, u, v)) continue;
+      if (distToBoundary(polys, u, v) < margin) continue;
+      out.push([u, v]);
+      if (out.length >= MAX_JOINTS_PER_PLANE) return out;
+    }
+  }
+  return out;
+}
+
+/** World point on a cut plane from the 2D cross-section coordinates. */
+function planeToWorld(axis: Axis, cut: number, u: number, v: number): Vec3 {
+  if (axis === 0) return [cut, v, -u];
+  if (axis === 1) return [u, cut, -v];
+  return [u, v, cut];
+}
+
+/** 2D rectangle of one cell on the cut plane, in cross-section coordinates. */
+function planeRect(axis: Axis, bLo: number, bHi: number, cLo: number, cHi: number): { u0: number; u1: number; v0: number; v1: number } {
+  if (axis === 0) return { u0: -cHi, u1: -cLo, v0: bLo, v1: bHi }; // u = -z, v = y
+  if (axis === 1) return { u0: bLo, u1: bHi, v0: -cHi, v1: -cLo }; // u = x, v = -z
+  return { u0: bLo, u1: bHi, v0: cLo, v1: cHi }; // u = x, v = y
+}
+
+/** Cross-section outlines of the solid at a cut plane, in the 2D coordinates of that plane. */
+function sectionAt(solid: Manifold, axis: Axis, cut: number): Poly[] {
+  let rotated: Manifold | null = null;
+  if (axis === 0) rotated = solid.rotate([0, -90, 0]);
+  else if (axis === 1) rotated = solid.rotate([90, 0, 0]);
+  const src = rotated ?? solid;
+  const cs = src.slice(cut);
+  const polys = cs.isEmpty() ? [] : crossSectionPolygons(cs);
+  cs.delete();
+  rotated?.delete();
+  return polys;
+}
+
+/** A cylinder along the given axis, centred at the origin. */
+function cylinderAlong(axis: Axis, height: number, radius: number): Manifold {
+  const { Manifold } = getKernel();
+  const cyl = Manifold.cylinder(height, radius, radius, PIN_SEGMENTS, true);
+  if (axis === 0) return cyl.rotate([0, 90, 0]);
+  if (axis === 1) return cyl.rotate([90, 0, 0]);
+  return cyl;
+}
+
+/**
+ * Split a solid into parts that each fit inside the bed. The cut is a grid along the axes that are too long.
+ * With pins or tabs, each inner cut face gets matching joints: the low part gets a pin or tab, and the
+ * high part gets a hole or slot with the set gap.
+ */
+export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitResult {
+  const { Manifold } = getKernel();
+  const margin = Math.max(0, opts.margin ?? 2);
+  const joint: JointStyle = opts.joint ?? 'none';
+  const gap = Math.max(0, Math.min(5, Number.isFinite(opts.gap) ? (opts.gap as number) : 0.25));
+  const jointSize = Math.max(1, Math.min(50, Number.isFinite(opts.jointSize) ? (opts.jointSize as number) : 6));
+  const cutPosition = Math.max(0.2, Math.min(0.8, Number.isFinite(opts.cutPosition) ? (opts.cutPosition as number) : 0.5));
+  // Joint sizes follow the base joint size. The defaults (6 mm) give 6 mm pins and 12 × 8 × 5 mm tabs.
+  const pinRadiusMax = jointSize / 2;
+  const pinDepthMax = jointSize;
+  const pinSpacing = Math.max(12, jointSize * 3);
+  const tabWidth = jointSize * 2;
+  const tabHeight = (jointSize * 4) / 3;
+  const tabDepthMax = (jointSize * 5) / 6;
+  const tabSpacing = Math.max(16, jointSize * 4);
+  const bb = solid.boundingBox();
+  const size: [number, number, number] = [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]];
+  const bed: [number, number, number] = [opts.bedX, opts.bedY, opts.bedZ];
+  const reserve = joint === 'pins' ? pinDepthMax : joint === 'tabs' ? tabDepthMax : 0;
+
+  const dims: [number, number, number] = [1, 1, 1];
+  const capacity: [number, number, number] = [bed[0], bed[1], bed[2]];
+  for (const a of AXES) {
+    // A model that fits the bed on this axis is not cut on it. This is the same rule the slice check uses.
+    if (size[a] <= bed[a] + 0.01) continue;
+    const usable = bed[a] - 2 * margin;
+    if (usable <= 1) {
+      throw new Error('The bed is too small for this model. Pick a larger printer.');
+    }
+    let n = Math.max(2, Math.ceil(size[a] / usable - 1e-9));
+    let cap = usable;
+    if (joint !== 'none') {
+      // Leave room for the pin or tab that sticks out of a piece.
+      const jointUsable = bed[a] - 2 * margin - reserve;
+      if (jointUsable <= 1) {
+        throw new Error('The bed is too small to split this model with joints. Use flat cuts or a larger printer.');
+      }
+      n = Math.max(2, Math.ceil(size[a] / jointUsable - 1e-9));
+      cap = jointUsable;
+    }
+    dims[a] = n;
+    capacity[a] = cap;
+  }
+  const total = dims[0] * dims[1] * dims[2];
+  if (total === 1) {
+    return { pieces: [], cuts: [0, 0, 0], joints: 0, fits: true, size };
+  }
+  if (total > MAX_PIECES) {
+    throw new Error(
+      `This model needs ${total} parts to fit the bed. That is more than ${MAX_PIECES}. Use a larger printer or make the model smaller.`,
+    );
+  }
+
+  const cuts: [number[], number[], number[]] = [[], [], []];
+  for (const a of AXES) {
+    const n = dims[a];
+    if (n === 1) continue;
+    if (n === 2) {
+      // One cut: the user can pick its place. Clamp it so both parts still fit the bed.
+      const cap = capacity[a];
+      const lo = Math.max(0.2, (size[a] - cap) / size[a]);
+      const hi = Math.min(0.8, cap / size[a]);
+      const pos = lo <= hi ? Math.max(lo, Math.min(hi, cutPosition)) : 0.5;
+      cuts[a].push(bb.min[a] + size[a] * pos);
+    } else {
+      for (let i = 1; i < n; i++) cuts[a].push(bb.min[a] + (size[a] * i) / n);
+    }
+  }
+  const cellRange = (axis: Axis, i: number): [number, number] => {
+    const lo = i === 0 ? bb.min[axis] : cuts[axis][i - 1];
+    const hi = i === dims[axis] - 1 ? bb.max[axis] : cuts[axis][i];
+    return [lo, hi];
+  };
+
+  const [nx, ny, nz] = dims;
+  const cells: (Manifold | null)[] = new Array<Manifold | null>(nx * ny * nz).fill(null);
+  const cellIndex = (ix: number, iy: number, iz: number) => ix + nx * (iy + ny * iz);
+  for (let iz = 0; iz < nz; iz++) {
+    for (let iy = 0; iy < ny; iy++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const x0 = ix === 0 ? bb.min[0] - 1 : cuts[0][ix - 1];
+        const x1 = ix === nx - 1 ? bb.max[0] + 1 : cuts[0][ix];
+        const y0 = iy === 0 ? bb.min[1] - 1 : cuts[1][iy - 1];
+        const y1 = iy === ny - 1 ? bb.max[1] + 1 : cuts[1][iy];
+        const z0 = iz === 0 ? bb.min[2] - 1 : cuts[2][iz - 1];
+        const z1 = iz === nz - 1 ? bb.max[2] + 1 : cuts[2][iz];
+        const box = Manifold.cube([x1 - x0, y1 - y0, z1 - z0], true).translate([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]);
+        const piece = solid.intersect(box);
+        box.delete();
+        if (piece.isEmpty()) piece.delete();
+        else cells[cellIndex(ix, iy, iz)] = piece;
+      }
+    }
+  }
+
+  let joints = 0;
+  if (joint !== 'none') {
+    for (const a of AXES) {
+      const planes = cuts[a];
+      if (planes.length === 0) continue;
+      const [b, c] = IN_PLANE[a];
+      for (let k = 0; k < planes.length; k++) {
+        const cut = planes[k];
+        const polys = sectionAt(solid, a, cut);
+        if (polys.length === 0) continue;
+        for (let ib = 0; ib < dims[b]; ib++) {
+          for (let ic = 0; ic < dims[c]; ic++) {
+            const loCoords: [number, number, number] = [0, 0, 0];
+            loCoords[a] = k;
+            loCoords[b] = ib;
+            loCoords[c] = ic;
+            const hiCoords: [number, number, number] = [loCoords[0], loCoords[1], loCoords[2]];
+            hiCoords[a] = k + 1;
+            const lowIdx = cellIndex(loCoords[0], loCoords[1], loCoords[2]);
+            const highIdx = cellIndex(hiCoords[0], hiCoords[1], hiCoords[2]);
+            const lowPiece = cells[lowIdx];
+            const highPiece = cells[highIdx];
+            if (!lowPiece || !highPiece) continue;
+            let lo: Manifold = lowPiece;
+            let hi: Manifold = highPiece;
+
+            const [aLo] = cellRange(a, k);
+            const [, aHi] = cellRange(a, k + 1);
+            const thick = Math.min(cut - aLo, aHi - cut);
+            const [bLo, bHi] = cellRange(b, ib);
+            const [cLo, cHi] = cellRange(c, ic);
+            const rect = planeRect(a, bLo, bHi, cLo, cHi);
+
+            if (joint === 'pins') {
+              const depth = Math.min(pinDepthMax, 0.4 * thick);
+              const radius = Math.min(pinRadiusMax, 0.4 * thick);
+              if (depth < 1 || radius < 0.5) continue;
+              const pts = jointPoints(polys, rect, Math.max(pinSpacing, radius * 2 + 4), radius + gap + 1);
+              for (const [u, v] of pts) {
+                const p = planeToWorld(a, cut, u, v);
+                // Pin from the low part, centred on the cut plane: it reaches `depth` into the high part.
+                const pin = cylinderAlong(a, 2 * depth, radius).translate(p);
+                const nextLo: Manifold = lo.add(pin);
+                pin.delete();
+                lo.delete();
+                lo = nextLo;
+                // Matching hole in the high part, with the gap all around and at the bottom.
+                const holeHeight = depth + gap + 1;
+                const holeCentre: Vec3 = [p[0], p[1], p[2]];
+                holeCentre[a] += (depth + gap - 1) / 2;
+                const hole = cylinderAlong(a, holeHeight, radius + gap).translate(holeCentre);
+                const nextHi: Manifold = hi.subtract(hole);
+                hole.delete();
+                hi.delete();
+                hi = nextHi;
+                joints++;
+              }
+            } else {
+              const depth = Math.min(tabDepthMax, 0.4 * thick);
+              if (depth < 1) continue;
+              const pts = jointPoints(polys, rect, Math.max(tabSpacing, tabWidth + 6), Math.max(tabWidth, tabHeight) / 2 + gap + 1);
+              for (const [u, v] of pts) {
+                const p = planeToWorld(a, cut, u, v);
+                // Tab from the low part into the high part.
+                const tabSize: [number, number, number] = [0, 0, 0];
+                tabSize[a] = 2 * depth;
+                tabSize[b] = tabWidth;
+                tabSize[c] = tabHeight;
+                const tab = Manifold.cube(tabSize, true).translate(p);
+                const nextLo: Manifold = lo.add(tab);
+                tab.delete();
+                lo.delete();
+                lo = nextLo;
+                // Matching slot in the high part with the gap around it.
+                const slotSize: [number, number, number] = [0, 0, 0];
+                slotSize[a] = depth + gap + 1;
+                slotSize[b] = tabWidth + 2 * gap;
+                slotSize[c] = tabHeight + 2 * gap;
+                const slotCentre: Vec3 = [p[0], p[1], p[2]];
+                slotCentre[a] += (depth + gap - 1) / 2;
+                const slot = Manifold.cube(slotSize, true).translate(slotCentre);
+                const nextHi: Manifold = hi.subtract(slot);
+                slot.delete();
+                hi.delete();
+                hi = nextHi;
+                joints++;
+              }
+            }
+            cells[lowIdx] = lo;
+            cells[highIdx] = hi;
+          }
+        }
+      }
+    }
+  }
+
+  const pieces = cells.filter((m): m is Manifold => m !== null);
+  if (pieces.length === 0) throw new Error('The split left no parts. The model may be empty.');
+  return { pieces, cuts: [cuts[0].length, cuts[1].length, cuts[2].length], joints, fits: false, size };
+}

@@ -117,10 +117,59 @@ describe('built-in slicer', () => {
   });
 
   test('all infill patterns run', () => {
-    for (const pattern of ['grid', 'lines', 'concentric'] as const) {
+    for (const pattern of ['grid', 'lines', 'triangles', 'trihexagon', 'honeycomb', 'gyroid', 'cubic', 'adaptivecubic', 'concentric', 'lightning'] as const) {
       const res = slice([makeObj()], { ...settings, infillPattern: pattern });
       expect(res.gcode).toContain(';TYPE:Infill');
       expect(res.gcode.includes('NaN')).toBe(false);
+    }
+  });
+
+  /** Extruded plastic (mm of filament) in all ";TYPE:Infill" moves of the G-code. */
+  const infillExtrusion = (gcode: string) => {
+    let type = '';
+    let total = 0;
+    for (const line of gcode.split('\n')) {
+      if (line.startsWith(';TYPE:')) type = line.slice(6).trim();
+      if (type !== 'Infill' || !line.startsWith('G1 ')) continue;
+      for (const p of line.split(' ')) if (p[0] === 'E') total += parseFloat(p.slice(1)) || 0;
+    }
+    return total;
+  };
+
+  test('every full-coverage infill pattern prints within 15% of the set density', () => {
+    const big = () => cube([60, 60, 12], [110, 110, 6]);
+    const amount = (infillPattern: PrintSettings['infillPattern'], infillDensity: number) =>
+      infillExtrusion(slice([{ id: 'a', name: 'big', manifold: big() }], { ...settings, infillDensity, infillPattern }).gcode);
+    const full: PrintSettings['infillPattern'][] = [
+      'lines',
+      'triangles',
+      'trihexagon',
+      'honeycomb',
+      'gyroid',
+      'cubic',
+      'adaptivecubic',
+      'concentric',
+    ];
+    for (const density of [15, 30]) {
+      const grid = amount('grid', density);
+      expect(grid).toBeGreaterThan(0);
+      for (const pattern of full) {
+        const ratio = amount(pattern, density) / grid;
+        expect(ratio).toBeGreaterThanOrEqual(0.85);
+        expect(ratio).toBeLessThanOrEqual(1.15);
+      }
+      // Lightning is meant to be much lighter than the set density.
+      expect(amount('lightning', density)).toBeLessThan(grid * 0.7);
+    }
+  });
+
+  test('every full-coverage pattern also matches the target on a small part', () => {
+    const amount = (infillPattern: PrintSettings['infillPattern'], infillDensity: number) =>
+      infillExtrusion(slice([makeObj()], { ...settings, infillDensity, infillPattern }).gcode);
+    const grid = amount('grid', 15);
+    for (const pattern of ['lines', 'triangles', 'trihexagon', 'honeycomb', 'gyroid', 'cubic', 'adaptivecubic', 'concentric'] as const) {
+      expect(amount(pattern, 15) / grid).toBeGreaterThanOrEqual(0.85);
+      expect(amount(pattern, 15) / grid).toBeLessThanOrEqual(1.15);
     }
   });
 

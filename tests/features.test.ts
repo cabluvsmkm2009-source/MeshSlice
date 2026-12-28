@@ -4,7 +4,7 @@ import Module from 'manifold-3d';
 import { setKernel, getKernel } from '../src/core/kernel';
 import { slice } from '../src/core/slicer';
 import { parseGcode } from '../src/core/parseGcode';
-import { deserializeProject, serializeProject } from '../src/core/project';
+import { deserializeProject, sanitizeSettings, serializeProject } from '../src/core/project';
 import { expandTemplate } from '../src/core/gcode';
 import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
 import { DEFAULT_SETTINGS, FEATURE_COLORS, type Feature, type PrintSettings } from '../src/core/types';
@@ -422,6 +422,204 @@ describe('start and end G-code templates', () => {
     expect(res.gcode.split('M83 ; relative extrusion').length - 1).toBe(1);
     expect(res.gcode.split('G90 ; absolute coordinates').length - 1).toBe(1);
     expect(res.gcode.split('G21 ; millimeters').length - 1).toBe(1);
+  });
+
+  test('pressure advance is emitted for Klipper and Marlin, and is off by default', () => {
+    const part = obj(cube([10, 10, 2], [110, 110, 1]));
+    const off = slice(part, S).gcode;
+    expect(off).not.toContain('SET_PRESSURE_ADVANCE');
+    expect(off).not.toContain('M900');
+    const klipper = slice(part, { ...S, flavor: 'klipper', pressureAdvance: 0.04 }).gcode;
+    expect(klipper).toContain('SET_PRESSURE_ADVANCE ADVANCE=0.04000');
+    expect(klipper).not.toContain('M900');
+    // The command comes after the start G-code and before the first layer.
+    expect(klipper.indexOf('SET_PRESSURE_ADVANCE')).toBeLessThan(klipper.indexOf(';LAYER:0'));
+    const marlin = slice(part, { ...S, pressureAdvance: 0.5 }).gcode;
+    expect(marlin).toContain('M900 K0.50000');
+    expect(marlin).not.toContain('SET_PRESSURE_ADVANCE');
+    const reprap = slice(part, { ...S, flavor: 'reprap', pressureAdvance: 0.5 }).gcode;
+    expect(reprap).not.toContain('M900');
+    expect(reprap).not.toContain('SET_PRESSURE_ADVANCE');
+    expect(sanitizeSettings({ pressureAdvance: 0.04 }).pressureAdvance).toBe(0.04);
+  });
+
+  test('wipe on retract moves back along the last line while it retracts', () => {
+    const part = obj(cube([10, 10, 4], [110, 110, 1]));
+    const off = slice(part, S).gcode;
+    // No wipe move: the retract line has only an E word.
+    expect(off.split('\n').some((l) => /^G1 E-0\.80000 F2100$/.test(l))).toBe(true);
+    const wipe = slice(part, { ...S, wipeOnRetract: true, wipeDistance: 2 }).gcode;
+    const lines = wipe.split('\n');
+    const moves = lines.filter((l) => /^G1 X.* Y.* E-0\.80000 F2100$/.test(l));
+    expect(moves.length).toBeGreaterThan(0);
+    // Each wipe line stays within 2 mm of the line end before it.
+    const i = lines.findIndex((l) => /^G1 X.* Y.* E-0\.80000 F2100$/.test(l));
+    const prev = lines.slice(0, i).reverse().find((l) => /^G1 X.* E/.test(l));
+    const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
+    const [px, py] = xy(prev ?? '');
+    const [wx, wy] = xy(lines[i]);
+    const d = Math.hypot(wx - px, wy - py);
+    expect(d).toBeGreaterThan(0.1);
+    expect(d).toBeLessThanOrEqual(2.001);
+    // With wipe on, each retract is followed by a move along the path, not a bare E line.
+    const bare = lines.filter((l) => /^G1 E-0\.80000 F2100$/.test(l));
+    expect(bare.length).toBeLessThan(off.split('\n').filter((l) => /^G1 E-0\.80000 F2100$/.test(l)).length);
+    // Wipe is off by default and its settings round-trip through sanitize.
+    const kept = sanitizeSettings({ wipeOnRetract: true, wipeDistance: 1.5 });
+    expect(kept.wipeOnRetract).toBe(true);
+    expect(kept.wipeDistance).toBe(1.5);
+    expect(sanitizeSettings({}).wipeOnRetract).toBe(false);
+  });
+
+  test('wipe before travel adds a wipe move before a travel, even with retraction off', () => {
+    const part = obj(cube([10, 10, 4], [110, 110, 1]));
+    const lines = (g: string) => g.split('\n');
+    const wipeLine = /^G1 X(-?[\d.]+) Y(-?[\d.]+) F\d+$/;
+    const off = lines(slice(part, { ...S, retract: false }).gcode);
+    // With retraction off and wipe off, there are no E-less G1 XY moves.
+    expect(off.some((l) => wipeLine.test(l))).toBe(false);
+    const on = lines(slice(part, { ...S, retract: false, wipeBeforeTravel: true, wipeDistance: 1 }).gcode);
+    const i = on.findIndex((l) => wipeLine.test(l));
+    expect(i).toBeGreaterThan(0);
+    const wipe = on[i];
+    // The wipe comes right after the last extrusion and right before a travel move.
+    const ext = on.slice(0, i).reverse().find((l) => /^G1 X.* E/.test(l)) ?? '';
+    expect(ext).toContain(' E');
+    const after = on.slice(i + 1).find((l) => !l.startsWith(';')) ?? '';
+    expect(after.startsWith('G0 X') && !after.includes(' Z')).toBe(true);
+    const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
+    const [ex, ey] = xy(ext);
+    const [wx, wy] = xy(wipe);
+    const d = Math.hypot(wx - ex, wy - ey);
+    expect(d).toBeGreaterThan(0.1);
+    expect(d).toBeLessThanOrEqual(1.001);
+    // With wipe on retract as well, the retract move does the wipe and goes straight to the travel.
+    const both = lines(slice(part, { ...S, wipeOnRetract: true, wipeBeforeTravel: true, wipeDistance: 1, zHop: 0 }).gcode);
+    const j = both.findIndex((l) => /^G1 X.* Y.* E-0\.80000 F2100$/.test(l));
+    expect(j).toBeGreaterThan(-1);
+    const afterBoth = both.slice(j + 1).find((l) => !l.startsWith(';')) ?? '';
+    expect(afterBoth.startsWith('G0 X') && !afterBoth.includes(' Z')).toBe(true);
+    const kept = sanitizeSettings({ wipeBeforeTravel: true });
+    expect(kept.wipeBeforeTravel).toBe(true);
+    expect(sanitizeSettings({}).wipeBeforeTravel).toBe(false);
+  });
+
+  test('ironing prints low-flow slow lines on the topmost layer only', () => {
+    const part = obj(cube([10, 10, 4], [110, 110, 1]));
+    const off = slice(part, S);
+    expect(off.gcode).not.toContain(';TYPE:Ironing');
+    const res = slice(part, { ...S, ironing: true, ironingFlow: 10, ironingSpeed: 30, ironingSpacing: 0.2 });
+    const g = res.gcode;
+    expect(g).toContain(';TYPE:Ironing');
+    // Ironing comes after the top solid lines in a layer.
+    const firstIron = g.indexOf(';TYPE:Ironing');
+    expect(firstIron).toBeGreaterThan(g.lastIndexOf(';TYPE:Solid', firstIron));
+    expect(g.indexOf(';TYPE:Solid')).toBeLessThan(firstIron);
+    // Only the last (top) layer has ironing; the other top-shell layers below it do not.
+    const layerStart = g.lastIndexOf(';LAYER:');
+    expect(g.slice(layerStart)).toContain(';TYPE:Ironing');
+    expect(g.slice(0, layerStart)).not.toContain(';TYPE:Ironing');
+    // The layer below the top still has solid top fill without ironing.
+    const prevStart = g.lastIndexOf(';LAYER:', layerStart - 1);
+    const prevFrame = g.slice(prevStart, layerStart);
+    expect(prevFrame).toContain(';TYPE:Solid');
+    expect(prevFrame).not.toContain(';TYPE:Ironing');
+    // Ironing moves run at the ironing speed with much less extrusion than a normal solid line.
+    const nextType = g.indexOf(';TYPE:', firstIron + 1);
+    const block = g.slice(firstIron, nextType > firstIron ? nextType : undefined);
+    const ePerMm = (txt: string) => {
+      const ls = txt.split('\n');
+      const i = ls.findIndex((l) => l.startsWith('G1 X') && l.includes(' E'));
+      const start = ls.slice(0, i).reverse().find((l) => /^G0 X.* Y/.test(l)) ?? '';
+      const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
+      const [sx, sy] = xy(start);
+      const [ex, ey] = xy(ls[i]);
+      const e = Number(/ E(-?[\d.]+)/.exec(ls[i])?.[1]);
+      return { e, len: Math.hypot(ex - sx, ey - sy), line: ls[i] };
+    };
+    const iron = ePerMm(block);
+    expect(iron.line).toContain(' F1800');
+    const solidStart = g.indexOf(';TYPE:Solid');
+    const solidBlock = g.slice(solidStart, g.indexOf(';TYPE:', solidStart + 1));
+    const solid = ePerMm(solidBlock);
+    expect(iron.e).toBeGreaterThan(0);
+    expect(iron.len).toBeGreaterThan(0);
+    expect(solid.len).toBeGreaterThan(0);
+    // Low flow: about 10% of the solid extrusion per mm.
+    expect(iron.e / iron.len).toBeLessThan((solid.e / solid.len) * 0.2);
+  });
+
+  test('monotonic top surface prints top solid lines in one direction and scan order', () => {
+    const part = obj(cube([10, 10, 4], [110, 110, 1]));
+    const solidDirs = (gcode: string) => {
+      const last = gcode.lastIndexOf(';LAYER:');
+      const frame = gcode.slice(last);
+      const start = frame.indexOf(';TYPE:Solid');
+      const end = frame.indexOf(';TYPE:', start + 1);
+      const block = frame.slice(start, end > start ? end : undefined);
+      const ls = block.split('\n');
+      const dirs: number[] = [];
+      let lx = 0;
+      let ly = 0;
+      const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
+      for (const l of ls) {
+        if (/^G0 X.* Y/.test(l)) {
+          [lx, ly] = xy(l);
+        } else if (/^G1 X.* Y.* E/.test(l) && !l.includes(' E-')) {
+          const [x, y] = xy(l);
+          dirs.push(x - lx);
+          lx = x;
+          ly = y;
+        }
+      }
+      return dirs;
+    };
+    expect(sanitizeSettings({}).monotonicTop).toBe(false);
+    const off = solidDirs(slice(part, S).gcode);
+    const on = solidDirs(slice(part, { ...S, monotonicTop: true }).gcode);
+    expect(on.length).toBeGreaterThan(2);
+    // Off: the nearest-neighbour order reverses lines, so the X direction changes sign.
+    expect(off.some((d) => d > 0) && off.some((d) => d < 0)).toBe(true);
+    // On: all top solid lines go the same way in X.
+    expect(on.every((d) => d > 0) || on.every((d) => d < 0)).toBe(true);
+    expect(sanitizeSettings({ monotonicTop: true }).monotonicTop).toBe(true);
+  });
+
+  test('per-feature speeds set the feed rate for each feature', () => {
+    const feedsByType = (gcode: string) => {
+      const out = new Map<string, Set<number>>();
+      let type = '';
+      for (const l of gcode.split('\n')) {
+        if (l.startsWith(';TYPE:')) type = l.slice(6).trim();
+        else if (/^G1 X.* E/.test(l) && !l.includes(' E-')) {
+          const f = / F(\d+)/.exec(l);
+          if (!f) continue;
+          if (!out.has(type)) out.set(type, new Set());
+          out.get(type)?.add(Number(f[1]));
+        }
+      }
+      return out;
+    };
+    const block = cube([20, 20, 4], [110, 110, 2]);
+    const skirt = feedsByType(slice(obj(block), { ...S, skirtLoops: 1, firstLayerSpeed: 25, skirtSpeed: 15 }).gcode);
+    expect(skirt.get('Skirt')?.has(15 * 60)).toBe(true);
+    const brim = feedsByType(
+      slice(obj(block), { ...S, adhesion: 'brim', brimWidth: 2, firstLayerSpeed: 25, brimSpeed: 10 }).gcode,
+    );
+    expect(brim.get('Brim')?.has(10 * 60)).toBe(true);
+    const thin = cube([20, 2.0, 10], [110, 110, 5]);
+    const gap = feedsByType(slice(obj(thin), { ...S, gapFill: true, gapFillSpeed: 35 }).gcode);
+    expect(gap.get('Gap-Fill')?.has(35 * 60)).toBe(true);
+    const part = cube([12, 12, 20], [110, 110, 10]).add(cube([46, 12, 8], [110, 110, 24]));
+    const sup = feedsByType(
+      slice(obj(part), { ...S, support: true, supportSpeed: 80, supportInterfaceSpeed: 45, skirtLoops: 0 }).gcode,
+    );
+    expect(sup.get('Support')?.has(80 * 60)).toBe(true);
+    expect(sup.get('Support')?.has(45 * 60)).toBe(true);
+    const over = feedsByType(slice(obj(part), { ...S, wallSpeed: 60, overhangSpeed: 25, skirtLoops: 0 }).gcode);
+    expect(over.get('Wall-Outer')?.has(60 * 60)).toBe(true);
+    expect(over.get('Wall-Outer')?.has(25 * 60)).toBe(true);
+    expect(sanitizeSettings({}).gapFillSpeed).toBe(DEFAULT_SETTINGS.gapFillSpeed);
   });
 
   test('engine mode lines come after a custom start template', () => {
@@ -886,6 +1084,11 @@ describe('per-object settings', () => {
     const back = deserializeProject(text);
     expect(back.objects[0].settings).toEqual(settings);
     const bad = JSON.parse(text);
+    // New patterns survive a project save and load.
+    expect(deserializeProject(serializeProject([], { ...S, infillPattern: 'gyroid' })).settings.infillPattern).toBe('gyroid');
+    expect(sanitizeSettings({ infillPattern: 'adaptivecubic' }).infillPattern).toBe('adaptivecubic');
+    expect(sanitizeSettings({ infillPattern: 'trihexagon' }).infillPattern).toBe('trihexagon');
+    expect(sanitizeSettings({ infillPattern: 'lightning' }).infillPattern).toBe('lightning');
     bad.objects[0].settings.infillPattern = 'zigzag';
     bad.objects[0].settings.perimeters = 'many';
     const back2 = deserializeProject(JSON.stringify(bad));

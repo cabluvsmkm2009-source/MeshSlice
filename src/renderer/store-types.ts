@@ -4,6 +4,7 @@ import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings,
 import type { SharpEdge } from '../core/direct';
 import type { SupportPaintMode } from '../core/paint';
 import type { SculptBrush } from '../core/sculpt';
+import type { JointStyle } from '../core/split';
 import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
 import type { SliceStats } from '../core/slicer';
@@ -359,11 +360,15 @@ export interface AppState {
   autoArrange: () => void;
   smooth: (id: string) => void;
   simplify: (id: string) => void;
+  /** Check the mesh and repair it: close holes, fix flipped normals, remove bad triangles. */
+  repairMesh: (id: string) => void;
   mirror: (id: string, axis: 0 | 1 | 2) => void;
   /** Add copies of the selected model in a row or a ring around the plate middle. */
   pattern: (opts: PatternOptions) => void;
   /** Split the selected model into one object for each separate piece. */
   splitParts: (id: string) => void;
+  /** Cut a model that is too big for the bed into parts that fit, with flat, pin or tab joints. */
+  splitForBed: (id: string, opts: { joint: JointStyle; gap: number; jointSize?: number; cutPosition?: number }) => void;
   startTool: (tool: Tool) => void;
   cancelTool: () => void;
   /** Pick the face or edge under the pointer for the Face & edge tool. null clears the pick. */

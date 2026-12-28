@@ -3,7 +3,7 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { DEFAULT_SETTINGS } from '../src/core/types';
-import { useStore } from '../src/renderer/store';
+import { useStore, worldManifold } from '../src/renderer/store';
 import { loadStoredState, saveStoredState } from '../src/renderer/persist';
 
 beforeAll(async () => {
@@ -284,6 +284,36 @@ describe('multi-select', () => {
   });
 });
 
+describe('copy in rows', () => {
+  test('copies land next to the model in the same row without overlap and wrap to the next row', () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const id = s().objects[0].id;
+    const y = s().objects[0].position[1];
+    s().duplicate(id);
+    s().duplicate(id);
+    const a = s().objects[0];
+    const b = s().objects[1];
+    const c = s().objects[2];
+    expect(b.position[1]).toBeCloseTo(y, 5);
+    expect(c.position[1]).toBeCloseTo(y, 5);
+    expect(b.position[0]).toBeGreaterThan(a.position[0]);
+    expect(c.position[0]).toBeGreaterThan(b.position[0]);
+    // Copies keep the model size and stay on the plate.
+    const bbA = worldManifold(a).boundingBox();
+    const bbB = worldManifold(b).boundingBox();
+    const bbC = worldManifold(c).boundingBox();
+    expect(bbB.min[0]).toBeGreaterThanOrEqual(bbA.max[0]);
+    expect(bbC.min[0]).toBeGreaterThanOrEqual(bbB.max[0]);
+    for (const bb of [bbA, bbB, bbC]) {
+      expect(bb.min[0]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[0]).toBeLessThanOrEqual(s().settings.bedX + 0.01);
+      expect(bb.min[1]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[1]).toBeLessThanOrEqual(s().settings.bedY + 0.01);
+    }
+  });
+});
+
 describe('slice checks', () => {
   test('slicing stops when an object is off the bed', async () => {
     const s = () => useStore.getState();
@@ -306,6 +336,143 @@ describe('slice checks', () => {
     expect(s().gcode).toBeNull();
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toContain('overlap');
+  });
+
+  test('fit to bed cuts an oversized box into parts on the plate and undo puts it back', () => {
+    const s = () => useStore.getState();
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, bedX: 150, bedY: 150, bedZ: 100 } });
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [75, 75, 0], scale: [200 / 30, 40 / 30, 20 / 30] });
+    s().splitForBed(id, { joint: 'pins', gap: 0.25 });
+    expect(s().objects.length).toBe(2);
+    expect(s().objects.every((o) => o.name.includes('part'))).toBe(true);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('Split into 2 parts');
+    expect(s().notice?.text).toContain('pins');
+    for (const o of s().objects) {
+      const bb = worldManifold(o).boundingBox();
+      expect(bb.min[0]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[0]).toBeLessThanOrEqual(150.01);
+      expect(bb.min[1]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[1]).toBeLessThanOrEqual(150.01);
+      expect(bb.min[2]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[2]).toBeLessThanOrEqual(100.01);
+    }
+    s().undo();
+    expect(s().objects.length).toBe(1);
+    expect(s().objects[0].id).toBe(id);
+  });
+
+  test('fit to bed leaves a model that already fits alone', () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().splitForBed(id, { joint: 'tabs', gap: 0.25 });
+    expect(s().objects.length).toBe(1);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('already fits');
+  });
+
+  test('fit to bed warns when paint is removed from the parts', () => {
+    const s = () => useStore.getState();
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, bedX: 150, bedY: 150, bedZ: 100 } });
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [75, 75, 0], scale: [200 / 30, 40 / 30, 20 / 30] });
+    const mesh = s().objects[0].manifold.getMesh();
+    const tri = [0, 1, 2].flatMap((i) => {
+      const v = mesh.triVerts[i];
+      return [mesh.vertProperties[v * 3], mesh.vertProperties[v * 3 + 1], mesh.vertProperties[v * 3 + 2]];
+    });
+    s().paintTriangles(id, tri, '#ff0000');
+    s().splitForBed(id, { joint: 'pins', gap: 0.25 });
+    expect(s().objects.length).toBe(2);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('Paint was removed');
+    expect(s().objects.every((o) => (o.paint?.length ?? 0) === 0)).toBe(true);
+  });
+
+  test('fit to bed turns a part 90 degrees so a tight plate packs both parts', () => {
+    const s = () => useStore.getState();
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, bedX: 170, bedY: 170, bedZ: 100 } });
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [85, 85, 0], scale: [200 / 30, 40 / 30, 20 / 30] });
+    s().splitForBed(id, { joint: 'none', gap: 0.25, cutPosition: 0.5 });
+    expect(s().objects.length).toBe(2);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).not.toContain('not all parts fit');
+    expect(s().objects.some((o) => o.rotation[2] === 90)).toBe(true);
+    for (const o of s().objects) {
+      const bb = worldManifold(o).boundingBox();
+      expect(bb.min[0]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[0]).toBeLessThanOrEqual(170.01);
+      expect(bb.min[1]).toBeGreaterThanOrEqual(-0.01);
+      expect(bb.max[1]).toBeLessThanOrEqual(170.01);
+    }
+  });
+
+  test('fit to bed packs two parts tightly when the plate just holds them', () => {
+    const s = () => useStore.getState();
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, bedX: 150, bedY: 150, bedZ: 100 } });
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [75, 75, 0], scale: [200 / 30, 70 / 30, 20 / 30] });
+    s().splitForBed(id, { joint: 'none', gap: 0.25 });
+    expect(s().objects.length).toBe(2);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).not.toContain('not all parts fit');
+  });
+
+  test('fit to bed on a plate that cannot hold all parts gives an info note, not an error', () => {
+    const s = () => useStore.getState();
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, bedX: 130, bedY: 130, bedZ: 100 } });
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [65, 65, 0], scale: [200 / 30, 70 / 30, 20 / 30] });
+    s().splitForBed(id, { joint: 'none', gap: 0.25 });
+    expect(s().objects.length).toBe(2);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('Each part fits the bed');
+  });
+
+  test('repair on a clean box reports watertight and changes nothing', () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const id = s().objects[0].id;
+    const before = s().objects[0].manifold;
+    const pastBefore = s().past.length;
+    s().repairMesh(id);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('mesh is watertight');
+    expect(s().objects[0].manifold).toBe(before);
+    expect(s().past.length).toBe(pastBefore);
+  });
+
+  test('repair removes a self-intersection and the repaired part then slices', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const obj = s().objects[0];
+    // Push the x = +5, y = +5 edge into the cube, so two side faces cross.
+    const folded = getKernel().Manifold.cube([10, 10, 10], true).warp((v) => {
+      if (v[0] > 4 && v[1] > 4) {
+        v[0] = -2;
+        v[1] = -2;
+      }
+    });
+    useStore.setState({
+      objects: [{ ...obj, manifold: folded, position: [110, 110, 10], rotation: [0, 0, 0], scale: [1, 1, 1] }],
+      selectedId: obj.id,
+      selectedIds: [obj.id],
+    });
+    s().repairMesh(obj.id);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('mesh repaired');
+    expect(s().notice?.text).toContain('self-intersections removed');
+    await s().sliceNow();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().gcode).not.toBeNull();
   });
 
   test('slicing goes on when a turned bar is near a box without touching', async () => {

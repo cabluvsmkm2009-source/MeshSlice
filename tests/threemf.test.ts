@@ -573,22 +573,43 @@ describe('store 3MF import', () => {
     expect(s().notice?.text).toContain('paint color');
   });
 
-  test('a 3MF project dropped with other files is refused without changes', () => {
+  test('a 3MF project added to a plate with models keeps the old work and adds its models', () => {
     const s = () => useStore.getState();
     s().addShape('box');
+    const boxId = s().objects[0].id;
     const before = s().objects.length;
-    const beforeNotice = s().notice;
     s().importFiles([
       { name: 'job.3mf', ext: '3mf', data: orcaProject() },
       { name: 'plain.3mf', ext: '3mf', data: plain3mf() },
     ]);
-    expect(s().objects.length).toBe(before);
-    expect(s().objects[0].paint).toBeUndefined();
+    // 1 box + 2 models from the project + 2 models from the plain 3MF.
+    expect(s().objects.length).toBe(before + 4);
+    expect(s().objects.some((o) => o.id === boxId)).toBe(true);
+    expect(s().objects.some((o) => o.name === 'Painted')).toBe(true);
+    expect(s().objects.some((o) => o.name === 'TwoPart')).toBe(true);
+    // The plate settings and the plate itself are unchanged.
     expect(s().settings.bedX).toBe(DEFAULT_SETTINGS.bedX);
+    expect(s().settings.layerHeight).toBe(DEFAULT_SETTINGS.layerHeight);
     expect(s().activePlateName).toBe('Plate 1');
-    expect(s().notice?.kind).toBe('error');
-    expect(s().notice?.text).toContain('replaces the current project');
-    expect(beforeNotice).toBeNull();
+    expect(s().otherPlates.length).toBe(0);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('models added to the current plate');
+  });
+
+  test('a 3MF project imports on its own without asking to discard work', async () => {
+    const s = () => useStore.getState();
+    let asked = false;
+    const prev = window.api;
+    Object.defineProperty(globalThis, 'window', {
+      value: { api: { ...prev, confirmDiscard: async () => { asked = true; return false; } } },
+      configurable: true,
+      writable: true,
+    });
+    s().addShape('box');
+    await s().importFiles([{ name: 'job.3mf', ext: '3mf', data: orcaProject() }]);
+    expect(asked).toBe(false);
+    expect(s().objects.length).toBe(3);
+    expect(s().activePlateName).toBe('Plate 1');
   });
 
   test('a 3MF project opens its plates, settings, colors and paint', async () => {

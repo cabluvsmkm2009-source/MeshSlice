@@ -5,6 +5,10 @@ import {
   type Vec3,
 } from '../core/types';
 import { changePaint, changeSupportPaint, normalizeHex, triangleKey, type SupportPaintMode } from '../core/paint';
+import { trianglesOfManifold } from '../core/direct';
+import { analyzeMesh, meshProblemParts, solidFromTriangles } from '../core/repair';
+import { repairSummary } from './store-helpers';
+import { splitToFitBed, type BedSplitResult } from '../core/split';
 import {
   objectFromWorld,
   worldManifold,
@@ -25,7 +29,7 @@ import {
 } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'mirror' | 'pattern' | 'splitParts'> {
+export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'repairMesh' | 'mirror' | 'pattern' | 'splitParts' | 'splitForBed'> {
   const { set, get, hist, editObjects, replaceWorld } = c;
   const selectedObject = (): SceneObject | undefined => {
     const st = get();
@@ -174,13 +178,68 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       const idSet = new Set(ids);
       const srcs = st.objects.filter((o) => idSet.has(o.id));
       if (srcs.length === 0) return;
-      const copies: SceneObject[] = srcs.map((src) => ({
-        ...moveFeatureOrigin(src, 15, 15, 0),
-        id: uid(),
-        name: `${src.name} copy`,
-        manifold: src.manifold,
-        position: [src.position[0] + 15, src.position[1] + 15, src.position[2]],
-      }));
+      type Box = { minX: number; maxX: number; minY: number; maxY: number };
+      const gap = 8;
+      const margin = 8;
+      const bedX = st.settings.bedX;
+      const bedY = st.settings.bedY;
+      const occupied: Box[] = st.objects.map((o) => {
+        const bb = worldManifold(o).boundingBox();
+        return { minX: bb.min[0], maxX: bb.max[0], minY: bb.min[1], maxY: bb.max[1] };
+      });
+      const hits = (a: Box, b: Box) =>
+        a.minX < b.maxX - 1e-6 && a.maxX > b.minX + 1e-6 && a.minY < b.maxY - 1e-6 && a.maxY > b.minY + 1e-6;
+      /** Place a copy next to its source: right on the same row, then the next row below, then other rows. */
+      const spotFor = (src: SceneObject, w: number, d: number): { dx: number; dy: number } => {
+        const sb = worldManifold(src).boundingBox();
+        const scx = (sb.min[0] + sb.max[0]) / 2;
+        const scy = (sb.min[1] + sb.max[1]) / 2;
+        const xs = new Set<number>([sb.max[0] + gap + w / 2, margin + w / 2]);
+        for (const o of occupied) xs.add(o.maxX + gap + w / 2);
+        const xCandidates = [...xs, ...Array.from(xs, (x) => x + w + gap)];
+        const ys = new Set<number>([scy, margin + d / 2, sb.max[1] + gap + d / 2]);
+        for (const o of occupied) ys.add(o.maxY + gap + d / 2);
+        const below = Array.from(ys)
+          .filter((y) => y > scy + 1e-6)
+          .sort((a, b) => a - b);
+        const restY = Array.from(ys)
+          .filter((y) => y < scy - 1e-6)
+          .sort((a, b) => a - b);
+        const yOrder = [scy, ...below, ...restY];
+        const preferredX = sb.max[0] + gap + w / 2;
+        const rightEdges = occupied
+          .map((o) => o.maxX + gap + w / 2)
+          .sort((a, b) => a - b);
+        const xOrder = [...new Set([preferredX, ...rightEdges, ...Array.from(xCandidates).sort((a, b) => a - b)])];
+        let best: { cx: number; cy: number } | null = null;
+        for (const cy of yOrder) {
+          if (cy - d / 2 < -1e-6 || cy + d / 2 > bedY + 1e-6) continue;
+          for (const cx of xOrder) {
+            if (cx - w / 2 < -1e-6 || cx + w / 2 > bedX + 1e-6) continue;
+            const box = { minX: cx - w / 2, maxX: cx + w / 2, minY: cy - d / 2, maxY: cy + d / 2 };
+            if (occupied.some((o) => hits(box, o))) continue;
+            best = { cx, cy };
+            break;
+          }
+          if (best) break;
+        }
+        if (!best) return { dx: 15, dy: 15 };
+        return { dx: best.cx - scx, dy: best.cy - scy };
+      };
+      const copies: SceneObject[] = srcs.map((src) => {
+        const bb = worldManifold(src).boundingBox();
+        const w = bb.max[0] - bb.min[0];
+        const d = bb.max[1] - bb.min[1];
+        const { dx, dy } = spotFor(src, w, d);
+        occupied.push({ minX: bb.min[0] + dx, maxX: bb.max[0] + dx, minY: bb.min[1] + dy, maxY: bb.max[1] + dy });
+        return {
+          ...moveFeatureOrigin(src, dx, dy, 0),
+          id: uid(),
+          name: `${src.name} copy`,
+          manifold: src.manifold,
+          position: [src.position[0] + dx, src.position[1] + dy, src.position[2]],
+        };
+      });
       const last = copies[copies.length - 1];
       set({
         ...hist(st),
@@ -340,6 +399,111 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       });
     },
 
+    splitForBed: (id, opts) => {
+      const st = get();
+      const obj = st.objects.find((o) => o.id === id);
+      if (!obj || obj.blocker) return;
+      const bed = st.settings;
+      let res: BedSplitResult;
+      try {
+        res = splitToFitBed(worldManifold(obj), {
+          bedX: bed.bedX,
+          bedY: bed.bedY,
+          bedZ: bed.bedZ,
+          joint: opts.joint,
+          gap: opts.gap,
+          jointSize: opts.jointSize,
+          cutPosition: opts.cutPosition,
+        });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Could not split this model.' } });
+        return;
+      }
+      if (res.fits) {
+        const [sx, sy, sz] = res.size.map((n) => Math.round(n * 10) / 10);
+        set({
+          notice: {
+            kind: 'info',
+            text: `${obj.name} already fits the bed (${sx} × ${sy} × ${sz} mm for a ${bed.bedX} × ${bed.bedY} × ${bed.bedZ} mm bed). No split needed.`,
+          },
+        });
+        return;
+      }
+      // Lay the parts out on the plate in rows, like Auto-arrange. A part is turned 90 degrees
+      // when it then fits in the row, so tight plates pack better. The layout starts at the bed
+      // edge (the same fit rule as checkPlate), so a tight plate is not flagged as full too soon.
+      const gap = 8;
+      const limitX = bed.bedX;
+      const limitY = bed.bedY;
+      let cursorX = 0;
+      let cursorY = 0;
+      let rowDepth = 0;
+      let overflow = false;
+      const made: SceneObject[] = res.pieces.map((piece, i) => {
+        const color = i === 0 ? obj.color : PALETTE[i % PALETTE.length];
+        const madeObj: SceneObject = objectFromWorld(`${obj.name} part ${i + 1}`, piece, color, uid());
+        const bb = madeObj.manifold.boundingBox();
+        const w = bb.max[0] - bb.min[0];
+        const d = bb.max[1] - bb.min[1];
+        let rotated = false;
+        if (cursorX > 0 && cursorX + w > limitX + 1e-6) {
+          if (cursorX + d <= limitX + 1e-6) rotated = true;
+          else {
+            cursorX = 0;
+            cursorY += rowDepth + gap;
+            rowDepth = 0;
+          }
+        }
+        if (!rotated && cursorX + w > limitX + 1e-6 && cursorX + d <= limitX + 1e-6) rotated = true;
+        const pw = rotated ? d : w;
+        const pd = rotated ? w : d;
+        if (cursorX + pw > limitX + 1e-6 || cursorY + pd > limitY + 1e-6) overflow = true;
+        if (rotated) {
+          madeObj.rotation = [0, 0, 90];
+          madeObj.position = [cursorX + pw / 2, cursorY + pd / 2, 0];
+        } else {
+          madeObj.position = [cursorX + w / 2, cursorY + d / 2, 0];
+        }
+        cursorX += pw + gap;
+        rowDepth = Math.max(rowDepth, pd);
+        madeObj.visible = obj.visible;
+        if (obj.settings) madeObj.settings = { ...obj.settings };
+        if (obj.heightRanges?.length) madeObj.heightRanges = obj.heightRanges.map((r) => ({ ...r }));
+        return madeObj;
+      });
+      const paintNote = obj.paint?.length || obj.supportPaint?.length ? ' Paint was removed from the parts.' : '';
+      const axisNames = ['X', 'Y', 'Z'];
+      const cutsText = res.cuts
+        .map((n, a) => (n > 0 ? `${axisNames[a]} into ${n + 1}` : ''))
+        .filter(Boolean)
+        .join(', ');
+      const jointWord = opts.joint === 'pins' ? 'pins' : 'tabs';
+      const jointText =
+        opts.joint === 'none'
+          ? 'flat cut faces'
+          : res.joints > 0
+            ? `${res.joints} ${jointWord}`
+            : `${jointWord} did not fit on this model, so the parts have flat cut faces`;
+      const objects = st.objects.flatMap((o) => (o.id === id ? made : [o]));
+      set({
+        ...hist(st),
+        ...staleSlice(st),
+        objects,
+        selectedIds: made.map((m) => m.id),
+        selectedId: made[made.length - 1].id,
+        directSelection: null,
+        notice: overflow
+          ? {
+              kind: 'info',
+              text: `Split into ${made.length} parts (cut ${cutsText}) for the ${bed.bedX} × ${bed.bedY} × ${bed.bedZ} mm bed. Joints: ${jointText}. Each part fits the bed, but not all parts fit on this plate at the same time: move some to another plate or delete the rest.${paintNote}`,
+            }
+          : {
+              kind: 'info',
+              text: `Split into ${made.length} parts (cut ${cutsText}) for the ${bed.bedX} × ${bed.bedY} × ${bed.bedZ} mm bed. Joints: ${jointText}. Parts are arranged on the plate.${paintNote}`,
+            },
+      });
+    },
+
     dropToBed: (id) => {
       const obj = selectedObject();
       if (!obj || obj.id !== id) return;
@@ -425,6 +589,37 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         return;
       }
       replaceWorld(id, res);
+    },
+
+    repairMesh: (id) => {
+      const obj = selectedObject();
+      if (!obj || obj.id !== id || obj.blocker) return;
+      const positions = trianglesOfManifold(worldManifold(obj));
+      const report = analyzeMesh(positions);
+      if (report.ok) {
+        const pieces = `${report.shells} ${report.shells === 1 ? 'piece' : 'pieces'}`;
+        set({
+          notice: {
+            kind: 'info',
+            text: `${obj.name}: mesh is watertight (${report.triangles} triangles, ${pieces}). No repair needed.`,
+          },
+        });
+        return;
+      }
+      const solid = solidFromTriangles(positions);
+      if (!solid) {
+        const parts = meshProblemParts(report);
+        set({
+          notice: {
+            kind: 'error',
+            text: `${obj.name}: cannot repair the mesh${parts.length ? ` (${parts.join(', ')})` : ''}. Try Simplify or a mesh repair tool for serious damage.`,
+          },
+        });
+        return;
+      }
+      const summary = repairSummary(solid) || meshProblemParts(report).join(', ');
+      replaceWorld(id, solid.manifold);
+      set({ notice: { kind: 'info', text: `${obj.name}: mesh repaired — ${summary}.` } });
     },
 
     mirror: (id, axis) => {

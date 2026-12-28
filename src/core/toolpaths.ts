@@ -93,6 +93,7 @@ export function emptyBuckets(): PathBuckets {
     'Gap-Fill': [],
     Solid: [],
     Ironing: [],
+    'Prime tower': [],
     Infill: [],
     Support: [],
   };
@@ -381,6 +382,10 @@ export function addSupportPaths(
   lw: number,
   speed: number,
 ): void {
+  if (s.supportStyle === 'tree') {
+    addTreeSupportPaths(buckets, region, dense, s, lw, speed);
+    return;
+  }
   const spacing = dense ? lw : lw / Math.max(0.05, s.supportDensity / 100);
   const lineSpeed = dense ? Math.min(s.supportInterfaceSpeed, speed) : speed;
   const polys = crossSectionPolygons(region);
@@ -388,6 +393,33 @@ export function addSupportPaths(
     for (const [a, b] of scanlineSegments(polys, spacing, angle)) {
       buckets.Support.push({ feature: 'Support', points: [a, b], closed: false, speed: lineSpeed });
     }
+  }
+}
+
+/**
+ * Tree support paths: two round walls along the branch region. Interface layers fill the
+ * whole branch with dense rings, so the branch top is solid under the overhang.
+ */
+function addTreeSupportPaths(
+  buckets: PathBuckets,
+  region: CrossSection,
+  dense: boolean,
+  s: PrintSettings,
+  lw: number,
+  speed: number,
+): void {
+  const lineSpeed = dense ? Math.min(s.supportInterfaceSpeed, speed) : speed;
+  const maxLoops = dense ? 40 : 2;
+  for (let k = 0; k < maxLoops; k++) {
+    const ring = region.offset(-(k + 0.5) * lw, 'Round');
+    if (ring.isEmpty() || ring.area() <= 1e-4) {
+      ring.delete();
+      break;
+    }
+    for (const poly of crossSectionPolygons(ring)) {
+      pushRing(buckets, 'Support', poly, lineSpeed, false, lw);
+    }
+    ring.delete();
   }
 }
 

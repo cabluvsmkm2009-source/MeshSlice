@@ -106,8 +106,10 @@ const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
   wallOrder: ['inner-first', 'outer-first'],
   seamPosition: ['aligned', 'nearest', 'random'],
   adhesion: ['skirt', 'brim', 'none'],
+  supportStyle: ['grid', 'tree'],
   engine: ['builtin', 'orca', 'prusaslicer'],
   flavor: ['marlin', 'klipper', 'reprap'],
+  bedMesh: ['off', 'load', 'probe'],
 };
 
 /** Take only known settings with the right type and allowed value; the rest use defaults. */

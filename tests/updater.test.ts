@@ -494,6 +494,39 @@ describe('install update', () => {
     }
   }, 20000);
 
+  test('the helper starts the new app without ELECTRON_RUN_AS_NODE so it opens as a window', async () => {
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-env-'));
+    try {
+      const updates = path.join(home, 'updates');
+      await fsp.mkdir(updates, { recursive: true });
+      const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
+      const target = path.join(home, '.local', 'share', 'MeshSlice', 'meshslice');
+      const marker = path.join(home, 'env-started.txt');
+      await fsp.writeFile(runFile, '#!/bin/sh\nexit 0\n');
+      // The helper runs with ELECTRON_RUN_AS_NODE=1 (the app binary in Node mode).
+      // The new app must not inherit it, or Electron starts as Node and closes at once.
+      await fsp.mkdir(path.dirname(target), { recursive: true });
+      await fsp.writeFile(target, `#!/bin/sh\nprintf '%s' "\${ELECTRON_RUN_AS_NODE-unset}" > "${marker}"\n`);
+      await fsp.chmod(target, 0o755);
+      const script = updateLauncherScript(999999, runFile, 'linux');
+      const helper = path.join(home, 'helper.cjs');
+      await fsp.writeFile(helper, script);
+      const { spawnSync } = await import('node:child_process');
+      spawnSync(process.execPath, [helper], {
+        env: { ...process.env, HOME: home, ELECTRON_RUN_AS_NODE: '1' },
+        timeout: 15000,
+      });
+      let started = '';
+      for (let i = 0; i < 60 && !started; i++) {
+        started = await fsp.readFile(marker, 'utf8').catch(() => '');
+        if (!started) await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(started.trim()).toBe('unset');
+    } finally {
+      await fsp.rm(home, { recursive: true, force: true });
+    }
+  }, 20000);
+
   test('a dev copy, macOS and bad paths do not start anything', () => {
     let spawned = 0;
     let quit = 0;

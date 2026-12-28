@@ -9,6 +9,7 @@ import type {
 } from '../shared/api';
 import { SLICER_NAMES } from '../shared/slicer';
 import { parseProfileFile } from '../core/profile';
+import { isStockEndGcode, isStockStartGcode } from '../core/presets';
 import { type AppState } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
@@ -257,10 +258,10 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         const patch: Partial<PrintSettings> = { ...imported.patch };
         // Stock G-code templates follow a new flavor, the same as setFlavor.
         if (patch.flavor) {
-          if (Object.values(FLAVOR_START_GCODE).includes(st.settings.startGcode)) {
+          if (isStockStartGcode(st.settings.startGcode)) {
             patch.startGcode = FLAVOR_START_GCODE[patch.flavor];
           }
-          if (Object.values(FLAVOR_END_GCODE).includes(st.settings.endGcode)) {
+          if (isStockEndGcode(st.settings.endGcode)) {
             patch.endGcode = FLAVOR_END_GCODE[patch.flavor];
           }
         }

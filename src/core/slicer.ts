@@ -17,7 +17,7 @@ import {
 import { normalizeHex, type PaintTriangles, type SupportPaintGroup } from './paint';
 import { PaintSurface, segmentColor } from './slicePaint';
 import type { Pt } from './infill';
-import { GcodeWriter, expandTemplate, f3, f5 } from './gcode';
+import { GcodeWriter, endGcodeLines, f3, f5, startGcodeLines, toolTemplateValues } from './gcode';
 import type { Feature, HeightRange, ObjectSettings, PrintSettings } from './types';
 
 export { crossSectionPolygons } from './crossSection';
@@ -372,6 +372,97 @@ export function planLayers(maxZ: number, s: PrintSettings, objs: { manifold: Man
   return { tops, heights: tops.map((_, li) => (li === 0 ? first : lh)) };
 }
 
+/** Size of the prime tower square (mm). Small, so it clears the old color without much waste. */
+export const PRIME_TOWER_SIZE = 20;
+
+export interface PrimeTowerPlace {
+  x0: number;
+  y0: number;
+  /** Width and depth of the square tower (mm). */
+  size: number;
+}
+
+/**
+ * Free spot for the prime tower: a small square near the back-right corner of the bed that does
+ * not touch an object or its skirt or brim. Returns null when no spot fits on the bed.
+ */
+export function findPrimeTower(s: PrintSettings, bboxes: { min: number[]; max: number[] }[]): PrimeTowerPlace | null {
+  const margin = 2;
+  const size = Math.min(PRIME_TOWER_SIZE, s.bedX - 2 * margin, s.bedY - 2 * margin);
+  if (size < 4) return null;
+  // Keep the same clearance as the skirt or brim around the objects.
+  const lw = Math.max(0.08, s.lineWidth);
+  const adhesion =
+    s.adhesion === 'brim'
+      ? Math.max(0, s.brimWidth)
+      : s.adhesion === 'skirt'
+        ? Math.max(0, s.skirtDistance) + Math.max(0, s.skirtLoops) * lw
+        : 0;
+  const gap = 2 + adhesion;
+  const free = (x0: number, y0: number) =>
+    bboxes.every(
+      (b) =>
+        !(
+          x0 < b.max[0] + gap &&
+          x0 + size > b.min[0] - gap &&
+          y0 < b.max[1] + gap &&
+          y0 + size > b.min[1] - gap
+        ),
+    );
+  // Try positions from the back-right corner toward the front-left, in small steps.
+  for (let x0 = s.bedX - margin - size; x0 >= margin - 1e-9; x0 -= 4) {
+    for (let y0 = s.bedY - margin - size; y0 >= margin - 1e-9; y0 -= 4) {
+      if (free(x0, y0)) return { x0, y0, size };
+    }
+  }
+  return null;
+}
+
+/**
+ * Prime the nozzle at the tower: print a few square loops inside the tower square at the current
+ * layer with the active tool. Returns the last point the nozzle extruded at.
+ */
+function primeNozzle(
+  w: GcodeWriter,
+  tower: PrimeTowerPlace,
+  zTop: number,
+  h: number,
+  lw: number,
+  flow: number,
+  filamentArea: number,
+  speed: number,
+  s: PrintSettings,
+): Pt {
+  const { x0, y0, size } = tower;
+  const loops = 4;
+  w.comment('TYPE:Prime tower');
+  w.comment('COLOR:none');
+  let end: Pt = [x0 + lw / 2, y0 + lw / 2];
+  for (let k = 0; k < loops; k++) {
+    const inset = lw * (k + 0.5);
+    const x1 = x0 + inset;
+    const y1 = y0 + inset;
+    const x2 = x0 + size - inset;
+    const y2 = y0 + size - inset;
+    if (x2 - x1 < lw) break;
+    // Start each loop at its front-right corner and go around it.
+    w.travelTo(x2, y1, zTop, s);
+    for (const [cx, cy] of [
+      [x2, y2],
+      [x1, y2],
+      [x1, y1],
+      [x2, y1],
+    ] as Pt[]) {
+      const len = Math.hypot(cx - w.x, cy - w.y);
+      if (len < 1e-5) continue;
+      const e = (len * lw * h * flow) / filamentArea;
+      w.extrudeTo(cx, cy, e, speed * 60, speed);
+      end = [cx, cy];
+    }
+  }
+  return end;
+}
+
 /**
  * Slice solid objects into toolpaths and G-code.
  * All objects are in plate coordinates (origin at front-left plate corner, Z up).
@@ -425,6 +516,8 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   const toolCount = Math.max(1, toolColors.length);
 
   const bboxes = objs.map((o) => o.manifold.boundingBox());
+  // Prime tower: a small square in a free corner, used after each tool change.
+  const tower = s.primeTower && toolCount > 1 ? findPrimeTower(s, bboxes) : null;
   const maxZ = Math.max(...bboxes.map((b) => b.max[2]));
   const plan = planLayers(maxZ, s, objs);
   const tops = plan.tops;
@@ -571,6 +664,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   w.comment(`perimeters=${s.perimeters} top_layers=${s.topLayers} bottom_layers=${s.bottomLayers} wall_order=${s.wallOrder}`);
   w.comment(`infill_density=${s.infillDensity}% infill_pattern=${s.infillPattern} gap_fill=${s.gapFill}`);
   w.comment(`support=${s.support} adhesion=${s.adhesion}`);
+  if (s.support && s.supportStyle === 'tree') w.comment('support_style=tree');
   if (s.layerTempStep && s.layerTempStepHeight > 0) {
     w.comment(`layer_temperature_step=${s.layerTempStep} every ${s.layerTempStepHeight} mm`);
   }
@@ -578,7 +672,13 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     w.comment(`tools=${toolCount} (one per color)`);
     for (let ti = 0; ti < toolColors.length; ti++) w.comment(`tool T${ti} color=${toolColors[ti]}`);
   }
-  for (const line of expandTemplate(s.startGcode, s)) w.cmd(line);
+  if (s.primeTower && toolCount > 1) {
+    if (tower) w.comment(`prime_tower=1 size=${tower.size} at=${f3(tower.x0)},${f3(tower.y0)}`);
+    else w.comment('prime_tower=0 (no free spot on the plate)');
+  }
+  // Tool values for multi-tool start/end templates (which tools the plate uses, temps and nozzles).
+  const toolValues = toolTemplateValues(s, toolCount);
+  for (const line of startGcodeLines(s, toolValues)) w.cmd(line);
   // The engine writes absolute XYZ, relative extrusion, in millimeters. These
   // lines come after the start G-code, so a custom template cannot change them.
   w.cmd('G21 ; millimeters');
@@ -767,6 +867,12 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       if (tool !== activeTool) {
         w.cmd(`T${tool} ; tool change`);
         activeTool = tool;
+        // Prime tower: clear the old color at the tower before this tool prints model lines.
+        if (tower) {
+          pos = primeNozzle(w, tower, zTop, h, lw, flow, filamentArea, wallSpeed, s);
+          activePaint = null;
+          lastFeature = null;
+        }
       }
       const pathPaint = path.paint ?? null;
       if (pathPaint !== activePaint) {
@@ -800,7 +906,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   // ---- End G-code. ----
   w.comment('end of print');
   if (s.retract) w.retract(s);
-  for (const line of expandTemplate(s.endGcode, s)) w.cmd(line);
+  for (const line of endGcodeLines(s, toolValues)) w.cmd(line);
 
   const filamentMm = w.filamentMm;
 

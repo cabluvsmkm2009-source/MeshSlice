@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '../../store';
-import { allMaterialPresets, allPrinterPresets, printerChoices } from '../../../core/presets';
+import { PRINTER_PRESETS, allMaterialPresets, allPrinterPresets, printerChoices } from '../../../core/presets';
 import { Group, Num, Select } from './controls';
 
 export function PrinterGroup({ active }: { active: boolean }) {
@@ -26,6 +26,8 @@ export function PrinterGroup({ active }: { active: boolean }) {
   const [printerQuery, setPrinterQuery] = useState('');
   const printerUserIds = new Set(userPrinters.map((p) => p.id));
   const printerIsUser = printerUserIds.has(printerPreset);
+  const printerIsResin = PRINTER_PRESETS.some((p) => p.id === printerPreset && p.resin);
+  const printerNote = PRINTER_PRESETS.find((p) => p.id === printerPreset)?.note;
   const materialIsUser = userMaterials.some((p) => p.id === materialPreset);
   // Printer drop-down: a text search filters the list, and the last picked printers show under Recent.
   const printerList = allPrinterPresets(userPrinters).map((p) => ({
@@ -57,6 +59,13 @@ export function PrinterGroup({ active }: { active: boolean }) {
           setPrinterQuery('');
         }}
       />
+      {printerIsResin && (
+        <p className="muted small">
+          Resin printer: bed layout only. MeshSlice Studio makes filament (FDM) G-code, not resin print files. Use the
+          bed size to check the layout and to pick a resin printer later.
+        </p>
+      )}
+      {printerNote && <p className="muted small">{printerNote}</p>}
       <div className="preset-row">
         <input
           type="text"

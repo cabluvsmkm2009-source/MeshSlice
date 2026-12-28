@@ -11,6 +11,8 @@ import {
   MATERIAL_PRESETS,
   PRINTER_PRESETS,
   addRecentPrinter,
+  isStockEndGcode,
+  isStockStartGcode,
   materialPatchFrom,
   printerPatchFrom,
   type MaterialPreset,
@@ -102,10 +104,10 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       set((st) => {
         const patch: Partial<PrintSettings> = { flavor };
         // Replace the start/end G-code only when it is still a stock template.
-        if (Object.values(FLAVOR_START_GCODE).includes(st.settings.startGcode)) {
+        if (isStockStartGcode(st.settings.startGcode)) {
           patch.startGcode = FLAVOR_START_GCODE[flavor];
         }
-        if (Object.values(FLAVOR_END_GCODE).includes(st.settings.endGcode)) {
+        if (isStockEndGcode(st.settings.endGcode)) {
           patch.endGcode = FLAVOR_END_GCODE[flavor];
         }
         return { ...hist(st), ...staleSlice(st), settings: { ...st.settings, ...patch } };

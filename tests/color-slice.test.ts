@@ -3,12 +3,13 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { unzipSync } from 'fflate';
 import { getKernel, setKernel } from '../src/core/kernel';
-import { slice, type SliceObject } from '../src/core/slicer';
+import { findPrimeTower, PRIME_TOWER_SIZE, slice, type SliceObject } from '../src/core/slicer';
 import { parseGcode } from '../src/core/parseGcode';
 import { triangleKey } from '../src/core/paint';
 import { manifoldsToBinarySTL } from '../src/core/stl';
 import { parse3mf } from '../src/core/threemf';
-import { DEFAULT_SETTINGS, FEATURE_COLORS, type PrintSettings } from '../src/core/types';
+import { DEFAULT_SETTINGS, FEATURE_COLORS, FEATURES, type PrintSettings } from '../src/core/types';
+import { sanitizeSettings } from '../src/core/project';
 import { buildPlate3mf } from '../electron/three-mf';
 import { useStore } from '../src/renderer/store';
 
@@ -512,5 +513,131 @@ describe('store paint colors in slicing and 3MF export', () => {
     expect(res.objects[0].paint[0].color).toBe(GREEN);
     expect(res.objects[0].paint[0].positions.length).toBe(18);
     expect(Math.round(res.objects[0].paint[0].positions[0])).toBe(125);
+  });
+});
+
+describe('prime tower', () => {
+  /** 20 x 20 x 10 mm box with one painted side face: tool 1 prints on every layer. */
+  const paintedBox = (): SliceObject => ({
+    id: 'a',
+    name: 'box',
+    manifold: box(),
+    color: BASE,
+    paint: [{ color: GREEN, positions: X_FACE }],
+  });
+
+  /** Positive extrusion lines of the G-code as text. */
+  const extrusionLines = (gcode: string) =>
+    gcode
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('G1 ') && / E[0-9.]+/.test(l) && !/ E-/.test(l));
+
+  test('off by default: no prime tower comment, path or tool path type', () => {
+    const { gcode } = slice([paintedBox()], S);
+    expect(S.primeTower).toBe(false);
+    expect(gcode).not.toContain('prime_tower');
+    expect(gcode).not.toContain('Prime tower');
+    expect(sanitizeSettings({}).primeTower).toBe(false);
+    expect(sanitizeSettings({ primeTower: true }).primeTower).toBe(true);
+  });
+
+  test('a single-color plate prints no tower even when the setting is on', () => {
+    const single: SliceObject = { id: 'a', name: 'box', manifold: box(), color: BASE };
+    const { gcode } = slice([single], { ...S, primeTower: true });
+    expect(gcode).not.toContain('prime_tower');
+    expect(gcode).not.toContain('Prime tower');
+  });
+
+  test('after each tool change the new tool primes at the tower before it prints the model', () => {
+    const { gcode } = slice([paintedBox()], { ...S, primeTower: true });
+    // The tower sits in the free back-right corner of the 220 x 220 bed, 2 mm from the edge.
+    const x0 = 220 - 2 - PRIME_TOWER_SIZE;
+    expect(gcode).toContain(`;prime_tower=1 size=${PRIME_TOWER_SIZE} at=${x0.toFixed(3)},${x0.toFixed(3)}`);
+    expect(gcode).toContain('TYPE:Prime tower');
+
+    const moves = extrusionMoves(gcode);
+    const tower = moves.filter((m) => m.feature === 'Prime tower');
+    const model = moves.filter((m) => m.feature !== 'Prime tower');
+    expect(tower.length).toBeGreaterThan(0);
+    expect(model.length).toBeGreaterThan(0);
+    // Every tower line is inside the tower square and on the plate.
+    for (const m of tower) {
+      expect(m.x).toBeGreaterThanOrEqual(x0 - 1e-6);
+      expect(m.x).toBeLessThanOrEqual(x0 + PRIME_TOWER_SIZE + 1e-6);
+      expect(m.y).toBeGreaterThanOrEqual(x0 - 1e-6);
+      expect(m.y).toBeLessThanOrEqual(x0 + PRIME_TOWER_SIZE + 1e-6);
+    }
+    // The tower does not overlap the box (x and y 100..120).
+    expect(Math.min(...tower.map((m) => m.x))).toBeGreaterThan(120);
+    // The tower prints on exactly the layers that have a tool change to the paint tool.
+    const paintLayers = new Set(model.filter((m) => m.tool === 1 && m.paint === GREEN).map((m) => m.layer));
+    const towerLayers = new Set(tower.map((m) => m.layer));
+    expect(paintLayers.size).toBeGreaterThan(0);
+    expect(towerLayers).toEqual(paintLayers);
+
+    // Directly after every "T<n> ; tool change" line, the first extrusion is a tower line with tool n.
+    let feature = '';
+    let pending: number | null = null;
+    let changes = 0;
+    for (const raw of gcode.split('\n')) {
+      const t = raw.trim();
+      if (t.startsWith(';TYPE:')) feature = t.slice(6).trim();
+      const tm = /^T(\d+) ; tool change$/.exec(t);
+      if (tm) {
+        pending = Number(tm[1]);
+        changes++;
+        continue;
+      }
+      if (t.startsWith('G1 ') && / E[0-9.]+/.test(t) && !/ E-/.test(t) && pending !== null) {
+        expect(feature).toBe('Prime tower');
+        const mx = Number(/X([0-9.]+)/.exec(t)![1]);
+        const my = Number(/Y([0-9.]+)/.exec(t)![1]);
+        expect(mx).toBeGreaterThanOrEqual(x0);
+        expect(mx).toBeLessThanOrEqual(x0 + PRIME_TOWER_SIZE);
+        expect(my).toBeGreaterThanOrEqual(x0);
+        expect(my).toBeLessThanOrEqual(x0 + PRIME_TOWER_SIZE);
+        pending = null;
+      }
+    }
+    expect(changes).toBeGreaterThanOrEqual(paintLayers.size);
+    expect(pending).toBeNull();
+  });
+
+  test('the tower adds filament and time stats, and the preview has its own line type', () => {
+    const plain = slice([paintedBox()], S);
+    const primed = slice([paintedBox()], { ...S, primeTower: true });
+    expect(primed.stats.filamentMm).toBeGreaterThan(plain.stats.filamentMm);
+    expect(primed.stats.timeSec).toBeGreaterThan(plain.stats.timeSec);
+    const parsed = parseGcode(primed.gcode);
+    const idx = FEATURES.indexOf('Prime tower');
+    expect(idx).toBeGreaterThan(0);
+    expect(parsed.segFeatures ? Array.from(parsed.segFeatures).includes(idx) : false).toBe(true);
+    // Filament stats count the tower lines; the count of extrusion moves with E is higher too.
+    expect(extrusionLines(primed.gcode).length).toBeGreaterThan(extrusionLines(plain.gcode).length);
+  });
+
+  test('placement skips a blocked corner and reports when the bed has no free spot', () => {
+    // An object covering the back-right corner moves the tower to another free spot.
+    const blocked = findPrimeTower(S, [{ min: [170, 170, 0], max: [220, 220, 10] }]);
+    expect(blocked).not.toBeNull();
+    const t = blocked!;
+    expect(t.size).toBe(PRIME_TOWER_SIZE);
+    expect(t.x0).toBeGreaterThanOrEqual(2);
+    expect(t.y0).toBeGreaterThanOrEqual(2);
+    expect(t.x0 + t.size).toBeLessThanOrEqual(218);
+    expect(t.y0 + t.size).toBeLessThanOrEqual(218);
+    // The tower does not overlap the blocked corner.
+    expect(t.x0 + t.size <= 170 || t.y0 + t.size <= 170).toBe(true);
+
+    // A bed with no free square gives no placement and a note in the G-code.
+    const full = findPrimeTower(S, [{ min: [0, 0, 0], max: [220, 220, 10] }]);
+    expect(full).toBeNull();
+    const gcode = slice(
+      [paintedBox(), { id: 'b', name: 'wall', manifold: getKernel().Manifold.cube([200, 200, 10], true).translate([110, 110, 5]), color: '#f4a261' }],
+      { ...S, primeTower: true, bedX: 220, bedY: 220 },
+    ).gcode;
+    expect(gcode).toContain(';prime_tower=0 (no free spot on the plate)');
+    expect(gcode).not.toContain('TYPE:Prime tower');
   });
 });

@@ -1,7 +1,7 @@
 import { useStore, worldDims } from '../../store';
-import type { AdhesionType, Vec3 } from '../../../core/types';
+import { SUPPORT_STYLES, type AdhesionType, type SupportStyle, type Vec3 } from '../../../core/types';
 import { defaultSupportDensity } from '../../../shared/support';
-import { Check, Group, Num } from './controls';
+import { Check, Group, Num, Select } from './controls';
 
 const ADHESION: { id: AdhesionType; label: string }[] = [
   { id: 'skirt', label: 'Skirt' },
@@ -47,6 +47,12 @@ export function SupportGroup({ active }: { active: boolean }) {
           }
         }}
       />
+      <Select<SupportStyle>
+        label="Style"
+        value={s.supportStyle}
+        options={SUPPORT_STYLES}
+        onChange={(v) => set({ supportStyle: v })}
+      />
       <Num label="Overhang angle" value={s.supportOverhangAngle} min={5} max={85} step={5} unit="°" onChange={(v) => set({ supportOverhangAngle: v })} />
       <Num label="Density" value={s.supportDensity} min={5} max={100} step={5} unit="%" onChange={(v) => set({ supportDensity: v })} />
       <Num label="Wall gap" value={s.supportGap} min={0} max={5} step={0.1} unit="mm" onChange={(v) => set({ supportGap: v })} />
@@ -55,7 +61,9 @@ export function SupportGroup({ active }: { active: boolean }) {
       <p className="muted small">
         Support grows from the build plate or from the model top up to overhangs that are flatter than the overhang
         angle. The top layers print solid and sit one layer below the overhang. When you turn support on, Density
-        starts at 50%, or 60% for an object 80 mm or larger.
+        starts at 50%, or 60% for an object 80 mm or larger. <strong>Grid</strong> prints columns under the whole
+        overhang. <strong>Tree</strong> prints thin round branches that grow down from the overhang, merge into
+        thicker trunks and find a free spot on the bed or the model (built-in engine only).
       </p>
     </Group>
   );

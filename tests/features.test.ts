@@ -5,17 +5,27 @@ import { setKernel, getKernel } from '../src/core/kernel';
 import { slice } from '../src/core/slicer';
 import { parseGcode } from '../src/core/parseGcode';
 import { deserializeProject, sanitizeSettings, serializeProject } from '../src/core/project';
-import { expandTemplate } from '../src/core/gcode';
+import { expandTemplate, mergeStartTemplate, planEndTemplateUpdate } from '../src/core/gcode';
+import { evaluateExpression, renderTemplate } from '../src/core/templateExpr';
 import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
-import { DEFAULT_SETTINGS, FEATURE_COLORS, type Feature, type PrintSettings } from '../src/core/types';
+import { DEFAULT_SETTINGS, FEATURE_COLORS, FLAVOR_END_GCODE, FLAVOR_START_GCODE, type Feature, type PrintSettings } from '../src/core/types';
 import {
   MATERIAL_PRESETS,
   MAX_RECENT_PRINTERS,
   PRINTER_PRESETS,
   addRecentPrinter,
+  flavorTemplates,
+  hasPrinterEndGcode,
+  hasPrinterStartGcode,
+  isStockEndGcode,
+  isStockStartGcode,
   printerChoices,
   printerMatches,
+  stockEndGcode,
+  stockStartGcode,
 } from '../src/core/presets';
+import { BRAND_START_GCODE } from '../src/core/brandTemplates';
+import { PRUSA_END_GCODE, PRUSA_START_GCODE } from '../src/core/prusaTemplates';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -184,6 +194,53 @@ describe('supports', () => {
     expect(b.minX).toBeLessThan(capMin + 2);
     expect(b.maxX).toBeGreaterThan(110 + 6 + 0.8);
     expect(pillarMax).toBeLessThan(b.maxX);
+  });
+
+  const treeS = (): PrintSettings => ({
+    ...S,
+    support: true,
+    supportStyle: 'tree',
+    supportOverhangAngle: 50,
+    supportInterfaceLayers: 3,
+    layerHeight: 0.2,
+    firstLayerHeight: 0.2,
+    skirtLoops: 0,
+  });
+
+  test('tree support prints branches from the bed to the overhang', () => {
+    const res = slice(obj(part()), treeS());
+    expect(res.gcode).toContain(';TYPE:Support');
+    expect(res.gcode).toContain(';support_style=tree');
+    expect(res.gcode.includes('NaN')).toBe(false);
+    const b = boundsOf(res.gcode, 'Support');
+    // Branches stand on the bed and stop below the cap.
+    expect(b.minZ).toBeCloseTo(0.2, 5);
+    expect(b.maxZ).toBeGreaterThan(18);
+    expect(b.maxZ).toBeLessThanOrEqual(20);
+    // Branches grow beside the 12 mm pillar (x 104..116), not through it.
+    expect(b.minX).toBeGreaterThan(116);
+    expect(b.maxX).toBeLessThan(125);
+  });
+
+  test('tree branches merge into a thicker trunk at the bottom', () => {
+    const moves = extrusionMoves(slice(obj(part()), treeS()).gcode).filter((m) => m.type === 'Support');
+    const zs = [...new Set(moves.map((m) => +m.z.toFixed(3)))].sort((a, b) => a - b);
+    const widthAt = (z: number) => {
+      const xs = moves.filter((m) => Math.abs(m.z - z) < 1e-3).flatMap((m) => [m.x0, m.x]);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(moves.length).toBeGreaterThan(0);
+    expect(widthAt(zs[0])).toBeGreaterThan(widthAt(zs[zs.length - 1]) + 0.5);
+  });
+
+  test('grid is the default support style and has no tree header', () => {
+    const res = slice(obj(part()), { ...S, support: true, layerHeight: 0.2, firstLayerHeight: 0.2, skirtLoops: 0 });
+    expect(res.gcode).toContain(';TYPE:Support');
+    expect(res.gcode).not.toContain('support_style');
+    // A saved project keeps the tree style; a bad value falls back to grid.
+    expect(DEFAULT_SETTINGS.supportStyle).toBe('grid');
+    expect(sanitizeSettings({ ...S, supportStyle: 'tree' }).supportStyle).toBe('tree');
+    expect(sanitizeSettings({ ...S, supportStyle: 'bogus' as PrintSettings['supportStyle'] }).supportStyle).toBe('grid');
   });
 
   test('preview parser knows the Support feature', () => {
@@ -393,6 +450,58 @@ describe('start and end G-code templates', () => {
     expect(lines[2]).toBe('; {unknown}');
   });
 
+  test('template expressions: math, conditions and profile values', () => {
+    // Math with a profile value: the first layer temperature is nozzleTemp.
+    expect(expandTemplate('M104 S{first_layer_temperature[0] - 10} ; probe temp', S)).toEqual(['M104 S205 ; probe temp']);
+    expect(expandTemplate('G1 X{10 + 2 * 5} Y{(10 - 2) / 4} Z{max(1, min(3, 5))}', S)).toEqual(['G1 X20 Y2 Z3']);
+
+    // Inline if/else/endif, as in the MK3S+ flow line.
+    const flow = 'M221 S{if layer_height<0.075}100{else}95{endif} ; set flow';
+    expect(expandTemplate(flow, { ...S, layerHeight: 0.2 })).toEqual(['M221 S95 ; set flow']);
+    expect(expandTemplate(flow, { ...S, layerHeight: 0.05 })).toEqual(['M221 S100 ; set flow']);
+
+    // Multi-line if block with comparisons, and/or/not.
+    const block = [
+      '{if first_layer_bed_temperature[0] > 60 and not initial_tool}',
+      'G0 Z70 F480 ; high bed',
+      '{else}',
+      'G0 Z40 F480 ; normal bed',
+      '{endif}',
+    ].join('\n');
+    expect(expandTemplate(block, { ...S, bedTemp: 80 })).toEqual(['G0 Z70 F480 ; high bed']);
+    expect(expandTemplate(block, { ...S, bedTemp: 60 })).toEqual(['G0 Z40 F480 ; normal bed']);
+    // Nested conditions work, and an empty branch removes the line.
+    expect(renderTemplate('{if true}A{if false}B{else}C{endif}D{endif}', {})).toBe('ACD');
+    expect(expandTemplate('G1 X1\n{if false}G1 X2{endif}\nG1 X3', S)).toEqual(['G1 X1', 'G1 X3']);
+
+    // Profile values in brackets, scalar and indexed.
+    const profile = expandTemplate(
+      'M862.1 P[nozzle_diameter] ; nozzle\nM104 S[first_layer_temperature]\nM555 X{print_bed_min[0]} Y{print_bed_min[1]} W{print_bed_max[0]} H{print_bed_max[1]}\nT{initial_tool}',
+      { ...S, nozzle: 0.6, nozzleTemp: 230, bedX: 300, bedY: 250 },
+    );
+    expect(profile).toEqual(['M862.1 P0.6 ; nozzle', 'M104 S230', 'M555 X0 Y0 W300 H250', 'T0']);
+  });
+
+  test('template expressions: ternary, strings and unknown values', () => {
+    const values = { filament_type: ['PETG'], filament_abrasive: [0], nozzle_high_flow: [1] };
+    expect(renderTemplate('M104 S{filament_type[0] == "PETG" ? 240 : 215}', values)).toBe('M104 S240');
+    expect(
+      renderTemplate('M862.1 P0.4 A{(filament_abrasive[0] ? 1 : 0)} F{(nozzle_high_flow[0] ? 1 : 0)}', values),
+    ).toBe('M862.1 P0.4 A0 F1');
+    expect(renderTemplate('G1 E{-(filament_type[0] == "FLEX" ? 4 : 2)} F2400', values)).toBe('G1 E-2 F2400');
+    expect(evaluateExpression('10 / 4', {})).toBe(2.5);
+    expect(evaluateExpression('not (1 > 2)', {})).toBe(true);
+    expect(evaluateExpression('min(2, 5, 1)', {})).toBe(1);
+
+    // Unknown values and bad expressions stay as written; a bad condition takes the else branch.
+    expect(renderTemplate('M104 S{unknown_temp}\nM104 S[unknown_setting]\n{1 +}', {})).toBe(
+      'M104 S{unknown_temp}\nM104 S[unknown_setting]\n{1 +}',
+    );
+    expect(renderTemplate('{if unknown_setting > 1}YES{else}NO{endif}', {})).toBe('NO');
+    // The layer-change placeholders are still resolved later by the post-processor.
+    expect(expandTemplate('; layer {layer} z {layer_z}', S)).toEqual(['; layer {layer} z {layer_z}']);
+  });
+
   test('custom start and end G-code land in the right place', () => {
     const part = cube([10, 10, 2], [110, 110, 1]);
     const res = slice(obj(part), {
@@ -411,6 +520,455 @@ describe('start and end G-code templates', () => {
     expect(g).not.toContain('wait for nozzle');
     // End code is the tail of the file.
     expect(g.trim().split('\n').slice(-1)[0]).toContain('custom-off');
+  });
+
+  test('default start G-codes prime the nozzle on the front edge', () => {
+    for (const flavor of ['marlin', 'klipper', 'reprap'] as const) {
+      const res = slice(obj(cube([10, 10, 2], [110, 110, 1])), {
+        ...S,
+        flavor,
+        startGcode: FLAVOR_START_GCODE[flavor],
+      });
+      const g = res.gcode;
+      const prime = 'G1 X110 Y3 Z0.3 F1500 E6 ; prime line';
+      expect(g).toContain(prime);
+      // Prime runs after homing and before the first layer.
+      expect(g.indexOf(prime)).toBeGreaterThan(g.indexOf('G28 ; home all axes'));
+      expect(g.indexOf(prime)).toBeLessThan(g.indexOf(';LAYER:0'));
+      // Wait for the nozzle comes after homing, so the nozzle is not hot while homing.
+      expect(g.indexOf('M109 S215')).toBeGreaterThan(g.indexOf('G28 ; home all axes'));
+      // Extruder is reset after priming, so the first layer extrusion is not offset.
+      expect(g.lastIndexOf('G92 E0 ; reset extruder')).toBeGreaterThan(g.indexOf(prime));
+      // The start code has no probe or mesh command: a printer without a probe is safe.
+      const start = g.slice(0, g.indexOf(';LAYER:0'));
+      expect(start).not.toContain('G29');
+      expect(start).not.toContain('M420');
+      expect(start).not.toContain('BED_MESH');
+    }
+  });
+
+  test('bed mesh option adds the right command to the start G-code', () => {
+    const part = obj(cube([10, 10, 2], [110, 110, 1]));
+    const startOf = (g: string) => g.slice(0, g.indexOf(';LAYER:0'));
+    const meshLines = (g: string) =>
+      startOf(g).split('\n').filter((l) => /^(M420|G29|BED_MESH)/.test(l));
+
+    // Off (the default): no mesh command in any flavor.
+    for (const flavor of ['marlin', 'klipper', 'reprap'] as const) {
+      const g = slice(part, { ...S, flavor, startGcode: FLAVOR_START_GCODE[flavor] }).gcode;
+      expect(meshLines(g)).toEqual([]);
+    }
+
+    // Marlin: M420 S1 loads the saved mesh, G29 probes each print.
+    const mLoad = slice(part, { ...S, bedMesh: 'load' }).gcode;
+    expect(meshLines(mLoad)).toEqual(['M420 S1 ; load saved bed mesh']);
+    const start = startOf(mLoad);
+    const at = start.indexOf('M420 S1');
+    // After homing and the bed wait, before the nozzle wait and the prime line.
+    expect(at).toBeGreaterThan(start.indexOf('G28 ; home all axes'));
+    expect(at).toBeGreaterThan(start.indexOf('M190 S60 ; wait for bed'));
+    expect(at).toBeLessThan(start.indexOf('M109 S215 ; wait for nozzle'));
+    expect(at).toBeLessThan(start.indexOf('prime line'));
+    const mProbe = slice(part, { ...S, bedMesh: 'probe' }).gcode;
+    expect(meshLines(mProbe)).toEqual(['G29 ; probe the bed mesh']);
+    expect(mProbe.indexOf('G29 ; probe the bed mesh')).toBeGreaterThan(mProbe.indexOf('M190 S60 ; wait for bed'));
+    expect(mProbe.indexOf('G29 ; probe the bed mesh')).toBeLessThan(mProbe.indexOf('M109 S215 ; wait for nozzle'));
+
+    // Klipper: BED_MESH_PROFILE LOAD=default loads, BED_MESH_CALIBRATE probes; no Marlin mesh commands.
+    const kLoad = slice(part, { ...S, flavor: 'klipper', startGcode: FLAVOR_START_GCODE.klipper, bedMesh: 'load' }).gcode;
+    expect(meshLines(kLoad)).toEqual(['BED_MESH_PROFILE LOAD=default ; load saved bed mesh']);
+    expect(kLoad.indexOf('BED_MESH_PROFILE LOAD=default')).toBeGreaterThan(kLoad.indexOf('TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM=60 ; wait for bed'));
+    expect(kLoad.indexOf('BED_MESH_PROFILE LOAD=default')).toBeLessThan(kLoad.indexOf('M109 S215 ; wait for nozzle'));
+    const kProbe = slice(part, { ...S, flavor: 'klipper', startGcode: FLAVOR_START_GCODE.klipper, bedMesh: 'probe' }).gcode;
+    expect(meshLines(kProbe)).toEqual(['BED_MESH_CALIBRATE ; probe the bed mesh']);
+    expect(kProbe).not.toContain('M420');
+    expect(kProbe).not.toContain('G29');
+
+    // RepRap: no load command; probe uses G29.
+    const rLoad = slice(part, { ...S, flavor: 'reprap', startGcode: FLAVOR_START_GCODE.reprap, bedMesh: 'load' }).gcode;
+    expect(meshLines(rLoad)).toEqual([]);
+    expect(rLoad).not.toContain('M420');
+    const rProbe = slice(part, { ...S, flavor: 'reprap', startGcode: FLAVOR_START_GCODE.reprap, bedMesh: 'probe' }).gcode;
+    expect(meshLines(rProbe)).toEqual(['G29 ; probe the bed mesh']);
+
+    // A custom start template: after G28 when there is no bed wait, else at the end.
+    const custom = slice(part, { ...S, startGcode: 'G28 ; my-home\nM104 S200', bedMesh: 'load' }).gcode;
+    const lines = startOf(custom).split('\n');
+    expect(lines[lines.indexOf('G28 ; my-home') + 1]).toBe('M420 S1 ; load saved bed mesh');
+    const noHome = slice(part, { ...S, startGcode: 'M104 S200 ; only-heat', bedMesh: 'load' }).gcode;
+    const noHomeStart = startOf(noHome);
+    expect(noHomeStart.indexOf('M420 S1 ; load saved bed mesh')).toBeGreaterThan(noHomeStart.indexOf('M104 S200 ; only-heat'));
+    expect(noHomeStart.indexOf('M420 S1 ; load saved bed mesh')).toBeLessThan(noHomeStart.indexOf('G21 ; millimeters'));
+
+    // A pre-sliced external profile gets the same start G-code, and saved projects keep the value.
+    const ini = buildConfigIni('prusaslicer', { ...S, bedMesh: 'load' });
+    expect(ini).toContain('M420 S1 ; load saved bed mesh');
+    expect(sanitizeSettings({ ...S, bedMesh: 'probe' }).bedMesh).toBe('probe');
+    expect(sanitizeSettings({ ...S, bedMesh: 'bogus' }).bedMesh).toBe('off');
+  });
+
+  test('update start template replaces stock lines and keeps custom lines', () => {
+    const stock = FLAVOR_START_GCODE.marlin;
+    // Text saved by an older version: the stock lines without the prime line and lift.
+    const oldStock = stock
+      .split('\n')
+      .filter((l) => !/prime line|lift before printing/.test(l))
+      .join('\n');
+    expect(oldStock).not.toContain('prime line');
+    const plain = mergeStartTemplate(oldStock, stock);
+    expect(plain.matched).toBeGreaterThan(0);
+    expect(plain.kept).toBe(0);
+    expect(plain.gcode).toBe(stock);
+
+    // Custom lines added by the user stay, after the new stock lines.
+    const withCustom = oldStock + '\nM420 S1 ; my-mesh\nM109 S200 ; my-wait';
+    const merged = mergeStartTemplate(withCustom, stock);
+    expect(merged.kept).toBe(2);
+    expect(merged.gcode).toBe(stock + '\nM420 S1 ; my-mesh\nM109 S200 ; my-wait');
+    expect(merged.gcode).toContain('G1 X110 Y3 Z0.3 F1500 E6 ; prime line');
+
+    // A line edited by the user is kept as a custom line and is not replaced.
+    const edited = oldStock.replace('M104 S{nozzle_temp} ; set nozzle temp', 'M104 S{nozzle_temp} ; my nozzle') + '\nM109 S180 ; custom';
+    const editedMerge = mergeStartTemplate(edited, stock);
+    expect(editedMerge.gcode).toBe(stock + '\nM104 S{nozzle_temp} ; my nozzle\nM109 S180 ; custom');
+
+    // A template with no stock line is left alone, so a fully custom start code is safe.
+    const customOnly = 'M104 S200 ; custom-start\nG28 ; custom-home';
+    expect(mergeStartTemplate(customOnly, stock)).toEqual({ gcode: customOnly, matched: 0, kept: 0 });
+
+    // Merged text slices with the prime line and the bed mesh command.
+    const g = slice(obj(cube([10, 10, 2], [110, 110, 1])), { ...S, startGcode: merged.gcode, bedMesh: 'load' }).gcode;
+    const start = g.slice(0, g.indexOf(';LAYER:0'));
+    expect(start).toContain('G1 X110 Y3 Z0.3 F1500 E6 ; prime line');
+    expect(start).toContain('M420 S1 ; load saved bed mesh');
+    expect(start).toContain('M420 S1 ; my-mesh');
+  });
+
+  test('old stock end G-code can be updated to the per-model Prusa end template', () => {
+    const stock = stockEndGcode('marlin', 'prusa-mk4');
+    const old = FLAVOR_END_GCODE.marlin;
+    // A saved flavor end on a Prusa preset is still stock, but not the current per-model stock.
+    expect(isStockEndGcode(old)).toBe(true);
+    expect(hasPrinterEndGcode('marlin', 'prusa-mk4')).toBe(true);
+    const plan = planEndTemplateUpdate(old, stock, isStockEndGcode(old));
+    expect(plan.oldStock).toBe(true);
+    expect(plan.canUpdate).toBe(true);
+    expect(plan.gcode).toBe(stock);
+    // Current stock needs no update. Brand presets without their own end use the flavor end.
+    expect(planEndTemplateUpdate(stock, stock, true).canUpdate).toBe(false);
+    expect(hasPrinterEndGcode('klipper', 'voron-350')).toBe(false);
+    expect(stockEndGcode('klipper', 'voron-350')).toBe(FLAVOR_END_GCODE.klipper);
+    // Custom text with old stock lines has no current stock lines, so Restore defaults is the way out.
+    const customOld = old + '\nM117 done';
+    const noMerge = planEndTemplateUpdate(customOld, stock, isStockEndGcode(customOld));
+    expect(noMerge.oldStock).toBe(false);
+    expect(noMerge.canUpdate).toBe(false);
+    // Custom end text that contains current stock lines merges and keeps the custom line after them.
+    const edited = 'M117 done\n' + stock;
+    const merged = planEndTemplateUpdate(edited, stock, isStockEndGcode(edited));
+    expect(merged.oldStock).toBe(false);
+    expect(merged.canUpdate).toBe(true);
+    expect(merged.gcode).toBe(stock + '\nM117 done');
+  });
+
+  test('Prusa presets use their own start G-code from the PrusaSlicer profiles', () => {
+    const models: Record<string, string> = {
+      'prusa-mk4': 'MK4',
+      'prusa-mk4s': 'MK4S',
+      'prusa-mk3s': 'MK3S',
+      'prusa-mini': 'MINI',
+      'prusa-xl': 'XL',
+      'prusa-core-one': 'COREONE',
+      'prusa-core-one-l': 'COREONEL',
+      'prusa-core-one-indx': 'COREONEINDX',
+    };
+    const endMarkers: Record<string, string> = {
+      'prusa-mk4': 'M593 X T2 F0 ; disable input shaping',
+      'prusa-mk4s': 'M593 X T2 F0 ; disable input shaping',
+      'prusa-mk3s': 'M221 S100 ; reset flow',
+      'prusa-mini': 'M569 S1 X Y ; reset to stealthchop for X Y',
+      'prusa-xl': 'M142 S36 ; reset heatbreak target temp',
+      'prusa-core-one': 'G1 X242 Y211 F10200 ; park',
+      'prusa-core-one-l': 'M107 P3 ; turn off bed fan',
+      'prusa-core-one-indx': 'M77 ; stop print timer',
+    };
+    for (const [id, model] of Object.entries(models)) {
+      const p = PRINTER_PRESETS.find((x) => x.id === id)!;
+      expect(p.patch.flavor).toBe('marlin');
+      expect(p.patch.startGcode).toBe(PRUSA_START_GCODE[id]);
+      expect(p.patch.endGcode).toBe(PRUSA_END_GCODE[id]);
+      const t = p.patch.startGcode!;
+      expect(t).toContain(`M862.3 P "${model}" ; printer model check`);
+      if (id === 'prusa-core-one-indx') expect(t).toContain('M862.1 T0 P{nozzle_diameter[0]} ; nozzle check');
+      else expect(t).toContain('M862.1 P[nozzle_diameter]');
+      // MK3S+ firmware uses the older checks and has no M862.5 line.
+      if (id !== 'prusa-mk3s') expect(t).toContain('M862.5 P2');
+      // The templates use only simple expressions; values MeshSlice has no data for stay out.
+      for (const bad of ['first_layer_print', 'filament_type', 'machine_max_acceleration', 'idle_temperature']) {
+        expect(t).not.toContain(bad);
+      }
+      // Slice a small cube in the middle of the bed: the start G-code lands before layer 0,
+      // and every placeholder in it is replaced.
+      const part = obj(cube([10, 10, 2], [p.patch.bedX! / 2, p.patch.bedY! / 2, 1]));
+      const g = slice(part, { ...S, ...p.patch }).gcode;
+      const start = g.slice(0, g.indexOf(';LAYER:0'));
+      expect(start).toContain(`M862.3 P "${model}"`);
+      // MK3S+ and MINI+ profiles have no print area command; the other presets use the full bed.
+      if (!['prusa-mk3s', 'prusa-mini'].includes(id)) {
+        expect(start).toContain(`M555 X0 Y0 W${p.patch.bedX} H${p.patch.bedY}`);
+      }
+      if (id === 'prusa-mk4') expect(start).toContain('G29 A ; activate mbl');
+      if (id === 'prusa-mk3s') expect(start).toContain('G28 W ; home all without mesh bed level');
+      if (id === 'prusa-mini') expect(start).toContain('G29 ; mesh bed leveling');
+      if (id === 'prusa-core-one') expect(start).toContain('G29 P9 X208 Y-2.5 W32 H4');
+      // Every expression and profile value is resolved in the sliced start G-code.
+      expect(start).not.toMatch(/\{[^}]*\}/);
+      expect(start).not.toMatch(/\[[A-Za-z_][A-Za-z0-9_]*\]/);
+      expect(start).toContain(id === 'prusa-core-one-indx' ? 'M862.1 T0 P0.4' : 'M862.1 P0.4');
+      expect(start).toContain('M140 S60');
+      expect(start).toMatch(/M104( T0)? S215/);
+      // The Marlin flavor still writes its mode lines once.
+      expect(g.split('G21 ; millimeters').length - 1).toBe(1);
+      // The per-model end G-code is at the end of the file and uses the model's park and reset lines.
+      const end = g.slice(g.lastIndexOf(';end of print'));
+      expect(end).toContain(endMarkers[id]);
+      expect(end).toContain('M104');
+      expect(end).not.toMatch(/\{[^}]*\}/);
+      expect(end).not.toMatch(/\[[A-Za-z_][A-Za-z0-9_]*\]/);
+    }
+    // The CORE One L and INDX start templates carry their exact model checks and firmware versions.
+    const coreL = PRUSA_START_GCODE['prusa-core-one-l'];
+    expect(coreL).toContain('M862.3 P "COREONEL"');
+    expect(coreL).toContain('M115 U6.5.7+12836');
+    expect(coreL).not.toContain('"COREONE"');
+    const indx = PRUSA_START_GCODE['prusa-core-one-indx'];
+    expect(indx).toContain('M862.3 P "COREONEINDX"');
+    expect(indx).toContain('M862.6 P"INDX lock"');
+    expect(indx).toContain('M115 U6.6.1+15545');
+    expect(PRINTER_PRESETS.find((x) => x.id === 'prusa-core-one-indx')!.note).toContain('COREONEINDX');
+    // CORE One runs with chamber heating off, idle at 100 C and the low-bed-temp fan line.
+    const core = PRUSA_START_GCODE['prusa-core-one'];
+    expect(core).toContain('M141 S0 ; set nominal chamber temp (chamber heating off)');
+    expect(core).toContain('M104 T0 S100 ; set idle temp');
+    expect(core).toContain('{if first_layer_bed_temperature[initial_tool] <= 60}M106 S70{endif}');
+    expect(core).not.toContain('M106 P5');
+    // CORE One L uses its own sequence: bed fans, Z20 lift, chamber fan and bed fan off.
+    expect(coreL).toContain('M106 P5 R A125 B10');
+    expect(coreL).toContain('G1 Z20 F720');
+    expect(coreL).toContain('M106 P3 N76 G3');
+    expect(coreL).toContain('M107 P5');
+    expect(coreL).toContain('M141 S0');
+    expect(coreL).not.toContain('G28 ; home all without mesh bed level\nG0 Z40');
+    // INDX picks tool 0 before Z homing and does not home all axes with a bare G28.
+    expect(indx).toContain('G28 XY ; home XY');
+    expect(indx).toContain('T0 S1 L2 D0 ; pick tool 0 for Z homing');
+    expect(indx).toContain('M104 S120 ; set nozzle temp for Z homing');
+    expect(indx).toContain('G28 Z ; home Z');
+    expect(indx).not.toContain('G28 ; home all');
+    expect(indx).toContain('M591 S0 ; disable stuck detection');
+    expect(indx).not.toContain('M591 R');
+    expect(indx).not.toContain('M17');
+    expect(indx).not.toContain('G29 P9');
+    expect(indx).not.toContain('G29 P1 X150');
+    expect(indx).not.toContain('M862.1 P[nozzle_diameter]');
+    expect(indx).toContain('M862.1 T7 P{nozzle_diameter[7]} ; nozzle check');
+    expect(indx).toContain('G0 Z1 ; add Z clearance');
+    // Official INDX order: the second Z lift and idle temp come before the second bed wait and M107.
+    expect(indx.indexOf('M104 T0 S100 ; set idle temp')).toBeLessThan(indx.indexOf('M107 ; turn off fan'));
+    // MK4 and MK4S run the nozzle cooling fan after cleanup only when the bed is at 60 C or less.
+    const mk4Patch = PRINTER_PRESETS.find((x) => x.id === 'prusa-mk4')!.patch;
+    const mk4Cool = slice(obj(cube([10, 10, 2], [125, 105, 1])), { ...S, ...mk4Patch, bedTemp: 50 }).gcode;
+    expect(mk4Cool.slice(0, mk4Cool.indexOf(';LAYER:0'))).toContain('M106 S100');
+    const mk4Warm = slice(obj(cube([10, 10, 2], [125, 105, 1])), { ...S, ...mk4Patch, bedTemp: 70 }).gcode;
+    expect(mk4Warm.slice(0, mk4Warm.indexOf(';LAYER:0'))).not.toContain('M106 S100');
+    // MK3S+ flow follows the PrusaSlicer profile: 100% below 0.075 mm layers, else 95%.
+    const mk3s = PRINTER_PRESETS.find((x) => x.id === 'prusa-mk3s')!;
+    const normal = slice(obj(cube([10, 10, 2], [125, 105, 1])), { ...S, ...mk3s.patch }).gcode;
+    expect(normal).toContain('M221 S95 ; set flow');
+    const thin = slice(obj(cube([10, 10, 2], [125, 105, 1])), { ...S, ...mk3s.patch, layerHeight: 0.05 }).gcode;
+    expect(thin).toContain('M221 S100 ; set flow');
+    // The stock helpers know the Prusa templates.
+    expect(hasPrinterStartGcode('marlin', 'prusa-mk4')).toBe(true);
+    expect(hasPrinterStartGcode('klipper', 'prusa-mk4')).toBe(false);
+    expect(stockStartGcode('marlin', 'prusa-mk4')).toBe(PRUSA_START_GCODE['prusa-mk4']);
+    expect(stockStartGcode('klipper', 'prusa-mk4')).toBe(FLAVOR_START_GCODE.klipper);
+    expect(stockStartGcode('marlin', 'generic-220')).toBe(FLAVOR_START_GCODE.marlin);
+    expect(isStockStartGcode(PRUSA_START_GCODE['prusa-mini'])).toBe(true);
+    expect(isStockEndGcode(PRUSA_END_GCODE['prusa-mini'])).toBe(true);
+    expect(stockEndGcode('marlin', 'prusa-mk4')).toBe(PRUSA_END_GCODE['prusa-mk4']);
+    expect(stockEndGcode('klipper', 'prusa-mk4')).toBe(FLAVOR_END_GCODE.klipper);
+    expect(stockEndGcode('marlin', 'generic-220')).toBe(FLAVOR_END_GCODE.marlin);
+    expect(flavorTemplates('marlin', 'prusa-mk4').startGcode).toBe(PRUSA_START_GCODE['prusa-mk4']);
+    expect(flavorTemplates('marlin', 'prusa-mk4').endGcode).toBe(PRUSA_END_GCODE['prusa-mk4']);
+    // The XL preset carries a note about the single-tool and multi-tool start G-code.
+    expect(PRINTER_PRESETS.find((x) => x.id === 'prusa-xl')!.note).toContain('single-tool');
+  });
+
+  test('Prusa XL uses its multi-tool start and end G-code on a multi-color plate', () => {
+    const xl = PRINTER_PRESETS.find((x) => x.id === 'prusa-xl')!;
+    const twoColors = [
+      { id: 'a', name: 'part-a', manifold: cube([10, 10, 2], [100, 100, 1]), color: '#6ea8fe' },
+      { id: 'b', name: 'part-b', manifold: cube([10, 10, 2], [140, 100, 1]), color: '#e5484d' },
+    ];
+    const g = slice(twoColors, { ...S, ...xl.patch }).gcode;
+    const start = g.slice(0, g.indexOf(';LAYER:0'));
+    expect(start).toContain('M862.1 T0 P0.4 ; nozzle check');
+    expect(start).toContain('M862.1 T1 P0.4 ; nozzle check');
+    expect(start).not.toMatch(/\bT2\b/);
+    expect(start).toContain('T0 S1 L0 D0 ; select tool 0 for homing and mesh bed leveling');
+    expect(start).toContain('T1 S1 L0 D0 ; pick tool 1');
+    expect(start).toContain('M104 T1 S215 ; set extruder temp');
+    expect(start).toContain('G29 P1 X30 Y0 W130 H20 C ; probe near purge place');
+    expect(start).toContain('T1 S1 L0 D0 ; pick the tool');
+    expect(start).toContain('G0 X150 Y-7 Z10 F9000 ; move close to the sheet edge');
+    expect(start).toContain('M104 S70 T1 ; set idle temp');
+    expect(start).toContain('P0 S1 L2 D0 ; park the tool');
+    expect(start).not.toContain('; Single-tool print');
+    expect(start).toContain('G0 Z5 F480 ; move away in Z');
+    expect(start).toContain('G1 E-1.2 F2400 ; retract (XL multi-tool profile value)');
+    expect(start).toContain('M591 S0 ; disable stuck detection');
+    // The XL multi-tool travel moves follow Travel speed and the z-hop follows Z-hop when above 2 mm.
+    const slow = slice(twoColors, { ...S, ...xl.patch, zHop: 2.6, travelSpeed: 100 }).gcode;
+    const slowStart = slow.slice(0, slow.indexOf(';LAYER:0'));
+    expect(slowStart).toContain('M217 Z2.6');
+    expect(slowStart).toContain('G0 X150 Y-7 Z10 F6000');
+    expect(slowStart).not.toContain('F9000');
+    // The end G-code turns off the heater of each used tool and parks the tool.
+    const end = g.slice(g.lastIndexOf(';end of print'));
+    expect(end).toContain('M104 T0 S0');
+    expect(end).toContain('M104 T1 S0');
+    expect(end).not.toContain('M104 T2 S0');
+    expect(end).toContain('P0 S1 ; park tool');
+    expect(end).toContain('M77 ; stop print timer');
+    expect(end).not.toContain('M142 S36');
+
+    // With 3 tools the mesh probe area grows to 300 and tool 2 is purged too.
+    const three = [
+      ...twoColors,
+      { id: 'c', name: 'part-c', manifold: cube([10, 10, 2], [180, 100, 1]), color: '#22c55e' },
+    ];
+    const g3 = slice(three, { ...S, ...xl.patch }).gcode;
+    expect(g3).toContain('G29 P1 X30 Y0 W300 H20 C');
+    expect(g3).toContain('; purge tool 2');
+    expect(g3).toContain('G0 X210 Y-7 Z10 F9000');
+    const end3 = g3.slice(g3.lastIndexOf(';end of print'));
+    expect(end3).toContain('M104 T2 S0');
+
+    // A single-color plate keeps the single-tool start and end G-code.
+    const one = slice(obj(cube([10, 10, 2], [180, 180, 1])), { ...S, ...xl.patch }).gcode;
+    const oneStart = one.slice(0, one.indexOf(';LAYER:0'));
+    expect(oneStart).toContain('; Single-tool print');
+    expect(oneStart).toContain('M862.1 P0.4 ; inform about nozzle diameter');
+    expect(oneStart).not.toMatch(/\bT1\b/);
+    expect(oneStart).toContain('M106 S100 ; cool off the nozzle');
+    expect(oneStart).toContain('M591 S0 ; disable stuck detection');
+    // A bed above 60 C moves the nozzle further up and to the back before probing.
+    const hotBed = slice(obj(cube([10, 10, 2], [180, 180, 1])), { ...S, ...xl.patch, bedTemp: 70 }).gcode;
+    const hotStart = hotBed.slice(0, hotBed.indexOf(';LAYER:0'));
+    expect(hotStart).toContain('G0 Z70 F480 ; move away (a bit more) in Z');
+    expect(hotStart).toContain('G0 X30 Y0 F6000 ; move away in X/Y for higher bed temperatures');
+    const oneEnd = one.slice(one.lastIndexOf(';end of print'));
+    expect(oneEnd).toContain('M142 S36 ; reset heatbreak target temp');
+    expect(oneEnd).not.toContain('M77');
+  });
+
+  test('CORE One INDX heats each tool used on a multi-color plate and turns its heater off at the end', () => {
+    const indx = PRINTER_PRESETS.find((x) => x.id === 'prusa-core-one-indx')!;
+    const twoColors = [
+      { id: 'a', name: 'part-a', manifold: cube([10, 10, 2], [100, 100, 1]), color: '#6ea8fe' },
+      { id: 'b', name: 'part-b', manifold: cube([10, 10, 2], [140, 100, 1]), color: '#e5484d' },
+    ];
+    const g = slice(twoColors, { ...S, ...indx.patch }).gcode;
+    const start = g.slice(0, g.indexOf(';LAYER:0'));
+    expect(start).toContain('M862.3 P "COREONEINDX"');
+    expect(start).toContain('M104 T0 S215 ; set nozzle temp');
+    expect(start).toContain('M104 T1 S215 ; set nozzle temp');
+    expect(start).toContain('M109 T0 S215 ; wait for nozzle');
+    expect(start).not.toMatch(/\bT2\b/);
+    expect(start).not.toMatch(/\{[^}]*\}/);
+    const end = g.slice(g.lastIndexOf(';end of print'));
+    expect(end).toContain('M104 T0 S0');
+    expect(end).toContain('M104 T1 S0');
+    expect(end).not.toContain('M104 T2 S0');
+    expect(end).not.toMatch(/\{[^}]*\}/);
+  });
+
+  test('brand presets use start G-code adapted from the OrcaSlicer profiles', () => {
+    // Each template belongs to a preset of the same flavor and every placeholder resolves.
+    for (const id of Object.keys(BRAND_START_GCODE)) {
+      const p = PRINTER_PRESETS.find((x) => x.id === id);
+      expect(p).toBeDefined();
+      expect(p!.patch.startGcode).toBe(BRAND_START_GCODE[id]);
+      expect(hasPrinterStartGcode(p!.patch.flavor!, id)).toBe(true);
+      expect(hasPrinterStartGcode(p!.patch.flavor === 'klipper' ? 'marlin' : 'klipper', id)).toBe(false);
+      // Brand presets keep the flavor end G-code.
+      expect(p!.patch.endGcode).toBe(FLAVOR_END_GCODE[p!.patch.flavor!]);
+      const g = slice(obj(cube([10, 10, 2], [p!.patch.bedX! / 2, p!.patch.bedY! / 2, 1])), { ...S, ...p!.patch }).gcode;
+      const start = g.slice(0, g.indexOf(';LAYER:0'));
+      expect(start).not.toMatch(/\{[^}]*\}/);
+      expect(start).not.toMatch(/\[[A-Za-z_][A-Za-z0-9_]*\]/);
+      // The preset flavor's stock end template is still at the end of the file.
+      expect(g.trimEnd().endsWith(FLAVOR_END_GCODE[p!.patch.flavor!])).toBe(true);
+    }
+    const voron = BRAND_START_GCODE['voron-350'];
+    expect(voron).toContain('PRINT_START EXTRUDER={nozzle_temp} BED={bed_temp}');
+    expect(BRAND_START_GCODE['creality-k1c']).toContain('START_PRINT EXTRUDER_TEMP={nozzle_temp} BED_TEMP={bed_temp}');
+    expect(BRAND_START_GCODE['creality-k2-pro']).toContain('START_PRINT EXTRUDER_TEMP={nozzle_temp} BED_TEMP={bed_temp}');
+    expect(BRAND_START_GCODE['creality-ender-3-v3-ke']).toContain('BED_MESH_CALIBRATE PROBE_COUNT=5,5');
+    expect(BRAND_START_GCODE['elegoo-neptune-4-pro']).toContain('X{print_bed_max[0] / 2 - 50} Y0.5');
+    expect(BRAND_START_GCODE['sovol-sv08']).toContain('START_PRINT');
+    expect(BRAND_START_GCODE['voxelab-aquila-x2']).toContain('G1 Y140 E10 F1500');
+    // The sliced start G-code carries the mapped temperatures for each brand family.
+    const sliceStart = (id: string) => {
+      const p = PRINTER_PRESETS.find((x) => x.id === id)!;
+      const g = slice(obj(cube([10, 10, 2], [p.patch.bedX! / 2, p.patch.bedY! / 2, 1])), { ...S, ...p.patch }).gcode;
+      return g.slice(0, g.indexOf(';LAYER:0'));
+    };
+    expect(sliceStart('voron-350')).toContain('PRINT_START EXTRUDER=215 BED=60');
+    expect(sliceStart('creality-k1-max')).toContain('START_PRINT EXTRUDER_TEMP=215 BED_TEMP=60');
+    expect(sliceStart('creality-k2-plus')).toContain('START_PRINT EXTRUDER_TEMP=215 BED_TEMP=60');
+    expect(sliceStart('creality-k2-plus')).toContain('M140 S0 ; bed off');
+    expect(sliceStart('creality-ender-3-v3-ke')).toContain('M140 S60 ; set bed temp');
+    expect(sliceStart('sovol-sv08')).toContain('M190 S60 ; wait for bed temp');
+    expect(sliceStart('voxelab-aquila-x2')).toContain('M104 S215 ; set final nozzle temp');
+    // Presets whose OrcaSlicer start needs data MeshSlice does not have keep the flavor template.
+    const dropped: [string, 'klipper' | 'marlin'][] = [
+      ['creality-hi', 'klipper'],
+      ['sovol-sv08-max', 'klipper'],
+      ['voxelab-aquila', 'marlin'],
+    ];
+    for (const [id, flavor] of dropped) {
+      const p = PRINTER_PRESETS.find((x) => x.id === id)!;
+      expect(BRAND_START_GCODE[id]).toBeUndefined();
+      expect(hasPrinterStartGcode(flavor, id)).toBe(false);
+      expect(p.patch.startGcode).toBe(FLAVOR_START_GCODE[flavor]);
+    }
+    // The Elegoo purge line is centered on the configured bed width.
+    const startElegoo = sliceStart('elegoo-neptune-4');
+    expect(startElegoo).toContain('G1 X62.5 Y0.5 F6000');
+    expect(startElegoo).toContain('G1 X162.5 E30 F400');
+    // Stock helpers know the brand templates.
+    expect(stockStartGcode('klipper', 'voron-350')).toBe(BRAND_START_GCODE['voron-350']);
+    expect(stockStartGcode('marlin', 'voron-350')).toBe(FLAVOR_START_GCODE.marlin);
+    expect(isStockStartGcode(BRAND_START_GCODE['voron-350'])).toBe(true);
+    expect(flavorTemplates('klipper', 'voron-350').startGcode).toBe(BRAND_START_GCODE['voron-350']);
+    expect(flavorTemplates('klipper', 'voron-350').endGcode).toBe(FLAVOR_END_GCODE.klipper);
+  });
+
+  test('Voxelab Aquila X2 has its own preset', () => {
+    const p = PRINTER_PRESETS.find((x) => x.id === 'voxelab-aquila-x2');
+    expect(p).toBeDefined();
+    expect(p!.label).toBe('Voxelab Aquila X2 220 × 220 × 250');
+    expect(p!.brand).toBe('Voxelab');
+    expect(p!.group).toBe('Filament');
+    expect(p!.patch).toMatchObject({ bedX: 220, bedY: 220, bedZ: 250, nozzle: 0.4, flavor: 'marlin' });
+    expect(p!.patch.startGcode).toBe(BRAND_START_GCODE['voxelab-aquila-x2']);
+    // Only the Aquila X2 has an OrcaSlicer profile; the original Aquila keeps the Marlin template.
+    expect(BRAND_START_GCODE['voxelab-aquila']).toBeUndefined();
+    expect(PRINTER_PRESETS.find((x) => x.id === 'voxelab-aquila')!.patch.startGcode).toBe(FLAVOR_START_GCODE.marlin);
+    // The preset shows up under "voxelab" in the printer search.
+    const all = PRINTER_PRESETS.map((x) => ({ id: x.id, label: x.label, group: x.group, brand: x.brand }));
+    expect(printerChoices(all, '', [], 'voxelab').options.map((o) => o.id)).toContain('voxelab-aquila-x2');
   });
 
   test('default templates keep the Marlin flavor', () => {
@@ -853,7 +1411,7 @@ describe('printer and material presets', () => {
       expect(p.patch.bedZ!).toBeLessThanOrEqual(1100);
       expect(p.label.endsWith(`${p.patch.bedX} × ${p.patch.bedY} × ${p.patch.bedZ}`)).toBe(true);
       expect(p.group).toBeTruthy();
-      expect(p.label.includes('(resin)')).toBe(Boolean(p.resin));
+      expect(p.label.includes('(resin, bed layout only)')).toBe(Boolean(p.resin));
     }
     for (const p of MATERIAL_PRESETS) {
       expect(p.patch.nozzleTemp!).toBeGreaterThanOrEqual(180);
@@ -879,28 +1437,47 @@ describe('printer and material presets', () => {
     expect(byId.get('creality-k2-plus')?.patch).toMatchObject({ bedX: 350, bedY: 350, bedZ: 350 });
     expect(byId.get('elegoo-orangestorm-giga')?.patch).toMatchObject({ bedX: 800, bedY: 800, bedZ: 1000 });
     expect(byId.get('voron-0')?.patch).toMatchObject({ bedX: 120, bedY: 120, bedZ: 120, flavor: 'klipper' });
-    expect(byId.get('flsun-v400-round-bed')?.label).toBe('FLSun V400 (round bed) 300 × 300 × 410');
+    // Stock Klipper printers use the Klipper flavor and start template.
+    for (const id of ['creality-k1', 'creality-k2-plus', 'creality-ender-3-v3-ke', 'elegoo-neptune-4', 'qidi-q1-pro', 'sovol-sv08', 'flsun-v400-round-bed', 'flashforge-ad5x', 'artillery-sidewinder-x4-plus']) {
+      expect(byId.get(id)?.patch.flavor).toBe('klipper');
+      expect(byId.get(id)?.patch.startGcode).toBe(BRAND_START_GCODE[id] ?? FLAVOR_START_GCODE.klipper);
+    }
+    // Older Marlin printers stay Marlin.
+    for (const id of ['ender-3', 'creality-ender-3-v2', 'elegoo-neptune-3-pro', 'sovol-sv06', 'anycubic-kobra-2', 'voxelab-aquila']) {
+      expect(byId.get(id)?.patch.flavor).not.toBe('klipper');
+    }
+    // Brands that need their own slicer and job files say so.
+    expect(byId.get('bambu-x1-carbon')?.note).toContain('Bambu Studio');
+    expect(byId.get('makerbot-method')?.note).toContain('.makerbot');
+    expect(byId.get('ultimaker-s5')?.note).toContain('.ufp');
+    expect(byId.get('ender-3')?.note).toBeUndefined();
+    // Every built-in start template puts the prime line inside the smallest presets' beds.
+    for (const p of PRINTER_PRESETS.filter((x) => !x.resin)) {
+      expect(p.patch.bedX!).toBeGreaterThanOrEqual(120);
+      expect(p.patch.bedY!).toBeGreaterThan(10);
+    }
+    expect(byId.get('flsun-v400-round-bed')?.label).toBe('FLSun V400 (Klipper, round bed) 300 × 300 × 410');
     expect(byId.get('elegoo-mars-5-ultra')?.patch).toMatchObject({ bedX: 153, bedY: 78, bedZ: 165 });
-    expect(byId.get('elegoo-mars-5-ultra')?.label).toBe('Elegoo Mars 5 Ultra (resin) 153 × 78 × 165');
+    expect(byId.get('elegoo-mars-5-ultra')?.label).toBe('Elegoo Mars 5 Ultra (resin, bed layout only) 153 × 78 × 165');
     expect(byId.get('elegoo-mars-5-ultra')?.resin).toBe(true);
-    expect(byId.get('prusa-sl1s')?.label).toBe('Prusa SL1S (resin) 127 × 80 × 150');
+    expect(byId.get('prusa-sl1s')?.label).toBe('Prusa SL1S (resin, bed layout only) 127 × 80 × 150');
     expect(PRINTER_PRESETS.filter((p) => p.resin).length).toBe(11);
-    expect(PRINTER_PRESETS.filter((p) => !p.resin).length).toBe(129);
+    expect(PRINTER_PRESETS.filter((p) => !p.resin).length).toBe(130);
     expect(byId.get('creality-k2-plus')?.resin).toBeUndefined();
     expect(new Set(PRINTER_PRESETS.map((p) => p.id)).size).toBe(PRINTER_PRESETS.length);
     // Two groups only: all filament printers, then all resin printers.
-    expect([...new Set(PRINTER_PRESETS.map((p) => p.group))]).toEqual(['Filament', 'Resin']);
-    expect(PRINTER_PRESETS.filter((p) => p.resin).every((p) => p.group === 'Resin')).toBe(true);
+    expect([...new Set(PRINTER_PRESETS.map((p) => p.group))]).toEqual(['Filament', 'Resin (bed layout only)']);
+    expect(PRINTER_PRESETS.filter((p) => p.resin).every((p) => p.group === 'Resin (bed layout only)')).toBe(true);
     expect(PRINTER_PRESETS.filter((p) => !p.resin).every((p) => p.group === 'Filament')).toBe(true);
     // One block per group: Filament first, then Resin.
     const groups = PRINTER_PRESETS.map((p) => p.group);
-    const resinAt = groups.indexOf('Resin');
+    const resinAt = groups.indexOf('Resin (bed layout only)');
     expect(resinAt).toBeGreaterThan(0);
-    expect(groups.slice(resinAt).every((g) => g === 'Resin')).toBe(true);
+    expect(groups.slice(resinAt).every((g) => g === 'Resin (bed layout only)')).toBe(true);
     expect(groups.slice(0, resinAt).every((g) => g === 'Filament')).toBe(true);
     // Inside each group, printers are sorted by brand A to Z and each brand is one block.
     // Same-brand rows keep their list order.
-    for (const group of ['Filament', 'Resin']) {
+    for (const group of ['Filament', 'Resin (bed layout only)']) {
       const inGroup = PRINTER_PRESETS.filter((p) => p.group === group);
       const brands = inGroup.map((p) => p.brand ?? '');
       expect(brands.every((b) => b !== '')).toBe(true);
@@ -935,14 +1512,14 @@ describe('printer and material presets', () => {
     expect(full.options.some((p) => p.group === 'Recent')).toBe(false);
     // The drop-down has the Filament group, then the Resin group, each in one block.
     const resinCount = PRINTER_PRESETS.filter((p) => p.resin).length;
-    expect(full.options.slice(-resinCount).every((p) => p.group === 'Resin')).toBe(true);
+    expect(full.options.slice(-resinCount).every((p) => p.group === 'Resin (bed layout only)')).toBe(true);
     const earlier = full.options.slice(0, -resinCount).filter((p) => p.id !== '');
     expect(earlier.length).toBe(PRINTER_PRESETS.length - resinCount);
     expect(earlier.every((p) => p.group === 'Filament')).toBe(true);
     // A brand search lists resin hits in the Resin group, apart from the filament hits (Elegoo: 9 filament, 4 resin).
     const elegoo = printerChoices(all, '', [], 'elegoo');
     expect(elegoo.options.filter((p) => p.group === 'Filament').length).toBe(9);
-    expect(elegoo.options.filter((p) => p.group === 'Resin').map((p) => p.id)).toEqual([
+    expect(elegoo.options.filter((p) => p.group === 'Resin (bed layout only)').map((p) => p.id)).toEqual([
       'elegoo-mars-5-ultra', 'elegoo-mars-3', 'elegoo-saturn-2', 'elegoo-saturn-3-ultra',
     ]);
     // Recent printers come next, newest first, once each; ids that no longer exist (a deleted user preset) are skipped.
@@ -958,14 +1535,14 @@ describe('printer and material presets', () => {
     expect(prusa.options.length).toBe(prusa.matched);
     expect(prusa.options.every((p) => p.id !== '' && printerMatches('prusa', p))).toBe(true);
     expect(prusa.options.some((p) => p.id === 'prusa-xl')).toBe(true);
-    expect(prusa.options.find((p) => p.id === 'prusa-sl1s')?.group).toBe('Resin');
+    expect(prusa.options.find((p) => p.id === 'prusa-sl1s')?.group).toBe('Resin (bed layout only)');
     expect(printerChoices(all, 'generic-220', [], '  XL   prusa ').options.map((p) => p.id)).toContain('prusa-xl');
     // Brand text still matches (Voron (DIY) is not in the label), and the group name matches too.
     expect(printerChoices(all, '', [], 'diy').options.map((p) => p.id).filter((id) => id !== '').sort()).toEqual(
       PRINTER_PRESETS.filter((p) => p.brand === 'Voron (DIY)').map((p) => p.id).sort(),
     );
     expect(printerChoices(all, '', [], 'resin').matched).toBe(PRINTER_PRESETS.filter((p) => p.resin).length);
-    expect(printerChoices(all, 'voron-0', [], 'voron klipper').options.map((p) => p.id).sort()).toEqual(
+    expect(printerChoices(all, 'voron-0', [], 'klipper').options.map((p) => p.id).sort()).toEqual(
       PRINTER_PRESETS.filter((p) => p.patch.flavor === 'klipper').map((p) => p.id).sort(),
     );
     // A number must be a whole number: "ender 3" finds the Ender 3 models, not the Ender 5 or Ender 2.

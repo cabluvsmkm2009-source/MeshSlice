@@ -94,6 +94,19 @@ describe('undo and redo', () => {
     expect(s().settings.bedY).toBe(210);
     expect(s().settings.bedZ).toBe(220);
     expect(s().printerPreset).toBe('prusa-mk4');
+    // The Prusa preset brings its own start and end G-code, not the generic Marlin templates.
+    expect(s().settings.startGcode).toContain('M862.3 P "MK4"');
+    expect(s().settings.endGcode).toContain('M593 X T2 F0');
+    // A stock template follows a flavor switch; custom text stays.
+    s().setFlavor('klipper');
+    expect(s().settings.startGcode).toContain('SET_HEATER_TEMPERATURE');
+    expect(s().settings.endGcode).toContain('TURN_OFF_HEATERS');
+    s().setSettings({ startGcode: 'M117 hello\nG28', endGcode: 'M117 bye' });
+    s().setFlavor('marlin');
+    expect(s().settings.startGcode).toBe('M117 hello\nG28');
+    expect(s().settings.endGcode).toBe('M117 bye');
+    s().applyPrinterPreset('generic-220');
+    s().applyPrinterPreset('prusa-mk4');
     s().undo();
     expect(s().settings.bedX).toBe(DEFAULT_SETTINGS.bedX);
     expect(s().printerPreset).toBe('generic-220');

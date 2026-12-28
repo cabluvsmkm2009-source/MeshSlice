@@ -35,6 +35,11 @@ export function isInfillPattern(v: unknown): v is InfillPattern {
 export type ExternalEngine = 'orca' | 'prusaslicer';
 export type SliceEngine = 'builtin' | ExternalEngine;
 export type AdhesionType = 'skirt' | 'brim' | 'none';
+export type SupportStyle = 'grid' | 'tree';
+export const SUPPORT_STYLES: { id: SupportStyle; label: string }[] = [
+  { id: 'grid', label: 'Grid' },
+  { id: 'tree', label: 'Tree' },
+];
 export type WallOrder = 'inner-first' | 'outer-first';
 export type SeamPosition = 'aligned' | 'nearest' | 'random';
 export type GcodeFlavor = 'marlin' | 'klipper' | 'reprap';
@@ -43,6 +48,15 @@ export const GCODE_FLAVORS: { id: GcodeFlavor; label: string }[] = [
   { id: 'marlin', label: 'Marlin' },
   { id: 'klipper', label: 'Klipper' },
   { id: 'reprap', label: 'RepRap' },
+];
+
+/** Bed mesh step in the start G-code: none, load a saved mesh, or probe the bed each print. */
+export type BedMesh = 'off' | 'load' | 'probe';
+
+export const BED_MESH_OPTIONS: { id: BedMesh; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'load', label: 'Load saved mesh' },
+  { id: 'probe', label: 'Probe each print' },
 ];
 
 export type Feature =
@@ -54,6 +68,7 @@ export type Feature =
   | 'Gap-Fill'
   | 'Solid'
   | 'Ironing'
+  | 'Prime tower'
   | 'Infill'
   | 'Support';
 
@@ -66,6 +81,7 @@ export const FEATURES: Feature[] = [
   'Gap-Fill',
   'Solid',
   'Ironing',
+  'Prime tower',
   'Infill',
   'Support',
 ];
@@ -79,6 +95,7 @@ export const FEATURE_COLORS: Record<Feature, string> = {
   'Gap-Fill': '#f59e0b',
   Solid: '#ff7b54',
   Ironing: '#c084fc',
+  'Prime tower': '#0ea5e9',
   Infill: '#e0457b',
   Support: '#a78bfa',
 };
@@ -92,20 +109,34 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   'Gap-Fill': 'Gap fill',
   Solid: 'Solid layer',
   Ironing: 'Ironing',
+  'Prime tower': 'Prime tower',
   Infill: 'Infill',
   Support: 'Support',
 };
 
 // G21, G90 and M83 are not in this list: the engine always writes them right
 // after the start G-code, so a custom template cannot change the print mode.
+// Start templates: set the heaters, home while they heat, wait, then lay one
+// prime line on the front edge (X 10 to 110, Y 3) so every bed of 120 mm and up
+// holds it. No probe or mesh command here: a printer with a probe uses its own
+// start G-code (or the user adds M420 S1 / G29) so a machine without a probe is safe.
+const PRIME_LINE = [
+  'G1 Z2 F3000 ; lift nozzle',
+  'G1 X10 Y3 Z0.3 F5000 ; move to prime start',
+  'G1 X110 Y3 Z0.3 F1500 E6 ; prime line',
+  'G92 E0 ; reset extruder',
+  'G1 Z2 F3000 ; lift before printing',
+];
+
 const MARLIN_START = [
   'M140 S{bed_temp} ; set bed temp',
   'M104 S{nozzle_temp} ; set nozzle temp',
+  'G28 ; home all axes',
   'M190 S{bed_temp} ; wait for bed',
   'M109 S{nozzle_temp} ; wait for nozzle',
-  'G28 ; home all axes',
-  'G92 E0',
+  'G92 E0 ; reset extruder',
   'M107 ; fan off',
+  ...PRIME_LINE,
 ].join('\n');
 
 const MARLIN_END = [
@@ -122,11 +153,12 @@ const MARLIN_END = [
 const KLIPPER_START = [
   'SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET={bed_temp} ; set bed temp',
   'M104 S{nozzle_temp} ; set nozzle temp',
+  'G28 ; home all axes',
   'TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM={bed_temp} ; wait for bed',
   'M109 S{nozzle_temp} ; wait for nozzle',
-  'G28 ; home all axes',
-  'G92 E0',
+  'G92 E0 ; reset extruder',
   'M107 ; fan off',
+  ...PRIME_LINE,
 ].join('\n');
 
 const KLIPPER_END = [
@@ -142,11 +174,12 @@ const KLIPPER_END = [
 const REPRAP_START = [
   'M140 S{bed_temp} ; set bed temp',
   'M104 S{nozzle_temp} ; set nozzle temp',
+  'G28 ; home all axes',
   'M190 S{bed_temp} ; wait for bed',
   'M109 S{nozzle_temp} ; wait for nozzle',
-  'G28 ; home all axes',
   'G92 E0 ; reset extruder',
   'M107 ; fan off',
+  ...PRIME_LINE,
 ].join('\n');
 
 const REPRAP_END = [
@@ -273,6 +306,8 @@ export interface PrintSettings {
   infillPattern: InfillPattern;
   // Support
   support: boolean;
+  /** Support shape (built-in engine): grid columns or tree branches. */
+  supportStyle: SupportStyle;
   supportOverhangAngle: number; // degrees from vertical
   supportDensity: number; // percent
   supportGap: number; // mm between support and model walls
@@ -321,6 +356,8 @@ export interface PrintSettings {
   fanFromLayer: number;
   // G-code
   flavor: GcodeFlavor;
+  /** Bed mesh step added to the start G-code. Off = no mesh command. */
+  bedMesh: BedMesh;
   startGcode: string;
   endGcode: string;
   // Post-processing (all engines)
@@ -328,6 +365,8 @@ export interface PrintSettings {
   layerChangeGcode: string;
   /** Pause once when the print reaches this height in mm. 0 = off. */
   pauseAtZ: number;
+  /** Prime tower (built-in engine): print a small tower after each tool change to clear the old color. */
+  primeTower: boolean;
   // Engine
   engine: SliceEngine;
   externalPath: string;
@@ -365,6 +404,7 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   infillDensity: 20,
   infillPattern: 'grid',
   support: false,
+  supportStyle: 'grid',
   supportOverhangAngle: 50,
   supportDensity: 15,
   supportGap: 0.8,
@@ -398,10 +438,12 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   fanPercent: 100,
   fanFromLayer: 2,
   flavor: 'marlin',
+  bedMesh: 'off',
   startGcode: DEFAULT_START_GCODE,
   endGcode: DEFAULT_END_GCODE,
   layerChangeGcode: '',
   pauseAtZ: 0,
+  primeTower: false,
   engine: 'builtin',
   externalPath: '',
 };

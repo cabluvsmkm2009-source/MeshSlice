@@ -14,6 +14,8 @@ import {
   type PrintSettings,
 } from '../src/core/types';
 import { PRINTER_PRESETS, MATERIAL_PRESETS, allPrinterPresets, allMaterialPresets } from '../src/core/presets';
+import { BRAND_START_GCODE } from '../src/core/brandTemplates';
+import { PRUSA_END_GCODE, PRUSA_START_GCODE } from '../src/core/prusaTemplates';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -434,8 +436,9 @@ describe('G-code flavors', () => {
     for (const p of PRINTER_PRESETS) {
       const flavor = p.patch.flavor!;
       expect(FLAVOR_START_GCODE[flavor]).toBeDefined();
-      expect(p.patch.startGcode).toBe(FLAVOR_START_GCODE[flavor]);
-      expect(p.patch.endGcode).toBe(FLAVOR_END_GCODE[flavor]);
+      // Prusa and selected brand presets bring their own start G-code; Prusa presets also bring their own end G-code.
+      expect(p.patch.startGcode).toBe(PRUSA_START_GCODE[p.id] ?? BRAND_START_GCODE[p.id] ?? FLAVOR_START_GCODE[flavor]);
+      expect(p.patch.endGcode).toBe(PRUSA_END_GCODE[p.id] ?? FLAVOR_END_GCODE[flavor]);
     }
     const voron = PRINTER_PRESETS.find((p) => p.id === 'voron-350')!;
     expect(voron.patch.flavor).toBe('klipper');

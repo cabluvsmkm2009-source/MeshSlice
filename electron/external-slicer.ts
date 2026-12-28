@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ExternalSlicer, ExternalSliceRequest, ExternalSliceResponse } from '../src/shared/api';
 import type { ExternalEngine, InfillPattern, PrintSettings } from '../src/core/types';
-import { expandTemplate } from '../src/core/gcode';
+import { endGcodeLines, startGcodeLines, toolTemplateValues } from '../src/core/gcode';
 import { buildPlate3mf, needsPlate3mf, plateColors } from './three-mf';
 import { installedSlicerPath } from './slicer-download';
 import { engineForPath, SLICER_NAMES } from '../src/shared/slicer';
@@ -127,6 +127,9 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   const set = (k: string, v: string | number) => lines.push(`${k} = ${v}`);
   // One filament per color: filament settings repeat for each extruder.
   const nFil = colors && colors.length > 1 ? colors.length : 1;
+  // Each color is one filament/tool in the external slicer, so the templates get the same tool
+  // count as the built-in engine (single-tool values for one color, else one tool per color).
+  const toolValues = toolTemplateValues(s, nFil);
   const multi = (v: string | number) => (nFil > 1 ? Array(nFil).fill(String(v)).join(',') : String(v));
   const skirt = s.adhesion === 'skirt';
   const brim = s.adhesion === 'brim';
@@ -152,8 +155,8 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   set('skirt_distance', s.skirtDistance);
   // Start / end G-code: placeholders expanded, newlines escaped for the ini file.
   // No quotes: PrusaSlicer keeps quote marks in the G-code it writes.
-  const startGcode = iniMultiline(expandTemplate(s.startGcode, s).join('\n'));
-  const endGcode = iniMultiline(expandTemplate(s.endGcode, s).join('\n'));
+  const startGcode = iniMultiline(startGcodeLines(s, toolValues).join('\n'));
+  const endGcode = iniMultiline(endGcodeLines(s, toolValues).join('\n'));
   const supportSpacing = s.lineWidth / Math.max(0.05, s.supportDensity / 100);
   if (engine === 'orca') {
     set('wall_loops', Math.round(s.perimeters));
@@ -250,6 +253,9 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
   /** One filament profile per filament (one per color). */
   filaments: Record<string, unknown>[];
 } {
+  // One filament per color, so the templates get one tool per color (see buildConfigIni).
+  const nFil = colors && colors.length > 1 ? colors.length : 1;
+  const toolValues = toolTemplateValues(s, nFil);
   const machine: Record<string, unknown> = {
     type: 'machine',
     name: 'MeshSlice',
@@ -260,8 +266,8 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     max_print_height: String(s.bedZ),
     nozzle_diameter: [String(s.nozzle)],
     use_relative_e_distances: '0',
-    machine_start_gcode: expandTemplate(s.startGcode, s).join('\n'),
-    machine_end_gcode: expandTemplate(s.endGcode, s).join('\n'),
+    machine_start_gcode: startGcodeLines(s, toolValues).join('\n'),
+    machine_end_gcode: endGcodeLines(s, toolValues).join('\n'),
   };
   const filament: Record<string, unknown> = {
     type: 'filament',

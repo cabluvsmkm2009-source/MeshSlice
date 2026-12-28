@@ -7,6 +7,7 @@ import { decodePaintState, parse3mf } from '../src/core/threemf';
 import { manifoldsToBinarySTL } from '../src/core/stl';
 import { buildPlate3mf, encodePaintState, needsPlate3mf, plateColors, type MfObject } from '../electron/three-mf';
 import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
+import { PRINTER_PRESETS } from '../src/core/presets';
 import { DEFAULT_SETTINGS, type PrintSettings } from '../src/core/types';
 import { useStore } from '../src/renderer/store';
 
@@ -78,6 +79,40 @@ describe('external slicer paint', () => {
     expect(orca.filaments[1].filament_colour).toEqual(['#22c55e']);
     expect(orca.filaments[1].name).toBe('MeshSlice 2');
     expect(buildOrcaProfiles(S).filaments.length).toBe(1);
+  });
+
+  test('external slices expand multi-tool Prusa templates for each color on the plate', () => {
+    const xl = PRINTER_PRESETS.find((p) => p.id === 'prusa-xl')!.patch;
+    const indx = PRINTER_PRESETS.find((p) => p.id === 'prusa-core-one-indx')!.patch;
+    const colors = ['#6ea8fe', '#22c55e'];
+    // Original Prusa XL: two colors use the multi-tool start and end, not the single-tool fallback.
+    const xlIni = buildConfigIni('prusaslicer', { ...S, ...xl }, colors);
+    expect(xlIni).toContain('T1 S1 L0 D0 ; pick tool 1');
+    expect(xlIni).toContain('; purge tool 1');
+    expect(xlIni).toContain('M104 T1 S215 ; set extruder temp');
+    expect(xlIni).toContain('M104 T1 S0');
+    expect(xlIni).not.toContain('T2 S1 L0 D0');
+    expect(xlIni).not.toContain('; Single-tool print');
+    const xlOrca = buildOrcaProfiles({ ...S, ...xl }, colors);
+    expect(String(xlOrca.machine.machine_start_gcode)).toContain('; purge tool 1');
+    expect(String(xlOrca.machine.machine_start_gcode)).toContain('M862.1 T1 P0.4 ; nozzle check');
+    expect(String(xlOrca.machine.machine_end_gcode)).toContain('M104 T1 S0');
+    expect(String(xlOrca.machine.machine_end_gcode)).not.toContain('M104 T2 S0');
+    // One color keeps the single-tool path.
+    const xlOne = buildConfigIni('prusaslicer', { ...S, ...xl }, ['#6ea8fe']);
+    expect(xlOne).toContain('; Single-tool print');
+    expect(xlOne).not.toContain('T1 S1 L0 D0');
+    // CORE One INDX heats each used tool and turns each used heater off at the end.
+    const indxIni = buildConfigIni('prusaslicer', { ...S, ...indx }, colors);
+    expect(indxIni).toContain('M104 T1 S215 ; set nozzle temp');
+    expect(indxIni).toContain('M104 T1 S0');
+    expect(indxIni).not.toContain('M104 T2 S0');
+    const indxOrca = buildOrcaProfiles({ ...S, ...indx }, colors);
+    expect(String(indxOrca.machine.machine_end_gcode)).toContain('M104 T1 S0');
+    expect(String(indxOrca.machine.machine_end_gcode)).not.toContain('M104 T2 S0');
+    const indxOne = buildConfigIni('prusaslicer', { ...S, ...indx }, ['#6ea8fe']);
+    expect(indxOne).toContain('M104 T0 S0');
+    expect(indxOne).not.toContain('M104 T1 S0');
   });
 
   test('an external slice sends the object colors and paint, and says paint goes as tool changes', async () => {

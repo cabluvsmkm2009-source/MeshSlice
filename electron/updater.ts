@@ -406,10 +406,14 @@ function candidates() {
   return list;
 }
 function relaunchApp(done) {
+  // The helper runs as Node inside the app binary (ELECTRON_RUN_AS_NODE). Clear that
+  // variable, or the new MeshSlice would start in Node mode and close at once.
+  const appEnv = { ...process.env };
+  delete appEnv.ELECTRON_RUN_AS_NODE;
   const tryStart = (left) => {
     const target = candidates().find((p) => p && existsSync(p));
     if (target) {
-      try { spawn(target, [], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+      try { spawn(target, [], { detached: true, stdio: 'ignore', env: appEnv }).unref(); } catch {}
       done();
       return;
     }

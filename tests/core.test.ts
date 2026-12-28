@@ -23,8 +23,11 @@ function cube(size: [number, number, number], at: [number, number, number]) {
 function extrusionBounds(gcode: string) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
   let x = 0, y = 0, z = 0;
+  let inLayers = false;
   for (const line of gcode.split('\n')) {
-    if (!/^G[01] /.test(line)) continue;
+    // Start G-code (the prime line) comes before the first layer marker and is not part of the model.
+    if (line.startsWith(';LAYER:')) inLayers = true;
+    if (!inLayers || !/^G[01] /.test(line)) continue;
     let eVal = 0;
     for (const p of line.split(' ')) {
       const v = parseFloat(p.slice(1));

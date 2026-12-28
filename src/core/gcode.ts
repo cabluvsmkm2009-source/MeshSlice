@@ -1,4 +1,5 @@
-import type { PrintSettings } from './types';
+import { renderTemplate, type TemplateValues } from './templateExpr';
+import type { BedMesh, GcodeFlavor, PrintSettings } from './types';
 
 export function f3(n: number): string {
   return (Math.round(n * 1000) / 1000).toFixed(3);
@@ -37,26 +38,161 @@ const TEMPLATE_VARS = [
 
 export const TEMPLATE_PLACEHOLDERS: string[] = TEMPLATE_VARS.map((v) => `{${v}}`);
 
-/** Replace {placeholders} in a start/end G-code template and split it into lines. */
-export function expandTemplate(template: string, s: PrintSettings): string[] {
-  const vars: Record<string, string> = {
+/**
+ * Values a start/end G-code template can use: the simple {name} placeholders and the PrusaSlicer
+ * profile names that map to MeshSlice settings (temperature and bed lists have one entry).
+ */
+export function templateValues(s: PrintSettings): TemplateValues {
+  return {
     nozzle_temp: String(Math.round(s.nozzleTemp)),
     bed_temp: String(Math.round(s.bedTemp)),
     bed_x: String(s.bedX),
     bed_y: String(s.bedY),
     bed_z: String(s.bedZ),
-    layer_height: String(s.layerHeight),
-    first_layer_height: String(s.firstLayerHeight),
-    line_width: String(s.lineWidth),
+    layer_height: s.layerHeight,
+    first_layer_height: s.firstLayerHeight,
+    line_width: s.lineWidth,
     nozzle: String(s.nozzle),
     filament_diameter: String(s.filamentDiameter),
-    flow: String(s.flow),
+    flow: s.flow,
+    travel_speed: s.travelSpeed,
+    zhop: s.zHop,
+    // PrusaSlicer profile names for the values MeshSlice keeps in its settings.
+    nozzle_diameter: s.nozzle,
+    first_layer_temperature: [Math.round(s.nozzleTemp)],
+    first_layer_bed_temperature: [Math.round(s.bedTemp)],
+    print_bed_max: [s.bedX, s.bedY],
+    print_bed_min: [0, 0],
+    retract_length: [s.retractLength],
+    initial_tool: 0,
+    tool_count: 1,
+    is_extruder_used: [true],
   };
-  return template
-    .replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k] : m))
+}
+
+/**
+ * Per-print tool values for multi-tool start and end templates: which tools the plate uses
+ * (T0 is the first color), the tool count, and one nozzle and temperature per tool.
+ */
+export function toolTemplateValues(s: PrintSettings, toolCount: number): TemplateValues {
+  const n = Math.max(8, toolCount);
+  const temp = Math.round(s.nozzleTemp);
+  const bed = Math.round(s.bedTemp);
+  return {
+    tool_count: toolCount,
+    initial_tool: 0,
+    is_extruder_used: Array.from({ length: n }, (_, i) => i < toolCount),
+    first_layer_temperature: Array.from({ length: n }, () => temp),
+    first_layer_bed_temperature: Array.from({ length: n }, () => bed),
+    nozzle_diameter: Array.from({ length: n }, () => s.nozzle),
+  };
+}
+
+/**
+ * Replace placeholders in a start/end G-code template and split it into lines.
+ * Simple PrusaSlicer expressions are supported: {if}/{else}/{endif} blocks, math, and profile values.
+ * Extra values (for example the tools of one print) override the values from the settings.
+ */
+export function expandTemplate(template: string, s: PrintSettings, extra?: TemplateValues): string[] {
+  return renderTemplate(template, { ...templateValues(s), ...extra })
     .split('\n')
     .map((l) => l.replace(/\s+$/, ''))
     .filter((l) => l.trim().length > 0);
+}
+
+/** Bed mesh command for a flavor and mode, or null when there is none. */
+export function bedMeshCommand(flavor: GcodeFlavor, mode: BedMesh): string | null {
+  if (mode === 'off') return null;
+  if (flavor === 'marlin') return mode === 'load' ? 'M420 S1 ; load saved bed mesh' : 'G29 ; probe the bed mesh';
+  if (flavor === 'klipper') {
+    return mode === 'load' ? 'BED_MESH_PROFILE LOAD=default ; load saved bed mesh' : 'BED_MESH_CALIBRATE ; probe the bed mesh';
+  }
+  // RepRap has no separate command to load a saved mesh; G29 probes when the config defines it.
+  return mode === 'probe' ? 'G29 ; probe the bed mesh' : null;
+}
+
+/**
+ * Put the bed mesh command into expanded start G-code: after the wait-for-bed line
+ * (the bed is hot for probing), else after homing, else at the end of the start code.
+ */
+export function insertBedMesh(lines: string[], flavor: GcodeFlavor, mode: BedMesh): string[] {
+  const cmd = bedMeshCommand(flavor, mode);
+  if (!cmd) return lines;
+  const word = (l: string) => (l.split(';')[0].trim().split(/\s+/)[0] ?? '').toUpperCase();
+  const waitBed = flavor === 'klipper' ? 'TEMPERATURE_WAIT' : 'M190';
+  let at = lines.findIndex((l) => word(l) === waitBed);
+  if (at < 0) at = lines.findIndex((l) => word(l) === 'G28');
+  if (at < 0) return [...lines, cmd];
+  return [...lines.slice(0, at + 1), cmd, ...lines.slice(at + 1)];
+}
+
+/** Expanded start G-code lines, with the bed mesh command when the setting asks for one. */
+export function startGcodeLines(s: PrintSettings, extra?: TemplateValues): string[] {
+  return insertBedMesh(expandTemplate(s.startGcode, s, extra), s.flavor, s.bedMesh);
+}
+
+/** Expanded end G-code lines, with the tools of the print when the caller knows them. */
+export function endGcodeLines(s: PrintSettings, extra?: TemplateValues): string[] {
+  return expandTemplate(s.endGcode, s, extra);
+}
+
+export interface StartTemplateMerge {
+  /** Stock template with the custom lines of the saved template kept after it. */
+  gcode: string;
+  /** Saved lines that match stock lines and are replaced (0 when nothing matches stock). */
+  matched: number;
+  /** Custom lines kept after the stock template. */
+  kept: number;
+}
+
+export interface EndTemplateUpdate extends StartTemplateMerge {
+  /** True when an update can be applied. */
+  canUpdate: boolean;
+  /** True when the saved end G-code is still an old stock template (another flavor or model). */
+  oldStock: boolean;
+}
+
+/**
+ * Plan an end G-code update. An old stock end template (for example the flavor end on a Prusa
+ * preset that now has a per-model end) is replaced whole: it has no custom lines to keep. Custom
+ * end text is merged with the stock lines the same way as the start template.
+ */
+export function planEndTemplateUpdate(current: string, stock: string, savedIsStock: boolean): EndTemplateUpdate {
+  if (current.trim() === stock.trim()) {
+    return { gcode: current, matched: 0, kept: 0, canUpdate: false, oldStock: savedIsStock };
+  }
+  if (savedIsStock) return { gcode: stock, matched: 0, kept: 0, canUpdate: true, oldStock: true };
+  const merge = mergeStartTemplate(current, stock);
+  return {
+    ...merge,
+    canUpdate: merge.matched > 0 && merge.gcode.trim() !== current.trim(),
+    oldStock: false,
+  };
+}
+
+/**
+ * Update a saved start or end template with the current stock template without wiping custom edits.
+ * Lines that match the stock template are replaced by the stock lines; other lines stay,
+ * in their order, after the stock lines. A template with no stock line is returned as it is.
+ */
+export function mergeStartTemplate(current: string, stock: string): StartTemplateMerge {
+  const stockLines = stock.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const stockSet = new Set(stockLines);
+  const saved = current.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  let matched = 0;
+  const kept: string[] = [];
+  const seen = new Set<string>();
+  for (const line of saved) {
+    if (stockSet.has(line)) {
+      matched++;
+      continue;
+    }
+    if (seen.has(line)) continue;
+    seen.add(line);
+    kept.push(line);
+  }
+  if (matched === 0) return { gcode: current, matched: 0, kept: 0 };
+  return { gcode: [...stockLines, ...kept].join('\n'), matched, kept: kept.length };
 }
 
 /** Stateful G-code emitter. Uses absolute XYZ, relative extrusion (M83). */

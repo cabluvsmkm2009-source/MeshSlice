@@ -1,4 +1,4 @@
-// Simulated OctoPrint and Moonraker servers around a SimMachine.
+// Simulated OctoPrint, Moonraker and PrusaLink servers around a SimMachine.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { SimMachine } from './machine';
@@ -16,9 +16,31 @@ async function uploaded(req: http.IncomingMessage): Promise<{ name: string; gcod
   return { name: f.name, gcode: await f.text() };
 }
 
-export async function startHttpSim(kind: 'octoprint' | 'moonraker', m: SimMachine): Promise<{ url: string; stop: () => void }> {
+export interface HttpSim {
+  url: string;
+  stop: () => void;
+  /** Lose the network: every connection breaks, and new ones too, while the printer itself goes on. */
+  offline: (on: boolean) => void;
+  /** The next upload breaks off in the middle. */
+  cutNextUpload: () => void;
+  /** Uploads get no answer at all, as from a printer that hangs. */
+  stall: (on: boolean) => void;
+}
+
+export async function startHttpSim(kind: 'octoprint' | 'moonraker' | 'prusalink', m: SimMachine): Promise<HttpSim> {
   const files = new Map<string, string>();
+  let away = false;
+  let cut = false;
+  let stalled = false;
   const server = http.createServer(async (req, res) => {
+    if (away) return void req.socket.destroy();
+    const upload = /\/upload$|\/files\/local$/.test(req.url ?? '') || (req.method === 'PUT' && /\/files\//.test(req.url ?? ''));
+    if (stalled && upload) return void req.resume();
+    if (cut && upload) {
+      cut = false;
+      req.once('data', () => req.socket.destroy());
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://sim');
     const send = (body?: unknown) => {
       res.writeHead(body === undefined ? 204 : 200, { 'Content-Type': 'application/json' });
@@ -55,6 +77,24 @@ export async function startHttpSim(kind: 'octoprint' | 'moonraker', m: SimMachin
         m.gcodeLines((JSON.parse((await readBody(req)).toString()) as { commands: string[] }).commands);
         return send();
       }
+    } else if (kind === 'prusalink') {
+      const job = { id: 7, progress: m.progress, time_printing: 60, time_remaining: 60, file: { name: m.file, display_name: m.file } };
+      const state = { idle: 'IDLE', printing: 'PRINTING', paused: 'PAUSED', finished: 'FINISHED', stopped: 'STOPPED' }[m.state];
+      if (at === 'GET /api/version') return send({ text: 'PrusaLink sim' });
+      if (at === 'GET /api/v1/storage') return send({ storage_list: [{ path: 'usb', read_only: false, available: true }] });
+      if (at === 'GET /api/v1/job') return m.state === 'idle' ? send() : send(job);
+      if (at === 'GET /api/v1/status') {
+        return send({ printer: { state, temp_nozzle: 200, target_nozzle: 200, temp_bed: m.bed, target_bed: 0 }, ...(m.state === 'idle' || m.state === 'stopped' ? {} : { job }) });
+      }
+      if (url.pathname.startsWith('/api/v1/files/usb/')) {
+        const name = decodeURIComponent(url.pathname.slice('/api/v1/files/usb/'.length));
+        if (req.method === 'PUT') files.set(name, (await readBody(req)).toString());
+        else m.start(name, files.get(name) ?? '');
+        return send();
+      }
+      if (at === 'PUT /api/v1/job/7/pause') return m.pause(), send();
+      if (at === 'PUT /api/v1/job/7/resume') return m.resume(), send();
+      if (at === 'DELETE /api/v1/job/7') return m.stop(), send();
     } else {
       if (at === 'GET /server/info') return send({ result: { klippy_connected: true, klippy_state: 'ready' } });
       if (at === 'GET /printer/objects/query') {
@@ -90,6 +130,15 @@ export async function startHttpSim(kind: 'octoprint' | 'moonraker', m: SimMachin
     stop: () => {
       server.closeAllConnections();
       server.close();
+    },
+    offline: (on) => {
+      away = on;
+    },
+    cutNextUpload: () => {
+      cut = true;
+    },
+    stall: (on) => {
+      stalled = on;
     },
   };
 }

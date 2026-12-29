@@ -363,6 +363,20 @@ describe('store recovery actions', () => {
     }
   });
 
+  test('work without a pause gets a copy too', async () => {
+    const stop = attachRecoveryAutosave(60, 100);
+    try {
+      for (let i = 0; i < 20; i++) {
+        useStore.setState({ dirty: true, settings: { ...DEFAULT_SETTINGS, bedX: 300 + i } });
+        await sleep(10);
+      }
+      expect(saves.length).toBeGreaterThan(0);
+    } finally {
+      stop();
+      cancelRecoverySave();
+    }
+  });
+
   test('a failed recovery save shows one error notice and a later success resets the warning', async () => {
     saveOk = false;
     useStore.setState({ dirty: true, settings: { ...DEFAULT_SETTINGS, bedX: 350 } });

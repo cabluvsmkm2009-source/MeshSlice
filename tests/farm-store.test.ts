@@ -380,12 +380,42 @@ describe('history, queue and printer persistence', () => {
     } as Parameters<typeof saveStoredState>[0]);
     const loaded = loadStoredState();
     expect(loaded.printHistory?.length).toBe(200);
+    // Its printer is gone, so nobody can say how it ended.
     expect(loaded.printHistory?.[0].state).toBe('cancelled');
     expect(loaded.printHistory?.[0].fileId).toBe('file_0');
     expect(loaded.printQueue).toEqual([
       { id: 'q1', fileName: 'a.gcode', printerId: 'p1', createdAt: 5, grams: 10, cost: 0.2, fileId: 'file_1' },
     ]);
     expect(loaded.autoDispatch).toBe(true);
+  });
+
+  test('a print that ran when the app closed stays open, one for each printer', () => {
+    const job = (id: string, printerId: string): PrintJob => ({
+      id, printerId, printerName: printerId, fileName: `${id}.gcode`, startedAt: 1, endedAt: null, state: 'printing', grams: 5, cost: null,
+    });
+    saveStoredState({
+      printers: [{ id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: '' }],
+      activePrinterId: 'p1',
+      printHistory: [job('new', 'p1'), job('old', 'p1'), job('gone', 'p9')],
+    } as Parameters<typeof saveStoredState>[0]);
+    const jobs = loadStoredState().printHistory ?? [];
+    expect(jobs.map((j) => [j.id, j.state, j.restored])).toEqual([
+      ['new', 'printing', true],
+      ['old', 'cancelled', undefined],
+      ['gone', 'cancelled', undefined],
+    ]);
+  });
+
+  test('the main process is asked to write saved state to disk', async () => {
+    let asked = 0;
+    Object.defineProperty(globalThis, 'window', { value: { api: { stateStored: () => asked++ } }, configurable: true, writable: true });
+    try {
+      for (let i = 0; i < 5; i++) saveStoredState({ printers: [], activePrinterId: String(i) } as unknown as Parameters<typeof saveStoredState>[0]);
+      await new Promise((done) => setTimeout(done, 200));
+      expect(asked).toBe(1);
+    } finally {
+      delete (globalThis as { window?: unknown }).window;
+    }
   });
 
   test('tokens are kept in page storage only while a keychain migration failure is unresolved', () => {

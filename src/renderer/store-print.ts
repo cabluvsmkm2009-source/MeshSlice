@@ -6,6 +6,7 @@ import { evaluateWatchdog, newWatchdogState, type WatchdogState } from '../core/
 import { type AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { keepBedClear } from '../core/farmQueue';
+import { isOtherFile } from '../core/machineMatch';
 import { notifyUser, printRefreshOnce, startPrintTimer, stopPrintTimer } from './store-print-runtime';
 import { errText, labelMachine, type JobContext, type PrintHelpers } from './store-print-shared';
 import { gramsUsed, takeFromSpool } from '../core/spools';
@@ -351,9 +352,19 @@ export function createPrintActions(
             : (prevStatuses[printer.id] ?? null);
           const isActive = status.state === 'printing' || status.state === 'paused';
           const wasActive = prev?.state === 'printing' || prev?.state === 'paused';
-          const openJob = history.find(
+          let openJob = history.find(
             (j) => j.state === 'printing' && (j.printerId ? j.printerId === printer.id : j.printerName === printer.name),
           );
+
+          // First look at a print that ran when the app closed. The printer may have finished it, or have another file by now.
+          const firstLook = openJob?.restored === true && status.state !== 'offline';
+          if (openJob && firstLook) {
+            const other = isOtherFile(openJob.fileName, status.fileName);
+            const { restored: _, ...seen } = openJob;
+            const next: PrintJob = other ? { ...seen, state: 'cancelled', endedAt: now } : seen;
+            history = history.map((j) => (j.id === next.id ? next : j));
+            openJob = other ? undefined : next;
+          }
 
           if (isActive && openJob) lastProgress.set(openJob.id, status.progress);
 
@@ -446,13 +457,14 @@ export function createPrintActions(
               text: `${label}: ${name} on ${printer.name}.${
                 !cur.autoDispatch || cur.printQueue.length === 0
                   ? ''
-                  : finalState === 'completed' && openJob && printer.autoClear
+                  : finalState === 'completed' && openJob && !firstLook && printer.autoClear
                     ? ' The printer clears its bed now.'
                     : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.'
               }`,
             };
             notifyUser(`${label} on ${printer.name}`, name);
-            if (finalState === 'completed' && openJob) finished.push(printer);
+            // A print that ended while the app was closed: somebody may have been at the printer since.
+            if (finalState === 'completed' && openJob && !firstLook) finished.push(printer);
           }
           // Take webcam snapshots at app level too: while printing for a fresh frame, and at the
           // end of a failed or cancelled job even when the Print dialog is closed.

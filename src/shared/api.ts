@@ -704,6 +704,8 @@ export interface MeshSliceApi {
   secretsSave(id: string, secrets: PrinterSecrets): Promise<SecretSaveResult>;
   /** Delete the saved tokens of one printer. */
   secretsDelete(id: string): Promise<void>;
+  /** The page storage changed: write it to disk now, so a crash does not lose it. */
+  stateStored(): void;
   /** Tell the main process what the tray indicator should show. */
   trayStatus(status: TrayStatus): void;
   /** Saved print outcomes for "Fix this print", newest first. */

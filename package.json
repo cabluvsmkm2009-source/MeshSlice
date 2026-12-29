@@ -11,6 +11,7 @@
     "start": "bun run scripts/start.ts",
     "smoke": "bun run scripts/smoke.ts",
     "ui-check": "bun run scripts/ui-check.ts",
+    "path-check": "bun run scripts/path-check.ts",
     "batch": "bun run scripts/batch.ts",
     "orca-compare": "bun run scripts/orca-compare.ts",
     "typecheck": "tsc --noEmit",

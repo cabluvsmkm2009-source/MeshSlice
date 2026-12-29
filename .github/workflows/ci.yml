@@ -19,9 +19,11 @@ jobs:
       - run: bun test
       - run: bun run build
       - name: Smoke test the built app under Xvfb
-        run: xvfb-run -a bun run smoke
+        run: xvfb-run -a bun run smoke -- --no-build
       - name: Farm and Print UI check under Xvfb
-        run: xvfb-run -a bun run ui-check -- --shots ui-check-shots
+        run: xvfb-run -a bun run ui-check -- --no-build --shots ui-check-shots
+      - name: The whole path and its faults under Xvfb
+        run: xvfb-run -a bun run path-check -- --no-build
       - name: Upload UI check screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -29,4 +31,90 @@ jobs:
           name: ui-check-screenshots
           path: ui-check-shots
           if-no-files-found: ignore
-      - run: bun run package
+      - run: bun run package -- --no-build
+      - name: Keep the packages for the installed checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            release/*.exe
+            release/*.run
+          retention-days: 3
+
+  # The same checks on the other systems. The Intel Mac is a real one, not a translation layer.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun test
+        if: ${{ !cancelled() }}
+      - run: bun run smoke -- --no-build
+        if: ${{ !cancelled() }}
+      - run: bun run ui-check -- --no-build --shots ui-check-shots
+        if: ${{ !cancelled() }}
+      - run: bun run path-check -- --no-build
+        if: ${{ !cancelled() }}
+      - name: Upload UI check screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-check-screenshots-${{ matrix.os }}
+          path: ui-check-shots
+          if-no-files-found: ignore
+
+  # What a new user does: run the installer, then get OrcaSlicer from the setup window.
+  installed:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem packages -Recurse -Filter *.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\MeshSlice\MeshSlice.exe"
+          if (!(Test-Path $app)) { throw 'The installer did not install the app.' }
+          "MESHSLICE_APP=$app" | Out-File $env:GITHUB_ENV -Append
+      - name: Install on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          sh "$(find packages -name '*.run' | head -1)"
+          echo "MESHSLICE_APP=$HOME/.local/share/MeshSlice/meshslice" >> "$GITHUB_ENV"
+          echo "SCREEN=xvfb-run -a" >> "$GITHUB_ENV"
+      - run: $SCREEN bun run smoke
+      - run: $SCREEN bun run ui-check -- --shots ui-check-shots
+        if: ${{ !cancelled() }}
+      - run: $SCREEN bun run path-check -- --download-orca
+        if: ${{ !cancelled() }}

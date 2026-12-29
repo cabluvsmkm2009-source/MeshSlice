@@ -60,7 +60,8 @@ export function createPrintHelpers(c: StoreApi) {
       return { fileId: '', error: '' };
     }
     try {
-      const protectIds = get().printQueue.map((q) => q.fileId);
+      const { printQueue, sendingJob } = get();
+      const protectIds = [...printQueue, ...(sendingJob ? [sendingJob] : [])].map((q) => q.fileId);
       const res = await window.api.librarySave(fileName, gcode, grams, cost, protectIds);
       if (res.ok && res.file?.id) {
         set((st) => ({ printLibrary: [res.file!, ...st.printLibrary.filter((f) => f.id !== res.file!.id)].slice(0, 200) }));

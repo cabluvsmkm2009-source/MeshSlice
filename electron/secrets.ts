@@ -65,6 +65,14 @@ async function writeFile(file: string, data: SecretFile): Promise<void> {
   await fs.rename(tmp, file);
 }
 
+// Changes run one after another: two at once would each write the list without the other's change.
+let changes: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
+  const run = changes.then(change, change);
+  changes = run.catch(() => undefined);
+  return run;
+}
+
 /** Read and decrypt all saved printer tokens. Entries that cannot be decrypted are skipped. */
 export async function loadSecrets(file: string, codec: SecretCodec): Promise<Record<string, PrinterSecrets>> {
   const raw = await readFile(file);
@@ -84,7 +92,11 @@ export async function loadSecrets(file: string, codec: SecretCodec): Promise<Rec
 }
 
 /** Save the tokens of one printer. Empty tokens remove the entry. No token is written unencrypted. */
-export async function savePrinterSecret(
+export function savePrinterSecret(file: string, codec: SecretCodec, id: string, raw: unknown): Promise<SecretSaveResult> {
+  return oneAtATime(() => saveNow(file, codec, id, raw));
+}
+
+async function saveNow(
   file: string,
   codec: SecretCodec,
   id: string,
@@ -124,7 +136,11 @@ export async function savePrinterSecret(
 }
 
 /** Delete the saved tokens of one printer. */
-export async function deletePrinterSecret(file: string, id: string): Promise<void> {
+export function deletePrinterSecret(file: string, id: string): Promise<void> {
+  return oneAtATime(() => deleteNow(file, id));
+}
+
+async function deleteNow(file: string, id: string): Promise<void> {
   const data = await readFile(file);
   if (!data[id]) return;
   delete data[id];

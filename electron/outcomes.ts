@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeErrorText, writeFileSafe } from './safe-write';
 import type { PrintOutcome, PrintOutcomeInput, PrintOutcomeListResult, PrintOutcomeSaveResult } from '../src/shared/api';
 
 const MAX_OUTCOMES = 40;
@@ -95,9 +96,7 @@ export async function saveOutcome(dir: string, input: PrintOutcomeInput): Promis
     if (!outcome) return { ok: false, error: 'The print outcome could not be saved.' };
     await fs.mkdir(dir, { recursive: true });
     const file = outcomeFile(dir, id);
-    const tmp = `${file}.part`;
-    await fs.writeFile(tmp, JSON.stringify(outcome), 'utf8');
-    await fs.rename(tmp, file);
+    await writeFileSafe(file, JSON.stringify(outcome));
     // Keep the folder bounded: remove the oldest files beyond MAX_OUTCOMES.
     const all = await readAllOutcomes(dir);
     for (const old of all.slice(MAX_OUTCOMES)) {
@@ -105,7 +104,7 @@ export async function saveOutcome(dir: string, input: PrintOutcomeInput): Promis
     }
     return { ok: true, outcome };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: writeErrorText(err) };
   }
 }
 

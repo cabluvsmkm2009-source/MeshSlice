@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeErrorText, writeFileSafe } from './safe-write';
 import type {
   LibraryFile,
   LibraryListResult,
@@ -106,12 +107,13 @@ export async function saveLibraryFile(
       cost: finiteOrNull(cost),
     };
     await fs.mkdir(dir, { recursive: true });
-    const tmpG = `${gcodePath(dir, id)}.part`;
-    await fs.writeFile(tmpG, gcode, 'utf8');
-    await fs.rename(tmpG, gcodePath(dir, id));
-    const tmpM = `${metaPath(dir, id)}.part`;
-    await fs.writeFile(tmpM, JSON.stringify(file), 'utf8');
-    await fs.rename(tmpM, metaPath(dir, id));
+    try {
+      await writeFileSafe(gcodePath(dir, id), gcode);
+      await writeFileSafe(metaPath(dir, id), JSON.stringify(file));
+    } catch (err) {
+      await fs.rm(gcodePath(dir, id), { force: true }).catch(() => undefined);
+      throw err;
+    }
     // Keep the folder bounded, but never evict a file still used by a queued job.
     const protectedIds = new Set(Array.isArray(protectIds) ? protectIds.map(cleanId).filter(Boolean) : []);
     const all = await readAllFiles(dir);
@@ -125,7 +127,7 @@ export async function saveLibraryFile(
     }
     return { ok: true, file };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: writeErrorText(err) };
   }
 }
 

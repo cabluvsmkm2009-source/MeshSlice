@@ -6,6 +6,7 @@ import { evaluateWatchdog, newWatchdogState, type WatchdogState } from '../core/
 import { type AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { keepBedClear } from '../core/farmQueue';
+import { isOtherFile } from '../core/machineMatch';
 import { notifyUser, printRefreshOnce, startPrintTimer, stopPrintTimer } from './store-print-runtime';
 import { errText, labelMachine, type JobContext, type PrintHelpers } from './store-print-shared';
 import { gramsUsed, takeFromSpool } from '../core/spools';
@@ -14,6 +15,8 @@ import { forgetFailureWatch, pauseFailedPrint, runFailureChecks } from './store-
 
 /** Latest watchdog state per printer id. */
 const watchdogs: Record<string, WatchdogState> = {};
+/** Time in which a printer must show a job it was sent. */
+const START_MS = 8000;
 /** Last progress seen per open job, for the filament of a print that stops early. */
 const lastProgress = new Map<string, number>();
 
@@ -290,6 +293,7 @@ export function createPrintActions(
           set({ printStatus: null, printerStatuses: {}, printAlerts: {}, bedClear: {} });
           return;
         }
+        const askedAt = Date.now();
         const entries = await Promise.all(
           printers.map(async (p) => {
             try {
@@ -351,11 +355,23 @@ export function createPrintActions(
             : (prevStatuses[printer.id] ?? null);
           const isActive = status.state === 'printing' || status.state === 'paused';
           const wasActive = prev?.state === 'printing' || prev?.state === 'paused';
-          const openJob = history.find(
+          let openJob = history.find(
             (j) => j.state === 'printing' && (j.printerId ? j.printerId === printer.id : j.printerName === printer.name),
           );
 
-          if (isActive && openJob) lastProgress.set(openJob.id, status.progress);
+          // First look at a print that ran when the app closed. The printer may have finished it, or have another file by now.
+          const firstLook = openJob?.restored === true && status.state !== 'offline';
+          if (openJob && firstLook) {
+            const other = isOtherFile(openJob.fileName, status.fileName);
+            const { restored: _, ...seen } = openJob;
+            const next: PrintJob = other ? { ...seen, state: 'cancelled', endedAt: now } : seen;
+            history = history.map((j) => (j.id === next.id ? next : j));
+            openJob = other ? undefined : next;
+          }
+
+          // This status can be older than the job: one slow printer holds up the answers of all.
+          const tooOld = !!openJob && openJob.startedAt >= askedAt;
+          if (isActive && openJob && !tooOld) lastProgress.set(openJob.id, status.progress);
 
           // Built-in failure checks work without Obico or any account.
           const wd = watchdogs[printer.id] ?? newWatchdogState();
@@ -414,12 +430,16 @@ export function createPrintActions(
             }
           }
 
+          // A printer needs a moment to begin. Until then it can still show the end of the print before.
+          const notYet = !!openJob && (tooOld || (!lastProgress.has(openJob.id) && now - openJob.startedAt <= START_MS));
           let ended: PrintJob['state'] | null = null;
-          if (wasActive && !isActive && status.state !== 'offline' && !status.busy) {
+          if (notYet && status.state === 'idle') {
+            // Wait for the next status.
+          } else if (wasActive && !isActive && status.state !== 'offline' && !status.busy) {
             ended = status.state === 'error' ? 'error' : status.progress >= 99 ? 'completed' : 'cancelled';
           } else if (openJob && status.state === 'error') {
             ended = 'error';
-          } else if (openJob && status.state === 'idle' && !status.busy && (status.progress >= 99 || now - openJob.startedAt > 8000)) {
+          } else if (openJob && status.state === 'idle' && !status.busy) {
             // Finished too fast for a poll to see it running, or it never started.
             ended = status.progress >= 99 ? 'completed' : 'cancelled';
           }
@@ -446,13 +466,14 @@ export function createPrintActions(
               text: `${label}: ${name} on ${printer.name}.${
                 !cur.autoDispatch || cur.printQueue.length === 0
                   ? ''
-                  : finalState === 'completed' && openJob && printer.autoClear
+                  : finalState === 'completed' && openJob && !firstLook && printer.autoClear
                     ? ' The printer clears its bed now.'
                     : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.'
               }`,
             };
             notifyUser(`${label} on ${printer.name}`, name);
-            if (finalState === 'completed' && openJob) finished.push(printer);
+            // A print that ended while the app was closed: somebody may have been at the printer since.
+            if (finalState === 'completed' && openJob && !firstLook) finished.push(printer);
           }
           // Take webcam snapshots at app level too: while printing for a fresh frame, and at the
           // end of a failed or cancelled job even when the Print dialog is closed.

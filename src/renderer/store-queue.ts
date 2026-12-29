@@ -118,7 +118,7 @@ export function createQueueActions(
         return;
       }
       // Remove the job before the upload so a poll cannot start it a second time.
-      set((cur) => ({ printQueue: cur.printQueue.filter((q) => q.id !== job.id) }));
+      set((cur) => ({ printQueue: cur.printQueue.filter((q) => q.id !== job.id), sendingJob: job }));
       const res = await deliver(printer, job.fileName, gcode, get().settings, job.grams, job.cost, job.fileId);
       if (!res.ok) {
         set((cur) => {
@@ -128,11 +128,13 @@ export function createQueueActions(
           queue.splice(idx, 0, back);
           return {
             printQueue: queue,
+            sendingJob: null,
             notice: { kind: 'error', text: res.error ?? 'The printer refused the upload.' },
           };
         });
         return;
       }
+      set({ sendingJob: null });
       if (res.handedOff) {
         set({ notice: { kind: 'info', text: `Opened "${job.fileName}" in Bambu Connect. Start the print there.` } });
         return;
@@ -148,6 +150,7 @@ export function createQueueActions(
       }));
     } finally {
       dispatching = false;
+      if (get().sendingJob) set({ sendingJob: null });
     }
   }
 

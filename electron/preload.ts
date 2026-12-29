@@ -85,6 +85,7 @@ const api: MeshSliceApi = {
   secretsLoad: () => ipcRenderer.invoke('secrets:load'),
   secretsSave: (id, secrets) => ipcRenderer.invoke('secrets:save', id, secrets),
   secretsDelete: (id) => ipcRenderer.invoke('secrets:delete', id),
+  stateStored: () => ipcRenderer.send('app:stored'),
   trayStatus: (status) => ipcRenderer.send('tray:status', status),
   outcomesList: () => ipcRenderer.invoke('outcomes:list'),
   outcomesSave: (outcome) => ipcRenderer.invoke('outcomes:save', outcome),

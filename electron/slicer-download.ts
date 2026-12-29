@@ -314,7 +314,9 @@ async function unpack(release: SlicerRelease, archive: string, dir: string, work
   }
   if (release.kind === 'zip') {
     // tar (bsdtar) reads zip files and ships with Windows 10+, macOS and Linux.
-    await run('tar', ['-xf', archive, '-C', dir]);
+    // By full path on Windows: another tar on PATH, such as the one from Git, cannot read zip files or "C:" paths.
+    const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+    await run(tar, ['-xf', archive, '-C', dir]);
     return;
   }
   // AppImage: extract the contents, so the program runs without FUSE.

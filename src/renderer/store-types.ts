@@ -382,6 +382,8 @@ export interface AppState {
   printerStatuses: Record<string, PrinterStatus>;
   /** Jobs waiting in the print queue. */
   printQueue: QueueJob[];
+  /** Queued job on its way to a printer: it left the queue and is not in the history yet. */
+  sendingJob: QueueJob | null;
   /** Start queued jobs by themselves when a printer becomes idle. */
   autoDispatch: boolean;
   /** Beds a person confirmed clear, by printer id. Used up by the next print and never saved. */

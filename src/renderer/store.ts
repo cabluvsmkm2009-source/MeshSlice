@@ -52,6 +52,7 @@ export type { ShapeKind } from './scene';
 export type { AppState, BoolOp, DirectFeature, DirectEditOp, DirectSelection, CutKeep, GizmoMode, Notice, PatternOptions, PendingXform, PlateRecord, SceneObject, Snapshot, Tool, TransformUpdate } from './store-types';
 export { PALETTE, DEG, uid, plateUid } from './store-types';
 export { pickExportModels } from './store-helpers';
+import { storedPart, storedPartChanged } from './store-stored';
 export { scheduleRecoverySave, cancelRecoverySave, flushRecoverySave, attachRecoveryAutosave } from './recovery';
 const stored = loadStoredState();
 const defaultPrinterId = PRINTER_PRESETS[0].id;
@@ -117,6 +118,7 @@ export const useStore = create<AppState>((set, get) => {
     printHistory: stored.printHistory ?? [],
     printerStatuses: {},
     printQueue: stored.printQueue ?? [],
+    sendingJob: null,
     autoDispatch: stored.autoDispatch ?? false,
     bedClear: {},
     clearing: {},
@@ -250,30 +252,7 @@ function syncPrinterPush(): void {
 // Rewrite page storage without tokens. Used after old page tokens move to the keychain.
 function scrubPageTokens(): void {
   if (typeof localStorage === 'undefined') return;
-  const s = useStore.getState();
-  saveStoredState({
-    settings: s.settings,
-    printerPreset: s.printerPreset,
-    materialPreset: s.materialPreset,
-    userPrinterPresets: s.userPrinterPresets,
-    userMaterialPresets: s.userMaterialPresets,
-    recentPrinterPresets: s.recentPrinterPresets,
-    recentProjects: s.recentProjects,
-    printers: s.printers,
-    activePrinterId: s.activePrinterId,
-    userFonts: s.userFonts,
-    textFontId: s.textFontId,
-    filamentPricePerKg: s.filamentPricePerKg,
-    printHistory: s.printHistory,
-    printQueue: s.printQueue,
-    spools: s.spools,
-    autoDispatch: s.autoDispatch,
-    openScadPath: s.openScadPath,
-    openScadParams: s.openScadParams,
-    updateFeedUrl: s.updateFeedUrl,
-    updateAutoCheck: s.updateAutoCheck,
-    setupSeen: s.setupSeen,
-  });
+  saveStoredState(storedPart(useStore.getState()));
 }
 
 if (typeof window !== 'undefined' && window.api && typeof window.api.secretsLoad === 'function') {
@@ -383,53 +362,7 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.trayStatus 
 // Save settings, presets and recent projects between starts.
 if (typeof localStorage !== 'undefined') {
   useStore.subscribe((s, prev) => {
-    if (
-      s.settings !== prev.settings ||
-      s.printerPreset !== prev.printerPreset ||
-      s.materialPreset !== prev.materialPreset ||
-      s.userPrinterPresets !== prev.userPrinterPresets ||
-      s.userMaterialPresets !== prev.userMaterialPresets ||
-      s.recentPrinterPresets !== prev.recentPrinterPresets ||
-      s.recentProjects !== prev.recentProjects ||
-      s.printers !== prev.printers ||
-      s.activePrinterId !== prev.activePrinterId ||
-      s.userFonts !== prev.userFonts ||
-      s.textFontId !== prev.textFontId ||
-      s.openScadPath !== prev.openScadPath ||
-      s.openScadParams !== prev.openScadParams ||
-      s.updateFeedUrl !== prev.updateFeedUrl ||
-      s.updateAutoCheck !== prev.updateAutoCheck ||
-      s.setupSeen !== prev.setupSeen ||
-      s.filamentPricePerKg !== prev.filamentPricePerKg ||
-      s.printHistory !== prev.printHistory ||
-      s.printQueue !== prev.printQueue ||
-      s.spools !== prev.spools ||
-      s.autoDispatch !== prev.autoDispatch
-    ) {
-      saveStoredState({
-        settings: s.settings,
-        printerPreset: s.printerPreset,
-        materialPreset: s.materialPreset,
-        userPrinterPresets: s.userPrinterPresets,
-        userMaterialPresets: s.userMaterialPresets,
-        recentPrinterPresets: s.recentPrinterPresets,
-        recentProjects: s.recentProjects,
-        printers: s.printers,
-        activePrinterId: s.activePrinterId,
-        userFonts: s.userFonts,
-        textFontId: s.textFontId,
-        filamentPricePerKg: s.filamentPricePerKg,
-        printHistory: s.printHistory,
-        printQueue: s.printQueue,
-        spools: s.spools,
-        autoDispatch: s.autoDispatch,
-        openScadPath: s.openScadPath,
-        openScadParams: s.openScadParams,
-        updateFeedUrl: s.updateFeedUrl,
-        updateAutoCheck: s.updateAutoCheck,
-        setupSeen: s.setupSeen,
-      });
-    }
+    if (storedPartChanged(s, prev)) saveStoredState(storedPart(s));
   });
 }
 

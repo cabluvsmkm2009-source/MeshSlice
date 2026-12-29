@@ -19,6 +19,8 @@ export interface PrintJob {
   localSpoolId?: string;
   /** Filament subtracted from the spool, in grams. An estimate for a stopped print. */
   usedGrams?: number;
+  /** The app started again since this print began, and has not seen the printer yet. */
+  restored?: boolean;
 }
 
 /** One job waiting in the print queue. The G-code itself is kept in the print library. */

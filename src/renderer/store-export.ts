@@ -8,7 +8,7 @@ import {
   worldSupportPaint,
 } from './scene';
 import { type AppState, type SceneObject } from './store-types';
-import { exportName, pickExportModels } from './store-helpers';
+import { exportName, ipcMessage, pickExportModels } from './store-helpers';
 import type { StoreApi } from './store-core';
 
 export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj' | 'exportModel3mf' | 'exportSelectedFiles' | 'exportModelStl' | 'exportGcode' | 'exportResinJob' | 'exportSettingsProfile'> {
@@ -29,7 +29,7 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
       const text = await build(pick.list, pick.chosen, st);
       if (text) set({ notice: { kind: 'info', text } });
     } catch (err) {
-      set({ notice: { kind: 'error', text: err instanceof Error ? err.message : failText } });
+      set({ notice: { kind: 'error', text: ipcMessage(err) || failText } });
     }
   };
   return {
@@ -108,7 +108,7 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
         const saved = await window.api.saveBinary(job.fileName, job.zip, 'zip');
         if (saved) set({ notice: { kind: 'info', text: `Saved resin job to ${saved}` } });
       } catch (err) {
-        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Could not save the resin job.' } });
+        set({ notice: { kind: 'error', text: ipcMessage(err) || 'Could not save the resin job.' } });
       }
     },
 
@@ -119,7 +119,7 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
         const saved = await window.api.exportSettings(name, exportSettingsText(st.settings));
         if (saved) set({ notice: { kind: 'info', text: `Saved settings to ${saved}` } });
       } catch (err) {
-        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
+        set({ notice: { kind: 'error', text: ipcMessage(err) } });
       }
     }
   };

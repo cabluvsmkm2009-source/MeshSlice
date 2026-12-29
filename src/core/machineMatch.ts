@@ -46,6 +46,14 @@ export function bambuJobName(fileName: string): string {
   );
 }
 
+/** True when a printer clearly shows another file than the one that was sent. Short or missing names say nothing. */
+export function isOtherFile(sent: string, shown: string): boolean {
+  if (!shown.trim() || shown.includes('~')) return false;
+  const a = bambuJobName(sent).toLowerCase();
+  const b = bambuJobName(shown).toLowerCase();
+  return !a.startsWith(b) && !b.startsWith(a);
+}
+
 function norm(name: string | undefined): string {
   return String(name ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 }

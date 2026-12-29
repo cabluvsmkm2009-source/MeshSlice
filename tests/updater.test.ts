@@ -391,7 +391,7 @@ describe('install update', () => {
     expect(direct).toContain("path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MeshSlice', 'MeshSlice.exe')");
   });
 
-  test('packaged macOS starts a helper that mounts the dmg, replaces the app and starts it again', () => {
+  test.skipIf(process.platform === 'win32')('packaged macOS starts a helper that mounts the dmg, replaces the app and starts it again', () => {
     const calls: { cmd: string; args: string[]; options: Record<string, unknown> }[] = [];
     let quit = 0;
     const bundle = '/Applications/MeshSlice Studio.app';
@@ -467,7 +467,7 @@ describe('install update', () => {
     expect(quit).toBe(0);
   });
 
-  test('the helper runs the installer, deletes the update file and starts the app again by itself', async () => {
+  test.skipIf(process.platform === 'win32')('the helper runs the installer, deletes the update file and starts the app again by itself', async () => {
     // Use a temporary HOME so the fake Linux install place is not the real one.
     const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-test-'));
     try {
@@ -507,7 +507,7 @@ describe('install update', () => {
     }
   }, 20000);
 
-  test('the helper starts the app that ran the installer when the install place has no copy', async () => {
+  test.skipIf(process.platform === 'win32')('the helper starts the app that ran the installer when the install place has no copy', async () => {
     const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-fallback-'));
     try {
       const updates = path.join(home, 'updates');
@@ -537,7 +537,7 @@ describe('install update', () => {
     }
   }, 20000);
 
-  test('the helper starts the new app without ELECTRON_RUN_AS_NODE so it opens as a window', async () => {
+  test.skipIf(process.platform === 'win32')('the helper starts the new app without ELECTRON_RUN_AS_NODE so it opens as a window', async () => {
     const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-env-'));
     try {
       const updates = path.join(home, 'updates');

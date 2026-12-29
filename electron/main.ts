@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, session, shell, Tray } from 'electron';
 import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -80,6 +80,7 @@ import {
   UpdateCheckGuard,
 } from './updater';
 import { buildPlate3mf } from './three-mf';
+import { writeFileSafe } from './safe-write';
 import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
 import { isKnownProject, rememberProject } from './project-paths';
 import { readUpdateFeedUrl, saveUpdateFeedUrl } from './update-feed';
@@ -300,6 +301,10 @@ function buildAppMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// Computers without a usable graphics card (remote desktops, virtual machines, old drivers) draw the 3D view in
+// software. Chromium calls this unsafe for web pages from strangers; this window only shows our own page.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+
 app.whenReady().then(() => {
   // Windows uses this id for desktop notifications from the background.
   app.setAppUserModelId('com.meshslice.app');
@@ -454,7 +459,7 @@ function registerIpc(): void {
       filters: [{ name: 'G-code', extensions: ['gcode'] }],
     });
     if (res.canceled || !res.filePath) return null;
-    await fs.writeFile(res.filePath, content, 'utf8');
+    await writeFileSafe(res.filePath, content);
     return res.filePath;
   });
 
@@ -471,7 +476,7 @@ function registerIpc(): void {
         filters: [{ name: label, extensions: [ext] }],
       });
       if (res.canceled || !res.filePath) return null;
-      await fs.writeFile(res.filePath, typeof data === 'string' ? data : Buffer.from(data));
+      await writeFileSafe(res.filePath, typeof data === 'string' ? data : Buffer.from(data));
       return res.filePath;
     },
   );
@@ -497,7 +502,7 @@ function registerIpc(): void {
     // OrcaSlicer reads Metadata/model_settings.config; PrusaSlicer reads Slic3r_PE_model.config.
     const engine = req?.settings?.engine === 'orca' ? 'orca' : 'prusaslicer';
     const buf = buildPlate3mf({ engine, objects, blockers: [], settings: req.settings });
-    await fs.writeFile(res.filePath, buf);
+    await writeFileSafe(res.filePath, buf);
     return res.filePath;
   });
 
@@ -527,7 +532,7 @@ function registerIpc(): void {
             break;
           }
         }
-        await fs.writeFile(target, Buffer.from(f.data));
+        await writeFileSafe(target, Buffer.from(f.data));
         count++;
       }
       return { folder, count };
@@ -544,7 +549,7 @@ function registerIpc(): void {
     });
     if (res.canceled || !res.filePath) return null;
     // Gzip compression keeps large projects with base64 meshes smaller on disk.
-    await fs.writeFile(res.filePath, Buffer.from(encodeProjectFile(content)));
+    await writeFileSafe(res.filePath, Buffer.from(encodeProjectFile(content)));
     await rememberProject(app.getPath('userData'), res.filePath);
     return res.filePath;
   });
@@ -604,7 +609,7 @@ function registerIpc(): void {
       filters: [{ name: 'Slicer settings', extensions: ['json'] }],
     });
     if (res.canceled || !res.filePath) return null;
-    await fs.writeFile(res.filePath, content, 'utf8');
+    await writeFileSafe(res.filePath, content);
     return res.filePath;
   });
 
@@ -632,6 +637,10 @@ function registerIpc(): void {
     });
     return res.response === 1;
   });
+
+  // The page keeps the queue, history and settings in its storage, and Chromium writes that to disk
+  // only now and then. Write it at once, so a crash does not lose a queued job or a running print.
+  ipcMain.on('app:stored', () => session.defaultSession.flushStorageData());
 
   // ---- Recovery copy of unsaved work ----
 

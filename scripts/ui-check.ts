@@ -2,13 +2,12 @@
 // Builds the app, starts it with a temporary data folder, checks queue, Retry, locked controls,
 // library guard, live video and keychain storage, then closes the app and removes temp files.
 // Run: bun run ui-check            (add -- --keep-shots, or -- --shots <dir>, to keep screenshots)
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectCdp, electronArgs, freePort, poll, sleep, stopElectron, type CdpEvent } from './cdp';
-import { resolveElectron } from './electron-path';
+import { appProgram, buildFirst, connectCdp, electronArgs, freePort, poll, sleep, stopElectron, type CdpEvent } from './cdp';
 import { startUiMock } from './ui-mock';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -276,9 +275,7 @@ async function waitForUi(evaluate: <T>(expr: string) => Promise<T>): Promise<voi
 }
 
 async function run(): Promise<void> {
-  console.log('Building...');
-  const build = spawnSync(process.execPath, [path.join(root, 'scripts/build.ts')], { cwd: root, stdio: 'inherit' });
-  if (build.status !== 0) throw new Error('The build failed.');
+  buildFirst(root);
 
   userData = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-ui-'));
   if (shotsArg) {
@@ -288,7 +285,7 @@ async function run(): Promise<void> {
     shotsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-ui-shots-'));
   }
   const port = await freePort();
-  const electronPath = await resolveElectron();
+  const electronPath = await appProgram();
   console.log('Starting the app...');
   child = spawn(electronPath, electronArgs(port, userData), {
     cwd: root,

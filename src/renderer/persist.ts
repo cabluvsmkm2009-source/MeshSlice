@@ -151,14 +151,18 @@ function cleanFonts(raw: unknown): FontFile[] {
 
 const JOB_STATES: PrintJob['state'][] = ['printing', 'completed', 'cancelled', 'error'];
 
-function cleanHistory(raw: unknown): PrintJob[] {
+/** A print that ran when the app closed stays open: its printer tells how it ended. */
+function cleanHistory(raw: unknown, printers: PrinterConfig[]): PrintJob[] {
   if (!Array.isArray(raw)) return [];
+  const canAsk = new Set(printers.map((p) => p.id));
   const out: PrintJob[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const j = item as Record<string, unknown>;
     if (typeof j.id !== 'string' || !j.id || typeof j.fileName !== 'string') continue;
     const state = JOB_STATES.includes(j.state as PrintJob['state']) ? (j.state as PrintJob['state']) : 'cancelled';
+    // One print for each printer, the newest. Without its printer nobody can say how a print ended.
+    const open = state === 'printing' && canAsk.delete(String(j.printerId));
     out.push({
       id: j.id,
       printerId: typeof j.printerId === 'string' ? j.printerId : '',
@@ -166,8 +170,8 @@ function cleanHistory(raw: unknown): PrintJob[] {
       fileName: j.fileName,
       startedAt: typeof j.startedAt === 'number' ? j.startedAt : 0,
       endedAt: typeof j.endedAt === 'number' ? j.endedAt : null,
-      // A job from an earlier session is not running now.
-      state: state === 'printing' ? 'cancelled' : state,
+      state: state === 'printing' && !open ? 'cancelled' : state,
+      ...(open ? { restored: true } : {}),
       grams: typeof j.grams === 'number' ? j.grams : null,
       cost: typeof j.cost === 'number' ? j.cost : null,
       ...(typeof j.spoolId === 'string' && j.spoolId.trim() ? { spoolId: j.spoolId.trim() } : {}),
@@ -238,7 +242,7 @@ export function loadStoredState(): Partial<StoredState> {
     if (typeof raw.filamentPricePerKg === 'number' && Number.isFinite(raw.filamentPricePerKg) && raw.filamentPricePerKg >= 0) {
       out.filamentPricePerKg = raw.filamentPricePerKg;
     }
-    out.printHistory = cleanHistory(raw.printHistory);
+    out.printHistory = cleanHistory(raw.printHistory, out.printers);
     out.printQueue = cleanQueue(raw.printQueue);
     out.spools = cleanSpools(raw.spools);
     if (typeof raw.autoDispatch === 'boolean') out.autoDispatch = raw.autoDispatch;
@@ -251,6 +255,17 @@ export function loadStoredState(): Partial<StoredState> {
   } catch {
     return {};
   }
+}
+
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Chromium can keep page storage in memory for minutes. Ask the main process to write it, once for a burst of changes. */
+function flushSoon(): void {
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    if (typeof window !== 'undefined') window.api?.stateStored?.();
+  }, 100);
 }
 
 export function saveStoredState(state: StoredState): void {
@@ -268,6 +283,7 @@ export function saveStoredState(state: StoredState): void {
           })
       : [];
     localStorage.setItem(KEY, JSON.stringify({ ...state, printers }));
+    flushSoon();
   } catch {
     // Storage can be full or blocked; settings simply are not kept.
   }

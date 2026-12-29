@@ -6,6 +6,8 @@ import type { AppState } from './store-types';
 // ---- Recovery copy of unsaved work ----
 
 const RECOVERY_DELAY_MS = 2500;
+/** Work without a pause is written too, this long after its first change. */
+const RECOVERY_MAX_WAIT_MS = 10_000;
 
 /** The store, set once by store.ts so this module has no import back to the store. */
 interface RecoveryStore {
@@ -19,6 +21,8 @@ export function setRecoveryStore(store: RecoveryStore): void {
   storeRef = store;
 }
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+/** Time of the first change that no copy holds yet. */
+let waitingSince = 0;
 let recoveryBusy = false;
 let recoveryAgain = false;
 let recoveryWarned = false;
@@ -51,12 +55,13 @@ export function clearRecoveryCopy(): void {
 }
 
 /** Start a recovery save after a short quiet time. The store subscription calls this on changes. */
-export function scheduleRecoverySave(delayMs: number = RECOVERY_DELAY_MS): void {
+export function scheduleRecoverySave(delayMs: number = RECOVERY_DELAY_MS, maxWaitMs: number = RECOVERY_MAX_WAIT_MS): void {
   if (recoveryTimer) clearTimeout(recoveryTimer);
+  else waitingSince = Date.now();
   recoveryTimer = setTimeout(() => {
     recoveryTimer = null;
     void writeRecoveryNow();
-  }, Math.max(0, delayMs));
+  }, Math.max(0, Math.min(delayMs, waitingSince + maxWaitMs - Date.now())));
 }
 
 /** Cancel a pending recovery save. */
@@ -107,7 +112,7 @@ export async function flushRecoverySave(): Promise<void> {
 }
 
 
-export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS): () => void {
+export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS, maxWaitMs: number = RECOVERY_MAX_WAIT_MS): () => void {
   if (!storeRef) return () => {};
   return storeRef.subscribe((s, prev) => {
     const changed =
@@ -122,7 +127,7 @@ export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS): () 
       s.configurations !== prev.configurations ||
       s.projectName !== prev.projectName;
     if (!changed) return;
-    if (s.dirty) scheduleRecoverySave(delayMs);
+    if (s.dirty) scheduleRecoverySave(delayMs, maxWaitMs);
     else if (recoveryTimer) {
       clearTimeout(recoveryTimer);
       recoveryTimer = null;

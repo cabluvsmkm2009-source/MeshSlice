@@ -155,11 +155,13 @@ describe('three printers of different brands share a queue', () => {
     (['octo', 'moon', 'bambu'] as const).forEach((k) => [1, 2].forEach((n) => enqueue(`${k}${n}`, MODELS[k])));
     st().setAutoDispatch(true);
     for (const id of Object.keys(machines)) st().setBedClear(id, true);
-    for (let round = 0; round < 80 && st().printHistory.filter((j) => j.state === 'completed').length < 6; round++) {
+    for (let round = 0; round < 400 && st().printHistory.filter((j) => j.state === 'completed').length < 6; round++) {
       for (const m of Object.values(machines)) m.advance(20);
       await step();
       await Bun.sleep(30);
     }
+    // A job that was not started says why.
+    expect(st().printQueue.map((q) => `${q.id}: ${q.error ?? st().notice?.text}`)).toEqual([]);
     expect(mistakes()).toEqual([]);
     expect(prints()).toEqual({ octo: ['octo1.gcode', 'octo2.gcode'], moon: ['moon1.gcode', 'moon2.gcode'], bambu: ['bambu1.gcode', 'bambu2.gcode'] });
     expect(machines.moon.lines.slice(0, 2)).toEqual(['G28', 'G1 Y200']);

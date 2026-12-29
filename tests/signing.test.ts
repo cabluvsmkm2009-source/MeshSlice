@@ -18,7 +18,7 @@ describe('macOS signing', () => {
     expect(macSigning({ MESHSLICE_MAC_IDENTITY: 'A', MESHSLICE_MAC_NOTARY_PROFILE: 'p' })).toEqual({ identity: 'A', profile: 'p' });
   });
 
-  test('signs inner programs before the bundles around them, and skips links and plain files', async () => {
+  test.skipIf(process.platform === 'win32')('signs inner programs before the bundles around them, and skips links and plain files', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-sign-'));
     dirs.push(dir);
     const app = path.join(dir, 'X.app');

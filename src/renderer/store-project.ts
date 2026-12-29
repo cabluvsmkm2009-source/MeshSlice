@@ -6,6 +6,7 @@ import { addRecent } from './persist';
 import { type AppState } from './store-types';
 import { clearRecoveryCopy, serializeCurrentProject } from './recovery';
 import type { StoreApi } from './store-core';
+import { ipcMessage } from './store-helpers';
 
 export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
   const { set, get, applyLoaded } = c;
@@ -37,7 +38,7 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
         });
         clearRecoveryCopy();
       } catch (err) {
-        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
+        set({ notice: { kind: 'error', text: `The project was not saved. ${ipcMessage(err)}` } });
       }
     },
 

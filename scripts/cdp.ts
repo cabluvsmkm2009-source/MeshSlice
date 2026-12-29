@@ -1,6 +1,24 @@
 // Shared DevTools and process helpers for live Electron checks (smoke and UI check).
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
+import path from 'node:path';
+import { resolveElectron } from './electron-path';
+
+/** A packaged app to check instead of the built files, for example an installed copy. */
+export const PACKAGED_APP = process.env.MESHSLICE_APP ? path.resolve(process.env.MESHSLICE_APP) : '';
+
+/** Build the app first. Skipped with --no-build (already built) and for a packaged app. */
+export function buildFirst(root: string): void {
+  if (PACKAGED_APP || process.argv.includes('--no-build')) return;
+  console.log('Building...');
+  const build = spawnSync(process.execPath, [path.join(root, 'scripts/build.ts')], { cwd: root, stdio: 'inherit' });
+  if (build.status !== 0) throw new Error('The build failed.');
+}
+
+/** Program that runs the app: the packaged app, or Electron with the built files. */
+export async function appProgram(): Promise<string> {
+  return PACKAGED_APP || resolveElectron();
+}
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -35,7 +53,9 @@ export function electronArgs(port: number, userData: string): string[] {
       : [];
   // Real macOS keychain access can stop on a permission window, for example after an Electron update.
   const macFlags = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
-  return [...linuxFlags, ...macFlags, '.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  // Extra Chromium flags, for example --disable-gpu to check a computer without a graphics card.
+  const extra = (process.env.MESHSLICE_FLAGS ?? '').split(' ').filter(Boolean);
+  return [...linuxFlags, ...macFlags, ...extra, ...(PACKAGED_APP ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
 }
 
 /** Stop the app process: SIGTERM first, SIGKILL after 5 seconds. */

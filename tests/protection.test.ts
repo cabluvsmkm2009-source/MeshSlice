@@ -58,6 +58,11 @@ describe('printer secrets in the OS keychain store', () => {
     const codec = fakeCodec();
     await savePrinterSecret(file, codec, 'p1', { apiKey: 'a', obicoToken: 'b' });
     await savePrinterSecret(file, codec, 'p2', { apiKey: 'c' });
+    // Several printers saved at the same moment: every token is kept.
+    const many = await Promise.all(['a', 'b', 'c', 'd'].map((id) => savePrinterSecret(file, codec, `many-${id}`, { apiKey: id })));
+    expect(many.every((r) => r.ok)).toBe(true);
+    expect(Object.keys(await loadSecrets(file, codec)).filter((id) => id.startsWith('many-'))).toHaveLength(4);
+    await Promise.all(['a', 'b', 'c', 'd'].map((id) => deletePrinterSecret(file, `many-${id}`)));
     expect(Object.keys(await loadSecrets(file, codec))).toEqual(['p1', 'p2']);
     const cleared = await savePrinterSecret(file, codec, 'p1', { apiKey: '', obicoToken: '' });
     expect(cleared.ok).toBe(true);

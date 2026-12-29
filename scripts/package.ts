@@ -1,7 +1,8 @@
 // Make builds of MeshSlice for Windows and Linux (x64) from macOS or Linux.
 // On macOS it also makes macOS app bundles (Apple Silicon and Intel) as a dmg and a zip.
 // Uses the official Electron archive for each target. Also makes a Windows installer (NSIS)
-// and a Linux installer (.run). Developer signing is optional: see sign-mac.ts and sign-windows.ts.
+// and a Linux installer (.run). Options: --only <id,id> makes only those targets, --out <folder> writes
+// them somewhere other than release/, --no-build packages the files that are already built. Developer signing is optional: see sign-mac.ts and sign-windows.ts.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -22,7 +23,13 @@ const electronPkg = JSON.parse(
   await fsp.readFile(path.join(root, 'node_modules/electron/package.json'), 'utf8'),
 ) as { version: string };
 const electronVersion = electronPkg.version;
-const releaseDir = path.join(root, 'release');
+const option = (flag: string): string => {
+  const at = process.argv.indexOf(flag);
+  return at >= 0 ? (process.argv[at + 1] ?? '') : '';
+};
+const only = option('--only').split(',').filter(Boolean);
+const wanted = (id: string): boolean => only.length === 0 || only.includes(id);
+const releaseDir = option('--out') ? path.resolve(option('--out')) : path.join(root, 'release');
 const stageRoot = path.join(releaseDir, '.stage');
 const cacheDir =
   process.platform === 'darwin'
@@ -346,11 +353,12 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
 }
 
 await fsp.mkdir(releaseDir, { recursive: true });
-const macIds = process.platform === 'darwin' ? ['mac-arm64', 'mac-x64'] : [];
+const macIds = (process.platform === 'darwin' ? ['mac-arm64', 'mac-x64'] : []).filter(wanted);
+const targets = TARGETS.filter((t) => wanted(t.id));
 const macZip = (id: string): string => `electron-v${electronVersion}-${id.replace('mac-', 'darwin-')}.zip`;
 // Fetch all Electron archives at once; the steps below then find them in the cache.
-await Promise.all([...TARGETS.map((t) => t.electronZip), ...macIds.map(macZip)].map(download));
-for (const t of TARGETS) await packageTarget(t);
+await Promise.all([...targets.map((t) => t.electronZip), ...macIds.map(macZip)].map(download));
+for (const t of targets) await packageTarget(t);
 if (process.platform === 'darwin') {
   for (const id of macIds) await packageMacTarget({ id, electronZip: macZip(id) });
 } else {

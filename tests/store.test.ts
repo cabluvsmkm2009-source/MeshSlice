@@ -208,10 +208,10 @@ describe('presets, flavors and persistence state', () => {
     expect(s().printerPreset).toBe('creality-k2-plus');
     expect(s().recentPrinterPresets).toEqual(['prusa-mk4', 'creality-k2-plus']);
     // At most five printers are kept.
-    for (const id of ['elegoo-mars-5-ultra', 'voron-0', 'bambu-h3c', 'elegoo-orangestorm-giga', 'flsun-v400-round-bed']) {
+    for (const id of ['bambu-x1-carbon', 'voron-0', 'bambu-h3c', 'elegoo-orangestorm-giga', 'flsun-v400-round-bed']) {
       s().applyPrinterPreset(id);
     }
-    expect(s().recentPrinterPresets).toEqual(['flsun-v400-round-bed', 'elegoo-orangestorm-giga', 'bambu-h3c', 'voron-0', 'elegoo-mars-5-ultra']);
+    expect(s().recentPrinterPresets).toEqual(['flsun-v400-round-bed', 'elegoo-orangestorm-giga', 'bambu-h3c', 'voron-0', 'bambu-x1-carbon']);
     // Custom and unknown ids add nothing.
     s().applyPrinterPreset('');
     s().applyPrinterPreset('no-such-printer');

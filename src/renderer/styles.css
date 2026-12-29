@@ -160,6 +160,38 @@ select {
   justify-content: center;
 }
 
+.print-chip {
+  gap: 6px;
+  max-width: 230px;
+}
+.print-chip-name {
+  max-width: 86px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.print-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #7d8798;
+  flex: none;
+}
+.print-chip.busy .print-dot {
+  background: #49a6ff;
+  box-shadow: 0 0 0 2px rgba(73, 166, 255, 0.25);
+}
+.print-chip.ok .print-dot {
+  background: #47c98a;
+}
+.print-chip.warn .print-dot {
+  background: #f0ad4e;
+}
+.print-chip.off .print-dot {
+  background: #7d8798;
+}
+
 /* ---------- Buttons ---------- */
 
 .btn {
@@ -1225,6 +1257,15 @@ select {
   inset: 0;
 }
 
+.marquee-box {
+  position: absolute;
+  border: 1px dashed #7dd3fc;
+  background: rgba(125, 211, 252, 0.12);
+  box-shadow: 0 0 0 1px rgba(16, 19, 25, 0.65);
+  pointer-events: none;
+  z-index: 6;
+}
+
 .toolbar {
   position: absolute;
   bottom: 18px;
@@ -2190,4 +2231,199 @@ select {
   align-items: center;
   gap: 8px;
   cursor: pointer;
+}
+
+.cad-sketch-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-sketch {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  max-height: 260px;
+  background: var(--panel-2, #f8fafc);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  touch-action: none;
+  user-select: none;
+}
+
+.cad-axis {
+  stroke: var(--border);
+  stroke-width: 0.4;
+  stroke-dasharray: 2 2;
+}
+
+.sketch-entity {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+}
+
+.sketch-entity.selected {
+  stroke: #f97316;
+  stroke-width: 2.4;
+}
+
+.cad-point {
+  fill: #ffffff;
+  stroke: #2563eb;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+
+.cad-point.fixed {
+  fill: #2563eb;
+}
+
+.cad-point.selected {
+  fill: #f97316;
+  stroke: #c2410c;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.sim-result {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  display: grid;
+  gap: 2px;
+}
+
+.sim-result.ok {
+  border-color: #16a34a;
+}
+
+.sim-result.bad {
+  border-color: #dc2626;
+}
+
+/* ---------- Pre-slice checks ---------- */
+.preflight-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.preflight-issue {
+  border: 1px solid #2d3b56;
+  border-left: 3px solid #4b5a76;
+  border-radius: 6px;
+  padding: 7px 8px;
+  background: #141b28;
+}
+.preflight-issue.thin-wall {
+  border-left-color: #f59e0b;
+}
+.preflight-issue.overhang {
+  border-left-color: #a855f7;
+}
+.preflight-issue.sharp-edge {
+  border-left-color: #22d3ee;
+}
+.preflight-issue.mesh,
+.preflight-issue.self-intersection {
+  border-left-color: #ef4444;
+}
+.preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.pf-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin: 0 2px 0 4px;
+}
+.pf-dot.thin-wall {
+  background: #f59e0b;
+}
+.pf-dot.overhang {
+  background: #a855f7;
+}
+.pf-dot.sharp-edge {
+  background: #22d3ee;
+}
+.pf-dot.bad {
+  background: #ef4444;
+}
+
+/* ---------- Slice Compare ---------- */
+.compare-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  margin: 4px 0;
+}
+.compare-table th,
+.compare-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid #243149;
+  text-align: right;
+  white-space: nowrap;
+}
+.compare-table th:first-child,
+.compare-table td:first-child {
+  text-align: left;
+  color: var(--muted);
+}
+.compare-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* ---------- Fix this print ---------- */
+.outcomes-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.outcome-record {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 1px solid #2d3b56;
+  border-radius: 6px;
+  padding: 7px 8px;
+  background: #141b28;
+}
+.outcome-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.outcome-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.outcome-frame {
+  width: 100%;
+  max-height: 150px;
+  object-fit: contain;
+  border-radius: 5px;
+  border: 1px solid #2d3b56;
+  background: #0b0f17;
 }

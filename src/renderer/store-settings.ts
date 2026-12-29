@@ -20,12 +20,13 @@ import {
 } from '../core/presets';
 import { engineForPath } from '../shared/slicer';
 import { SIM_OFF, type AppState, type Snapshot } from './store-types';
-import { clearSculptSession, sculptHistoryStep } from './store-tools';
+import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistoryStep } from './store-tools';
+import { sculptMaskedCount } from '../core/sculpt';
 import { staleSlice, withLayerClamp } from './store-helpers';
 import { worldManifold } from './scene';
 import type { StoreApi } from './store-core';
 
-export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' | 'setSettings' | 'setFlavor' | 'selectEngine' | 'undo' | 'redo' | 'applyPrinterPreset' | 'applyMaterialPreset' | 'savePrinterPreset' | 'saveMaterialPreset' | 'deletePrinterPreset' | 'deleteMaterialPreset' | 'toggleObjectCustom' | 'patchObjectSettings' | 'addHeightRange' | 'patchHeightRange' | 'removeHeightRange' | 'setMode' | 'setGizmoMode' | 'setGizmoSpeed' | 'select'> {
+export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' | 'setSettings' | 'setFlavor' | 'selectEngine' | 'undo' | 'redo' | 'applyPrinterPreset' | 'applyMaterialPreset' | 'savePrinterPreset' | 'saveMaterialPreset' | 'deletePrinterPreset' | 'deleteMaterialPreset' | 'toggleObjectCustom' | 'patchObjectSettings' | 'addHeightRange' | 'patchHeightRange' | 'removeHeightRange' | 'setMode' | 'setGizmoMode' | 'setGizmoSpeed' | 'select' | 'selectMany' | 'setSelectMode'> {
   const { set, get, snapshotOf, restoreOf, hist, editObjects, resetCoalesce } = c;
   const allPrinter = (): PrinterPreset[] => [...PRINTER_PRESETS, ...get().userPrinterPresets];
   const allMaterial = (): MaterialPreset[] => [...MATERIAL_PRESETS, ...get().userMaterialPresets];
@@ -91,6 +92,8 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
     directSelection: null,
     sketchPoints: [],
     measurePoints: [],
+    sculptLayers: activeSculptLayers(),
+    sculptMasked: activeSculptGrid() ? sculptMaskedCount(activeSculptGrid()!) : 0,
     notice: null,
   });
   return {
@@ -280,6 +283,36 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
         const obj = st.objects.find((o) => o.id === selectedId);
         if (obj) set({ pending: { position: [...obj.position] as Vec3, rotation: [0, 0, 0], scale: [1, 1, 1] } });
       }
+    },
+
+    selectMany: (ids, additive = false) => {
+      const st = get();
+      const wanted = ids.filter((id) => st.objects.some((o) => o.id === id));
+      let selectedIds: string[];
+      if (additive) {
+        selectedIds = [...st.selectedIds];
+        for (const id of wanted) {
+          if (selectedIds.includes(id)) selectedIds = selectedIds.filter((x) => x !== id);
+          else selectedIds.push(id);
+        }
+      } else {
+        selectedIds = wanted;
+      }
+      const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
+      const keepPick = Boolean(st.directSelection && selectedIds.includes(st.directSelection.objectId));
+      set({ selectedId, selectedIds, ...(keepPick ? {} : { directSelection: null }) });
+      if (st.tool && selectedId) {
+        const obj = st.objects.find((o) => o.id === selectedId);
+        if (obj) set({ pending: { position: [...obj.position] as Vec3, rotation: [0, 0, 0], scale: [1, 1, 1] } });
+      }
+    },
+
+    setSelectMode: (selectMode) => {
+      set((st) => ({
+        selectMode,
+        ...(st.tool?.kind === 'select' ? { tool: { kind: 'select' as const, mode: selectMode } } : {}),
+        directSelection: null,
+      }));
     }
   };
 }

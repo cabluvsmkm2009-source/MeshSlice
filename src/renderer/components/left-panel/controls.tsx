@@ -106,6 +106,15 @@ export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
       </svg>
     );
   }
+  if (id === 'cad') {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 20L20 4" />
+        <path d="M4 13v7h7" />
+        <circle cx="15.5" cy="8.5" r="2.5" />
+      </svg>
+    );
+  }
   if (id === 'add') {
     return (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

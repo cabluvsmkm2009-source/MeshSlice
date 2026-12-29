@@ -7,8 +7,9 @@ import {
 import { changePaint, changeSupportPaint, normalizeHex, triangleKey, type SupportPaintMode } from '../core/paint';
 import { trianglesOfManifold } from '../core/direct';
 import { analyzeMesh, meshProblemParts, solidFromTriangles } from '../core/repair';
-import { repairSummary } from './store-helpers';
-import { splitToFitBed, type BedSplitResult } from '../core/split';
+import { chooseOrientation, preflightMesh, type PreflightIssue, type PreflightReport } from '../core/preflight';
+import { cleanRotation, reflectFeature, repairSummary, replayFeatures, uniformScale } from './store-helpers';
+import { JOINT_STYLES, splitToFitBed, type BedSplitResult } from '../core/split';
 import {
   objectFromWorld,
   worldManifold,
@@ -24,12 +25,11 @@ import {
 } from './store-types';
 import {
   staleSlice,
-  stripFeatureFields,
   moveFeatureOrigin,
 } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'repairMesh' | 'mirror' | 'pattern' | 'splitParts' | 'splitForBed'> {
+export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'repairMesh' | 'runPreflight' | 'autoOrient' | 'mirror' | 'pattern' | 'splitParts' | 'splitForBed'> {
   const { set, get, hist, editObjects, replaceWorld } = c;
   const selectedObject = (): SceneObject | undefined => {
     const st = get();
@@ -42,17 +42,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           st,
           (o) => {
             if (o.id !== id) return o;
-            // A turn or a scale makes the stored picks invalid; a move shifts the base origin.
-            if (patch.rotation || patch.scale) return { ...stripFeatureFields(o), ...patch };
-            if (patch.position) {
-              const moved = moveFeatureOrigin(
-                o,
-                patch.position[0] - o.position[0],
-                patch.position[1] - o.position[1],
-                patch.position[2] - o.position[2],
-              );
-              return { ...moved, ...patch };
-            }
+            // Feature picks are stored in the object's local frame, so turn, scale and move all keep them.
             return { ...o, ...patch };
           },
           `xf:${id}`,
@@ -68,18 +58,12 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           (o) => {
             const u = map.get(o.id);
             if (!u) return o;
-            if (u.rotation || u.scale) {
-              return {
-                ...stripFeatureFields(o),
-                ...(u.position ? { position: u.position } : {}),
-                ...(u.rotation ? { rotation: u.rotation } : {}),
-                ...(u.scale ? { scale: u.scale } : {}),
-              };
-            }
-            const moved = u.position
-              ? moveFeatureOrigin(o, u.position[0] - o.position[0], u.position[1] - o.position[1], u.position[2] - o.position[2])
-              : o;
-            return { ...moved, ...(u.position ? { position: u.position } : {}) };
+            return {
+              ...o,
+              ...(u.position ? { position: u.position } : {}),
+              ...(u.rotation ? { rotation: u.rotation } : {}),
+              ...(u.scale ? { scale: u.scale } : {}),
+            };
           },
           `xf:${updates.map((u) => u.id).join(',')}`,
         ),
@@ -308,9 +292,9 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           const q = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), rad).multiply(baseQ);
           const e = new Euler().setFromQuaternion(q, 'XYZ');
           const rotation: Vec3 = [e.x * (180 / Math.PI), e.y * (180 / Math.PI), e.z * (180 / Math.PI)];
-          // A turned copy cannot keep the feature list in the base frame, so it starts fresh.
+          // Feature picks are in the local frame, so a turned copy keeps the whole feature list.
           copies.push({
-            ...stripFeatureFields(src),
+            ...src,
             id: uid(),
             name: `${src.name} ${i + 1}`,
             manifold: src.manifold,
@@ -477,7 +461,14 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         .map((n, a) => (n > 0 ? `${axisNames[a]} into ${n + 1}` : ''))
         .filter(Boolean)
         .join(', ');
-      const jointWord = opts.joint === 'pins' ? 'pins' : 'tabs';
+      const jointWord =
+        opts.joint === 'none'
+          ? ''
+          : opts.joint === 'pins'
+            ? 'pins'
+            : opts.joint === 'tabs'
+              ? 'tabs'
+              : `${(JOINT_STYLES.find((j) => j.id === opts.joint)?.label ?? opts.joint).toLowerCase()}s`;
       const jointText =
         opts.joint === 'none'
           ? 'flat cut faces'
@@ -622,9 +613,104 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       set({ notice: { kind: 'info', text: `${obj.name}: mesh repaired — ${summary}.` } });
     },
 
+    runPreflight: () => {
+      const st = get();
+      const issues: PreflightIssue[] = [];
+      let triangles = 0;
+      for (const obj of st.objects) {
+        if (!obj.visible || obj.blocker) continue;
+        const report = preflightMesh(
+          worldTrianglePositions(obj),
+          {
+            lineWidth: st.settings.lineWidth,
+            layerHeight: st.settings.layerHeight,
+            supportOverhangAngle: st.settings.supportOverhangAngle,
+            support: st.settings.support,
+            gapFill: st.settings.gapFill,
+            adhesion: st.settings.adhesion,
+            brimWidth: st.settings.brimWidth,
+          },
+          obj.id,
+          obj.name,
+        );
+        triangles += report.triangles;
+        issues.push(...report.issues);
+      }
+      const preflight: PreflightReport = {
+        ok: issues.length === 0,
+        issueCount: issues.reduce((sum, issue) => sum + issue.count, 0),
+        issues,
+        triangles,
+      };
+      set({
+        preflight,
+        preflightMarkers: issues.flatMap((issue) =>
+          issue.points.map((point) => ({ kind: issue.kind, point: [point[0], point[1], point[2]] as Vec3 })),
+        ),
+      });
+    },
+
+    autoOrient: (id) => {
+      const st = get();
+      const obj = st.objects.find((o) => o.id === id);
+      if (!obj || obj.blocker) return;
+      const choice = chooseOrientation(worldTrianglePositions(obj), st.settings.supportOverhangAngle);
+      if (!choice) {
+        set({ notice: { kind: 'error', text: 'Could not find a face to rest the model on.' } });
+        return;
+      }
+      // layFlat turns the chosen world face down and drops the model to the bed.
+      get().layFlat(id, choice.normal);
+      set({
+        notice: {
+          kind: 'info',
+          text: `${obj.name}: turned to the face with the least overhang (${Math.round(choice.overhangArea)} mm² above the bed).`,
+        },
+      });
+    },
+
     mirror: (id, axis) => {
       const obj = selectedObject();
       if (!obj || obj.id !== id) return;
+      // When the feature list is active, mirror the base and every pick in local space so the list stays editable.
+      // This is exact for no rotation (any scale) or one even scale (any turn); a turned, squashed model falls back below.
+      if (obj.base && obj.features?.length && (cleanRotation(obj) || uniformScale(obj))) {
+        try {
+          const axisVec: Vec3 = axis === 0 ? [1, 0, 0] : axis === 1 ? [0, 1, 0] : [0, 0, 1];
+          let nLocal: Vec3 = axisVec;
+          if (!cleanRotation(obj)) {
+            const q = new Quaternion().setFromEuler(
+              new Euler(obj.rotation[0] * (Math.PI / 180), obj.rotation[1] * (Math.PI / 180), obj.rotation[2] * (Math.PI / 180), 'XYZ'),
+            ).invert();
+            const v = new Vector3(axisVec[0], axisVec[1], axisVec[2]).applyQuaternion(q);
+            nLocal = [v.x, v.y, v.z];
+          }
+          const bb = obj.manifold.boundingBox();
+          const localC: Vec3 = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
+          const base = obj.base
+            .translate([-localC[0], -localC[1], -localC[2]])
+            .mirror(nLocal)
+            .translate(localC);
+          const features = obj.features.map((f) => reflectFeature(f, localC, nLocal));
+          const solid = replayFeatures(base, features);
+          if (!solid.isEmpty()) {
+            set((st) => ({
+              ...staleSlice(st),
+              ...hist(st),
+              directSelection: null,
+              objects: st.objects.map((o) => {
+                if (o.id !== id) return o;
+                const { paint: _paint, supportPaint: _supportPaint, ...rest } = o;
+                return { ...rest, manifold: solid, base, features, featureOrigin: [...o.position] as Vec3 };
+              }),
+              notice: { kind: 'info', text: 'Mirrored the model and kept its edit history.' },
+            }));
+            return;
+          }
+        } catch {
+          // Fall back to a direct world mirror below.
+        }
+      }
       const world = worldManifold(obj);
       const n: Vec3 = axis === 0 ? [-1, 0, 0] : axis === 1 ? [0, -1, 0] : [0, 0, -1];
       // Mirror around the object's own centre.

@@ -33,6 +33,16 @@ export interface ProjectObjectRecord {
   supportPaint?: { mode: 'enforce' | 'block'; stl: string }[];
   /** Binary STL of the local geometry, base64 encoded. */
   stl: string;
+  /** Box UV flag for OBJ export. */
+  uv?: 'box';
+  /** Base solid before the first direct edit (local frame), base64 STL. */
+  baseStl?: string;
+  /** Direct feature list (local frame). */
+  features?: unknown[];
+  /** Plate position when the features were last rebuilt. */
+  featureOrigin?: Vec3;
+  /** CAD sketch and operation of this object. */
+  cad?: unknown;
 }
 
 export interface ProjectPlateRecord {
@@ -44,7 +54,7 @@ export interface ProjectPlateRecord {
 
 export interface ProjectFile {
   format: 'meshslice-project';
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   savedAt: string;
   settings: PrintSettings;
   objects: ProjectObjectRecord[];
@@ -52,6 +62,11 @@ export interface ProjectFile {
   activePlate?: { id: string; name: string };
   /** Every plate other than the active one. */
   plates?: ProjectPlateRecord[];
+  /** CAD sketch and operation of the panel. */
+  sketch?: unknown;
+  cadOp?: unknown;
+  joints?: unknown[];
+  configurations?: unknown[];
 }
 
 export interface ProjectObjectInput {
@@ -70,6 +85,11 @@ export interface ProjectObjectInput {
   paint?: { color: string; positions: Float32Array }[];
   /** Support enforcer and blocker paint (local space triangles). */
   supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[];
+  uv?: string;
+  base?: Manifold;
+  features?: unknown[];
+  featureOrigin?: Vec3;
+  cad?: unknown;
 }
 
 export type LoadedProjectObject = ProjectObjectInput;
@@ -93,12 +113,20 @@ export interface LoadedProject {
   settings: PrintSettings;
   activePlate?: { id: string; name: string };
   otherPlates: LoadedPlate[];
+  sketch?: unknown;
+  cadOp?: unknown;
+  joints?: unknown[];
+  configurations?: unknown[];
 }
 
 /** Optional data for a project with more than one plate. */
 export interface ProjectExtra {
   activePlate?: { id: string; name: string };
   otherPlates?: ProjectPlateInput[];
+  sketch?: unknown;
+  cadOp?: unknown;
+  joints?: unknown[];
+  configurations?: unknown[];
 }
 
 const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
@@ -254,8 +282,40 @@ function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
           })),
         }
       : {}),
+    ...(o.uv === 'box' ? { uv: 'box' as const } : {}),
+    ...(o.base ? { baseStl: bytesToBase64(manifoldsToBinarySTL([o.base])) } : {}),
+    ...(Array.isArray(o.features) && o.features.length ? { features: o.features.map(serializeFeature) } : {}),
+    ...(o.featureOrigin ? { featureOrigin: o.featureOrigin } : {}),
+    ...(o.cad !== undefined ? { cad: o.cad } : {}),
     stl: bytesToBase64(manifoldsToBinarySTL([o.manifold])),
   };
+}
+
+/** Convert typed arrays in a feature to plain arrays so JSON keeps the values. */
+function serializeFeature(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const f = value as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...f };
+  if (ArrayBuffer.isView(f.faceTriangles)) {
+    out.faceTriangles = Array.from(f.faceTriangles as Float32Array);
+  } else if (Array.isArray(f.faceTriangles)) {
+    out.faceTriangles = f.faceTriangles;
+  }
+  return out;
+}
+
+/** Read one saved direct feature back, turning its face triangles into a Float32Array. */
+function readFeature(value: unknown): unknown | null {
+  if (!value || typeof value !== 'object') return null;
+  const f = value as Record<string, unknown>;
+  if (typeof f.id !== 'string' || typeof f.kind !== 'string' || typeof f.amount !== 'number') return null;
+  const out: Record<string, unknown> = { ...f };
+  if (Array.isArray(f.faceTriangles)) {
+    const nums = (f.faceTriangles as unknown[]).map(Number);
+    if (nums.length < 9 || !nums.every(Number.isFinite)) return null;
+    out.faceTriangles = new Float32Array(nums);
+  }
+  return out;
 }
 
 /** Save the plate, the other plates and settings as a portable project file (JSON text). */
@@ -277,6 +337,10 @@ export function serializeProject(objects: ProjectObjectInput[], settings: PrintS
           })),
         }
       : {}),
+    ...(extra?.sketch !== undefined ? { sketch: extra.sketch } : {}),
+    ...(extra?.cadOp !== undefined ? { cadOp: extra.cadOp } : {}),
+    ...(extra?.joints ? { joints: extra.joints } : {}),
+    ...(extra?.configurations ? { configurations: extra.configurations } : {}),
   };
   return JSON.stringify(file);
 }
@@ -339,6 +403,21 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
     const heightRanges = sanitizeHeightRanges(po.heightRanges);
     const paint = readPaint(po.paint);
     const supportPaint = readSupportPaint(po.supportPaint);
+    // CAD history, feature list and base solid are optional; drop them if damaged.
+    const features = Array.isArray(po.features)
+      ? (po.features.map(readFeature).filter((f: unknown) => f !== null) as unknown[])
+      : [];
+    let base: Manifold | undefined;
+    if (typeof po.baseStl === 'string') {
+      try {
+        const basePositions = stlToPositions(base64ToBytes(po.baseStl));
+        base = manifoldFromTriangles(basePositions) ?? undefined;
+      } catch {
+        base = undefined;
+      }
+    }
+    const hasHistory = !!base && features.length > 0;
+    const cad = po.cad && typeof po.cad === 'object' ? po.cad : undefined;
     objects.push({
       id,
       name: String(po.name ?? 'Object'),
@@ -353,6 +432,9 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
       ...(paint ? { paint } : {}),
       ...(supportPaint ? { supportPaint } : {}),
       ...(po.blocker === true ? { blocker: true } : {}),
+      ...(po.uv === 'box' ? { uv: 'box' } : {}),
+      ...(hasHistory ? { base, features, featureOrigin: readVec3(po.featureOrigin, [0, 0, 0]) } : {}),
+      ...(cad !== undefined ? { cad } : {}),
     });
   }
   return objects;
@@ -419,5 +501,9 @@ export function deserializeProject(text: string): LoadedProject {
     settings,
     ...(activePlate ? { activePlate } : {}),
     otherPlates,
+    ...(raw.sketch && typeof raw.sketch === 'object' ? { sketch: raw.sketch } : {}),
+    ...(raw.cadOp && typeof raw.cadOp === 'object' ? { cadOp: raw.cadOp } : {}),
+    ...(Array.isArray(raw.joints) ? { joints: raw.joints } : {}),
+    ...(Array.isArray(raw.configurations) ? { configurations: raw.configurations } : {}),
   };
 }

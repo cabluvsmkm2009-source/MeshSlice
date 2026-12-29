@@ -1402,16 +1402,17 @@ describe('printer and material presets', () => {
       }
     }
     for (const p of PRINTER_PRESETS) {
-      // Small FDM beds (Voron 0: 120 mm) and resin printers (72 mm on the short side) go below 180 mm.
-      expect(p.patch.bedX!).toBeGreaterThanOrEqual(70);
+      // The list is filament (FDM) printers only. Small FDM beds (Voron 0: 120 mm) are allowed.
+      expect(p.patch.bedX!).toBeGreaterThanOrEqual(120);
       expect(p.patch.bedY!).toBeGreaterThanOrEqual(70);
       expect(p.patch.bedZ!).toBeGreaterThanOrEqual(70);
       expect(p.patch.bedX!).toBeLessThanOrEqual(1100);
       expect(p.patch.bedY!).toBeLessThanOrEqual(1100);
       expect(p.patch.bedZ!).toBeLessThanOrEqual(1100);
       expect(p.label.endsWith(`${p.patch.bedX} × ${p.patch.bedY} × ${p.patch.bedZ}`)).toBe(true);
-      expect(p.group).toBeTruthy();
-      expect(p.label.includes('(resin, bed layout only)')).toBe(Boolean(p.resin));
+      expect(p.group).toBe('Filament');
+      expect(p.label.toLowerCase()).not.toContain('resin');
+      expect('resin' in p).toBe(false);
     }
     for (const p of MATERIAL_PRESETS) {
       expect(p.patch.nozzleTemp!).toBeGreaterThanOrEqual(180);
@@ -1425,7 +1426,7 @@ describe('printer and material presets', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('the printer list covers the plate list and marks resin printers', () => {
+  test('the printer list covers filament printers only, with no resin group', () => {
     const byId = new Map(PRINTER_PRESETS.map((p) => [p.id, p]));
     expect(PRINTER_PRESETS[0].id).toBe('generic-220');
     expect(PRINTER_PRESETS[0].label).toBe('Generic 220 × 220 × 250');
@@ -1451,55 +1452,31 @@ describe('printer and material presets', () => {
     expect(byId.get('makerbot-method')?.note).toContain('.makerbot');
     expect(byId.get('ultimaker-s5')?.note).toContain('.ufp');
     expect(byId.get('ender-3')?.note).toBeUndefined();
-    // Every built-in start template puts the prime line inside the smallest presets' beds.
-    for (const p of PRINTER_PRESETS.filter((x) => !x.resin)) {
+    // Every built-in start template puts the prime line inside the smallest beds.
+    for (const p of PRINTER_PRESETS) {
       expect(p.patch.bedX!).toBeGreaterThanOrEqual(120);
       expect(p.patch.bedY!).toBeGreaterThan(10);
     }
     expect(byId.get('flsun-v400-round-bed')?.label).toBe('FLSun V400 (Klipper, round bed) 300 × 300 × 410');
-    expect(byId.get('elegoo-mars-5-ultra')?.patch).toMatchObject({ bedX: 153, bedY: 78, bedZ: 165 });
-    expect(byId.get('elegoo-mars-5-ultra')?.label).toBe('Elegoo Mars 5 Ultra (resin, bed layout only) 153 × 78 × 165');
-    expect(byId.get('elegoo-mars-5-ultra')?.resin).toBe(true);
-    expect(byId.get('prusa-sl1s')?.label).toBe('Prusa SL1S (resin, bed layout only) 127 × 80 × 150');
-    expect(PRINTER_PRESETS.filter((p) => p.resin).length).toBe(11);
-    expect(PRINTER_PRESETS.filter((p) => !p.resin).length).toBe(130);
-    expect(byId.get('creality-k2-plus')?.resin).toBeUndefined();
+    // Resin printers are not in the list: MeshSlice makes filament G-code only. No "bed layout only" group remains.
+    expect(byId.has('elegoo-mars-5-ultra')).toBe(false);
+    expect(byId.has('prusa-sl1s')).toBe(false);
+    expect(byId.has('formlabs-form-4')).toBe(false);
+    expect(PRINTER_PRESETS.length).toBe(130);
     expect(new Set(PRINTER_PRESETS.map((p) => p.id)).size).toBe(PRINTER_PRESETS.length);
-    // Two groups only: all filament printers, then all resin printers.
-    expect([...new Set(PRINTER_PRESETS.map((p) => p.group))]).toEqual(['Filament', 'Resin (bed layout only)']);
-    expect(PRINTER_PRESETS.filter((p) => p.resin).every((p) => p.group === 'Resin (bed layout only)')).toBe(true);
-    expect(PRINTER_PRESETS.filter((p) => !p.resin).every((p) => p.group === 'Filament')).toBe(true);
-    // One block per group: Filament first, then Resin.
-    const groups = PRINTER_PRESETS.map((p) => p.group);
-    const resinAt = groups.indexOf('Resin (bed layout only)');
-    expect(resinAt).toBeGreaterThan(0);
-    expect(groups.slice(resinAt).every((g) => g === 'Resin (bed layout only)')).toBe(true);
-    expect(groups.slice(0, resinAt).every((g) => g === 'Filament')).toBe(true);
-    // Inside each group, printers are sorted by brand A to Z and each brand is one block.
-    // Same-brand rows keep their list order.
-    for (const group of ['Filament', 'Resin (bed layout only)']) {
-      const inGroup = PRINTER_PRESETS.filter((p) => p.group === group);
-      const brands = inGroup.map((p) => p.brand ?? '');
-      expect(brands.every((b) => b !== '')).toBe(true);
-      // The first entry of each brand block (after the Generic bed in Filament) sorts A to Z.
-      const blocks = brands.filter((b, i) => i === 0 || b !== brands[i - 1]);
-      const sorted = [...blocks].filter((b) => b !== 'Generic').sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-      expect(blocks.filter((b) => b !== 'Generic')).toEqual(sorted);
-      // Each brand is one block, not split in two.
-      expect(new Set(blocks).size).toBe(blocks.length);
-    }
-    // The Generic bed stays first in Filament; Voron keeps its (DIY) brand text for search.
-    const filamentIds = PRINTER_PRESETS.filter((p) => !p.resin).map((p) => p.id);
-    expect(filamentIds[0]).toBe('generic-220');
-    expect(filamentIds[1]).toBe('ankermake-m5');
+    expect([...new Set(PRINTER_PRESETS.map((p) => p.group))]).toEqual(['Filament']);
+    // Printers are sorted by brand A to Z and each brand is one block. Same-brand rows keep their list order.
+    const brands = PRINTER_PRESETS.map((p) => p.brand ?? '');
+    expect(brands.every((b) => b !== '')).toBe(true);
+    const blocks = brands.filter((b, i) => i === 0 || b !== brands[i - 1]);
+    const sorted = [...blocks].filter((b) => b !== 'Generic').sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    expect(blocks.filter((b) => b !== 'Generic')).toEqual(sorted);
+    expect(new Set(blocks).size).toBe(blocks.length);
+    // The Generic bed stays first; Voron keeps its (DIY) brand text for search.
+    const idsInOrder = PRINTER_PRESETS.map((p) => p.id);
+    expect(idsInOrder[0]).toBe('generic-220');
+    expect(idsInOrder[1]).toBe('ankermake-m5');
     expect(PRINTER_PRESETS.find((p) => p.id === 'voron-0')?.brand).toBe('Voron (DIY)');
-    expect(PRINTER_PRESETS.filter((p) => p.resin).map((p) => p.id)).toEqual([
-      'anycubic-photon-mono-m7-max', 'anycubic-photon-m3-max',
-      'elegoo-mars-5-ultra', 'elegoo-mars-3', 'elegoo-saturn-2', 'elegoo-saturn-3-ultra',
-      'formlabs-form-3', 'formlabs-form-4',
-      'phrozen-sonic-mighty-8k', 'phrozen-sonic-mini-8k',
-      'prusa-sl1s',
-    ]);
   });
 
   test('printer search matches names and brands, and recent printers sit at the top', () => {
@@ -1510,18 +1487,16 @@ describe('printer and material presets', () => {
     expect(full.options.length).toBe(PRINTER_PRESETS.length + 1);
     expect(full.matched).toBe(PRINTER_PRESETS.length);
     expect(full.options.some((p) => p.group === 'Recent')).toBe(false);
-    // The drop-down has the Filament group, then the Resin group, each in one block.
-    const resinCount = PRINTER_PRESETS.filter((p) => p.resin).length;
-    expect(full.options.slice(-resinCount).every((p) => p.group === 'Resin (bed layout only)')).toBe(true);
-    const earlier = full.options.slice(0, -resinCount).filter((p) => p.id !== '');
-    expect(earlier.length).toBe(PRINTER_PRESETS.length - resinCount);
-    expect(earlier.every((p) => p.group === 'Filament')).toBe(true);
-    // A brand search lists resin hits in the Resin group, apart from the filament hits (Elegoo: 9 filament, 4 resin).
+    // The drop-down has one group: Filament, with no resin group.
+    const presetsShown = full.options.filter((p) => p.id !== '');
+    expect(presetsShown.length).toBe(PRINTER_PRESETS.length);
+    expect(presetsShown.every((p) => p.group === 'Filament')).toBe(true);
+    // A brand search lists only filament hits (Elegoo: 9 filament printers, no resin printers).
     const elegoo = printerChoices(all, '', [], 'elegoo');
-    expect(elegoo.options.filter((p) => p.group === 'Filament').length).toBe(9);
-    expect(elegoo.options.filter((p) => p.group === 'Resin (bed layout only)').map((p) => p.id)).toEqual([
-      'elegoo-mars-5-ultra', 'elegoo-mars-3', 'elegoo-saturn-2', 'elegoo-saturn-3-ultra',
-    ]);
+    const elegooPresets = elegoo.options.filter((p) => p.id !== '');
+    expect(elegooPresets.length).toBe(9);
+    expect(elegooPresets.every((p) => p.group === 'Filament')).toBe(true);
+    expect(elegooPresets.some((p) => p.id.includes('mars') || p.id.includes('saturn'))).toBe(false);
     // Recent printers come next, newest first, once each; ids that no longer exist (a deleted user preset) are skipped.
     const withRecent = printerChoices(all, 'generic-220', ['voron-0', 'gone-id', 'voron-0', 'prusa-mk4'], '');
     expect(withRecent.options.slice(1, 3)).toEqual([
@@ -1530,18 +1505,17 @@ describe('printer and material presets', () => {
     ]);
     // Search by name or brand, with words in any order; Custom is hidden while searching.
     const prusa = printerChoices(all, 'prusa-mk4', [], 'prusa');
-    // Search finds the printer by name, so the Prusa resin printer matches too and keeps its Resin group.
     expect(prusa.matched).toBe(PRINTER_PRESETS.filter((p) => /prusa/i.test(p.label)).length);
     expect(prusa.options.length).toBe(prusa.matched);
     expect(prusa.options.every((p) => p.id !== '' && printerMatches('prusa', p))).toBe(true);
     expect(prusa.options.some((p) => p.id === 'prusa-xl')).toBe(true);
-    expect(prusa.options.find((p) => p.id === 'prusa-sl1s')?.group).toBe('Resin (bed layout only)');
+    expect(prusa.options.some((p) => p.id === 'prusa-sl1s')).toBe(false);
     expect(printerChoices(all, 'generic-220', [], '  XL   prusa ').options.map((p) => p.id)).toContain('prusa-xl');
     // Brand text still matches (Voron (DIY) is not in the label), and the group name matches too.
     expect(printerChoices(all, '', [], 'diy').options.map((p) => p.id).filter((id) => id !== '').sort()).toEqual(
       PRINTER_PRESETS.filter((p) => p.brand === 'Voron (DIY)').map((p) => p.id).sort(),
     );
-    expect(printerChoices(all, '', [], 'resin').matched).toBe(PRINTER_PRESETS.filter((p) => p.resin).length);
+    expect(printerChoices(all, '', [], 'resin').matched).toBe(0);
     expect(printerChoices(all, 'voron-0', [], 'klipper').options.map((p) => p.id).sort()).toEqual(
       PRINTER_PRESETS.filter((p) => p.patch.flavor === 'klipper').map((p) => p.id).sort(),
     );

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
 import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -20,9 +20,15 @@ import type {
   PrinterAction,
   PrinterActionResult,
   PrinterConfig,
+  PrintOutcomeInput,
+  PrintOutcomeListResult,
+  PrintOutcomeSaveResult,
+  PrinterSecrets,
   PrinterStatus,
   PrinterTestResult,
   PrinterWebcamResult,
+  SecretSaveResult,
+  TrayStatus,
   SaveFilesResult,
   SlicerDownloadInfo,
   SlicerDownloadResult,
@@ -50,6 +56,8 @@ import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recov
 import { isKnownProject, rememberProject } from './project-paths';
 import { readUpdateFeedUrl, saveUpdateFeedUrl } from './update-feed';
 import { buildMenuTemplate } from './app-menu';
+import { deletePrinterSecret, loadSecrets, savePrinterSecret, type SecretCodec } from './secrets';
+import { deleteOutcome, listOutcomes, saveOutcome } from './outcomes';
 
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 const devOrigin = isDev && process.env.VITE_DEV_SERVER_URL ? new URL(process.env.VITE_DEV_SERVER_URL).origin : '';
@@ -75,6 +83,85 @@ function isAppUrl(raw: string): boolean {
 // Set by the renderer when the plate has unsaved changes.
 let dirty = false;
 let forceClose = false;
+
+// Background printer watch and tray indicator.
+let mainWindow: BrowserWindow | null = null;
+let appTray: Tray | null = null;
+let trayStatus: TrayStatus = { printerName: '', text: '', watching: false, tone: 'off' };
+let quitting = false;
+
+// Tokens are encrypted by the OS keychain before they reach the disk. On Linux the
+// basic_text backend is refused because it is not a real keyring.
+const secretCodec: SecretCodec = {
+  available: () => {
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return false;
+      if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
+        const backend = safeStorage.getSelectedStorageBackend();
+        if (backend === 'basic_text' || backend === 'unknown') return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
+  decrypt: (data) => {
+    try {
+      return safeStorage.decryptString(Buffer.from(data, 'base64'));
+    } catch {
+      return null;
+    }
+  },
+};
+
+function secretsFile(): string {
+  return path.join(app.getPath('userData'), 'printer-secrets.json');
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function trayMenu(): Menu {
+  const state = trayStatus.watching
+    ? `${trayStatus.printerName || 'Printer'}: ${trayStatus.text || 'Watching'}`
+    : 'No printer set up';
+  return Menu.buildFromTemplate([
+    { label: state, enabled: false },
+    { type: 'separator' },
+    { label: 'Show MeshSlice Studio', click: () => showMainWindow() },
+    { label: 'Quit MeshSlice Studio', click: () => { quitting = true; app.quit(); } },
+  ]);
+}
+
+function createTray(): void {
+  if (appTray) return;
+  try {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 18, height: 18 });
+    appTray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+    appTray.setToolTip('MeshSlice Studio');
+    appTray.setContextMenu(trayMenu());
+    appTray.on('click', () => showMainWindow());
+  } catch {
+    // A tray is not available in every desktop session; the top bar still shows the state.
+    appTray = null;
+  }
+}
+
+function updateTray(status: TrayStatus): void {
+  trayStatus = status;
+  if (!appTray) return;
+  const tip = status.printerName ? `MeshSlice Studio · ${status.printerName}: ${status.text}` : 'MeshSlice Studio';
+  appTray.setToolTip(tip);
+  if (process.platform === 'darwin') {
+    appTray.setTitle(status.watching && status.tone !== 'off' && status.text ? status.text.slice(0, 12) : '');
+  }
+  appTray.setContextMenu(trayMenu());
+}
 
 function createWindow(): BrowserWindow {
   // A new window starts with a clean editor; flags from an earlier window do not carry over.
@@ -118,8 +205,19 @@ function createWindow(): BrowserWindow {
   });
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
 
+  mainWindow = win;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
   // Ask before a window with unsaved work is closed.
   win.on('close', (e) => {
+    // With a printer set up, closing the window hides it to the tray so watching goes on.
+    if (!quitting && trayStatus.watching) {
+      e.preventDefault();
+      win.hide();
+      return;
+    }
     if (forceClose || !dirty) return;
     e.preventDefault();
     const choice = dialog.showMessageBoxSync(win, {
@@ -137,6 +235,8 @@ function createWindow(): BrowserWindow {
       void clearRecovery(app.getPath('userData')).finally(() => {
         if (!win.isDestroyed()) win.close();
       });
+    } else if (quitting) {
+      quitting = false;
     }
   });
 
@@ -145,7 +245,8 @@ function createWindow(): BrowserWindow {
 
 /** Send a menu pick to the window; open one first on macOS when all windows are closed. */
 function sendMenuAction(action: MenuAction): void {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? (mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined);
+  if (win && !win.isDestroyed() && !win.isVisible()) win.show();
   if (win && !win.isDestroyed()) {
     win.webContents.send('menu:action', action);
     return;
@@ -170,7 +271,10 @@ function buildAppMenu(): void {
 }
 
 app.whenReady().then(() => {
+  // Windows uses this id for desktop notifications from the background.
+  app.setAppUserModelId('com.meshslice.app');
   registerIpc();
+  createTray();
   // The packaged macOS app uses its bundle icon; a dev start sets the dock icon from the PNG.
   if (process.platform === 'darwin' && app.dock && !app.isPackaged) {
     const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
@@ -181,10 +285,17 @@ app.whenReady().then(() => {
   void cleanUpdateParts(path.join(app.getPath('userData'), 'updates'));
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    else showMainWindow();
   });
 });
 
+app.on('before-quit', () => {
+  quitting = true;
+});
+
 app.on('window-all-closed', () => {
+  // Keep the app in the tray while it watches a printer in the background.
+  if (trayStatus.watching && !quitting) return;
   if (process.platform !== 'darwin') app.quit();
 });
 
@@ -284,11 +395,11 @@ function registerIpc(): void {
 
   ipcMain.handle(
     'dialog:saveBinary',
-    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj'): Promise<string | null> => {
+    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc'): Promise<string | null> => {
       const win = BrowserWindow.getFocusedWindow();
-      const ext = kind === 'obj' ? 'obj' : 'stl';
-      const label = ext === 'obj' ? 'OBJ' : 'STL';
-      const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj)$/i, '') || 'plate';
+      const ext = kind === 'step' ? 'step' : kind;
+      const label = ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : 'CAM G-code';
+      const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj|step|stp|svg|nc|gcode)$/i, '') || 'plate';
       const res = await dialog.showSaveDialog(win ?? undefined!, {
         title: `Export ${label}`,
         defaultPath: `${base}.${ext}`,
@@ -593,6 +704,32 @@ function registerIpc(): void {
     useSpoolman(String(url ?? ''), String(spoolId ?? ''), Number(grams)),
   );
 
+  // ---- Printer tokens in the OS keychain and the background tray indicator ----
+
+  ipcMain.handle('secrets:load', async (): Promise<Record<string, PrinterSecrets>> => loadSecrets(secretsFile(), secretCodec));
+  ipcMain.handle('secrets:save', async (_e, id: string, secrets: PrinterSecrets): Promise<SecretSaveResult> =>
+    savePrinterSecret(secretsFile(), secretCodec, String(id ?? ''), secrets),
+  );
+  ipcMain.handle('secrets:delete', async (_e, id: string): Promise<void> => deletePrinterSecret(secretsFile(), String(id ?? '')));
+  ipcMain.handle('outcomes:list', async (): Promise<PrintOutcomeListResult> => listOutcomes(path.join(app.getPath('userData'), 'outcomes')));
+  ipcMain.handle('outcomes:save', async (_e, input: PrintOutcomeInput): Promise<PrintOutcomeSaveResult> =>
+    saveOutcome(path.join(app.getPath('userData'), 'outcomes'), input),
+  );
+  ipcMain.handle('outcomes:delete', async (_e, id: string): Promise<void> =>
+    deleteOutcome(path.join(app.getPath('userData'), 'outcomes'), String(id ?? '')),
+  );
+  ipcMain.on('tray:status', (_e, raw: unknown) => {
+    if (!raw || typeof raw !== 'object') return;
+    const s = raw as Record<string, unknown>;
+    const tone = s.tone === 'ok' || s.tone === 'busy' || s.tone === 'warn' ? s.tone : 'off';
+    updateTray({
+      printerName: typeof s.printerName === 'string' ? s.printerName.slice(0, 80) : '',
+      text: typeof s.text === 'string' ? s.text.slice(0, 80) : '',
+      watching: s.watching === true,
+      tone,
+    });
+  });
+
   // ---- App updates ----
 
   const updatesDir = path.join(app.getPath('userData'), 'updates');
@@ -701,8 +838,9 @@ function registerIpc(): void {
       if (extensionError) return { ok: false, error: extensionError };
     }
     // The install closes MeshSlice and runs an installer: the user confirms it in a main-process dialog.
-    if (app.isPackaged && (process.platform === 'win32' || process.platform === 'linux')) {
+    if (app.isPackaged) {
       const win = BrowserWindow.getFocusedWindow() ?? undefined;
+      const mac = process.platform === 'darwin';
       const choice = await dialog.showMessageBox(win ?? undefined!, {
         type: 'question',
         buttons: ['Cancel', 'Install update'],
@@ -710,7 +848,9 @@ function registerIpc(): void {
         cancelId: 0,
         title: 'MeshSlice Studio',
         message: `Install MeshSlice Studio ${d.version}?`,
-        detail: `The installer was downloaded from ${d.host || 'the update feed'} and passed its SHA-256 check. MeshSlice Studio will close and start the installer.`,
+        detail: mac
+          ? `The update was downloaded from ${d.host || 'the update feed'} and passed its SHA-256 check. MeshSlice Studio will close, replace the app with the new version and start it again.`
+          : `The installer was downloaded from ${d.host || 'the update feed'} and passed its SHA-256 check. MeshSlice Studio will close and start the installer.`,
       });
       if (choice.response !== 1) {
         return { ok: false, canceled: true, error: 'The update install was canceled.' };

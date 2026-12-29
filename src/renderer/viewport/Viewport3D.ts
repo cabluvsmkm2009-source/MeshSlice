@@ -7,10 +7,22 @@ import { manifoldPositions } from '../../core/stl';
 import { SUPPORT_PAINT_COLORS } from '../../core/paint';
 import { SHAPE_DIMS, type ShapeKind } from '../scene';
 import type { Vec3 } from '../../core/types';
-import type { GizmoMode, PendingXform, SceneObject, SculptPointer, TransformUpdate } from '../store-types';
+import type { GizmoMode, PendingXform, SceneObject, SculptPointer, SelectMode, TransformUpdate } from '../store-types';
 import { syncOverlays } from './overlays';
 import { buildPreview, applyPreviewRange } from './preview';
-import { aimRay, directPickAt, layFlatPick, paintPick, pointerPoint, selectPick, type MeshLookup } from './picking';
+import {
+  aimRay,
+  directPickAt,
+  edgesInRect,
+  facesInRect,
+  layFlatPick,
+  paintPick,
+  pointerPoint,
+  selectObjectsInRect,
+  selectPick,
+  type MeshLookup,
+  type ScreenRect,
+} from './picking';
 import { disposeChildren } from './dispose';
 import { fitCamera } from './focus';
 import { applyDragSpeed, type DragStart } from './drag-speed';
@@ -106,6 +118,17 @@ export class Viewport3D {
   private bedY = 0;
   private raycaster = new THREE.Raycaster();
   private pointerDown: { x: number; y: number } | null = null;
+  /** Drag box of the Select tool, in client pixels. */
+  private marquee: {
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    additive: boolean;
+    mode: SelectMode;
+    startObjectId: string | null;
+  } | null = null;
+  private marqueeEl: HTMLDivElement;
   private resizeObs: ResizeObserver;
   private animId = 0;
   private disposed = false;
@@ -128,6 +151,10 @@ export class Viewport3D {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     container.appendChild(this.renderer.domElement);
+    this.marqueeEl = document.createElement('div');
+    this.marqueeEl.className = 'marquee-box';
+    this.marqueeEl.style.display = 'none';
+    container.appendChild(this.marqueeEl);
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.enableDamping = true;
@@ -236,6 +263,26 @@ export class Viewport3D {
   private onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
     this.pointerDown = { x: e.clientX, y: e.clientY };
+    if (this.state?.mode === 'model' && this.state.tool?.kind === 'select') {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      aimRay(this.raycaster, this.camera, rect, e.clientX, e.clientY);
+      this.marquee = {
+        startX: e.clientX,
+        startY: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+        additive: e.shiftKey || e.metaKey || e.ctrlKey,
+        mode: this.state.tool.mode,
+        startObjectId: selectPick(this.raycaster, this.state.objects, this.meshOf),
+      };
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Capture is optional; the box still works inside the canvas.
+      }
+      this.updateMarquee();
+      return;
+    }
     if (this.state?.mode === 'model' && this.state.tool?.kind === 'paint') {
       this.painting = true;
       this.paintStroke++;
@@ -275,6 +322,12 @@ export class Viewport3D {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.marquee) {
+      this.marquee.x = e.clientX;
+      this.marquee.y = e.clientY;
+      this.updateMarquee();
+      return;
+    }
     if (this.painting) this.paintAt(e);
     else if (this.sculpting) this.sculptMove(e);
     else if (this.state?.mode === 'model' && this.state.tool?.kind === 'sculpt') this.updateSculptRing(e);
@@ -385,9 +438,68 @@ export class Viewport3D {
   }
 
   private onPointerCancel = (): void => {
+    if (this.marquee) {
+      this.marquee = null;
+      this.updateMarquee();
+    }
     if (this.painting) this.endPaint();
     if (this.sculpting) this.endSculpt();
   };
+
+  /** Draw or hide the drag box of the Select tool over the view. */
+  private updateMarquee(): void {
+    const m = this.marquee;
+    if (!m) {
+      this.marqueeEl.style.display = 'none';
+      return;
+    }
+    const rect = this.container.getBoundingClientRect();
+    const left = Math.min(m.startX, m.x) - rect.left;
+    const top = Math.min(m.startY, m.y) - rect.top;
+    this.marqueeEl.style.display = 'block';
+    this.marqueeEl.style.left = `${left}px`;
+    this.marqueeEl.style.top = `${top}px`;
+    this.marqueeEl.style.width = `${Math.abs(m.x - m.startX)}px`;
+    this.marqueeEl.style.height = `${Math.abs(m.y - m.startY)}px`;
+  }
+
+  /** Select objects, faces or edges inside the finished drag box. */
+  private finishMarquee(m: NonNullable<Viewport3D['marquee']>, endX: number, endY: number): void {
+    const st = this.state;
+    if (!st || st.mode !== 'model') return;
+    const box: ScreenRect = {
+      left: Math.min(m.startX, endX),
+      top: Math.min(m.startY, endY),
+      right: Math.max(m.startX, endX),
+      bottom: Math.max(m.startY, endY),
+    };
+    const viewRect = this.renderer.domElement.getBoundingClientRect();
+    if (m.mode === 'objects') {
+      const ids = selectObjectsInRect(st.objects, this.meshOf, this.camera, viewRect, box);
+      this.callbacks.onSelectMany(ids, m.additive);
+      return;
+    }
+    if (!st.tool || st.tool.kind !== 'select') return;
+    if (m.mode === 'faces') {
+      const results = facesInRect(st.objects, this.meshOf, this.camera, viewRect, box);
+      const chosen =
+        results.find((r) => r.objectId === m.startObjectId) ??
+        results.reduce<(typeof results)[number] | null>(
+          (best, r) => (!best || r.faceIndices.length > best.faceIndices.length ? r : best),
+          null,
+        );
+      this.callbacks.onSelectFaces(chosen?.objectId ?? null, chosen?.faceIndices ?? [], m.additive);
+      return;
+    }
+    const results = edgesInRect(st.objects, this.meshOf, this.camera, viewRect, box, st.directAngle);
+    const chosen =
+      results.find((r) => r.objectId === m.startObjectId) ??
+      results.reduce<(typeof results)[number] | null>(
+        (best, r) => (!best || r.edges.length > best.edges.length ? r : best),
+        null,
+      );
+    this.callbacks.onSelectEdges(chosen?.objectId ?? null, chosen?.edges ?? [], m.additive);
+  }
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.painting) {
@@ -408,6 +520,21 @@ export class Viewport3D {
       }
       return;
     }
+    if (this.marquee) {
+      const m = this.marquee;
+      this.marquee = null;
+      this.updateMarquee();
+      try {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      } catch {
+        // Capture may already be gone.
+      }
+      if (Math.hypot(e.clientX - m.startX, e.clientY - m.startY) > 5) {
+        this.pointerDown = null;
+        this.finishMarquee(m, e.clientX, e.clientY);
+        return;
+      }
+    }
     const down = this.pointerDown;
     this.pointerDown = null;
     if (!down || e.button !== 0 || this.dragging || !this.state) return;
@@ -424,6 +551,17 @@ export class Viewport3D {
       if (pick) {
         const additive = e.shiftKey || e.metaKey || e.ctrlKey;
         this.callbacks.onDirectPick(pick.objectId, pick.faceIndex, pick.point, pick.nearEdge, additive);
+      }
+      return;
+    }
+
+    if (st.tool?.kind === 'select' && (st.tool.mode === 'faces' || st.tool.mode === 'edges')) {
+      const pick = directPickAt(this.raycaster, st.objects, this.meshOf, this.camera, rect, e.clientX, e.clientY, st.directAngle);
+      if (pick) {
+        const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+        const edgeMode = st.tool.mode === 'edges';
+        if (edgeMode && !pick.nearEdge) return;
+        this.callbacks.onDirectPick(pick.objectId, pick.faceIndex, pick.point, edgeMode, additive);
       }
       return;
     }
@@ -633,8 +771,13 @@ export class Viewport3D {
     // With sculpt, left-drag sculpts, right-drag turns the view, middle-drag pans and scroll zooms.
     const paintTool = state.tool?.kind === 'paint';
     const sculptTool = state.tool?.kind === 'sculpt';
-    this.orbit.mouseButtons.LEFT = (paintTool || sculptTool ? -1 : THREE.MOUSE.ROTATE) as unknown as THREE.MOUSE;
-    this.orbit.mouseButtons.RIGHT = (sculptTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN) as unknown as THREE.MOUSE;
+    const selectTool = state.tool?.kind === 'select';
+    if (!selectTool && this.marquee) {
+      this.marquee = null;
+      this.updateMarquee();
+    }
+    this.orbit.mouseButtons.LEFT = (paintTool || sculptTool || selectTool ? -1 : THREE.MOUSE.ROTATE) as unknown as THREE.MOUSE;
+    this.orbit.mouseButtons.RIGHT = (sculptTool || selectTool ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN) as unknown as THREE.MOUSE;
     this.orbit.mouseButtons.MIDDLE = (sculptTool ? THREE.MOUSE.PAN : THREE.MOUSE.PAN) as unknown as THREE.MOUSE;
     if (!sculptTool) this.sculptRing.visible = false;
 
@@ -1018,6 +1161,7 @@ export class Viewport3D {
       entry.material.dispose();
     }
     this.meshes.clear();
+    this.marqueeEl.remove();
     this.renderer.dispose();
     dom.remove();
   }

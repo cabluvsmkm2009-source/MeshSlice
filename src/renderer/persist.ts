@@ -174,7 +174,15 @@ export function loadStoredState(): Partial<StoredState> {
 export function saveStoredState(state: StoredState): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(KEY, JSON.stringify(state));
+    // Printer tokens live in the OS keychain (main process), never in page storage.
+    const printers = Array.isArray(state.printers)
+      ? state.printers.map((p) => {
+          const copy: PrinterConfig = { ...p, apiKey: '' };
+          delete copy.obicoToken;
+          return copy;
+        })
+      : [];
+    localStorage.setItem(KEY, JSON.stringify({ ...state, printers }));
   } catch {
     // Storage can be full or blocked; settings simply are not kept.
   }

@@ -1,21 +1,40 @@
 // Sculpt helpers: turn a solid into a voxel distance grid, build the solid back from the grid,
-// and move the grid with a few brushes. The grid stores a signed distance: positive is inside.
+// and move the grid with brushes. The grid stores a signed distance: positive is inside.
 import type { Manifold } from 'manifold-3d';
 import { getKernel } from './kernel';
 import type { Vec3 } from './types';
 
-export type SculptBrush = 'grab' | 'inflate' | 'flatten' | 'smooth' | 'pinch';
+export type SculptBrush =
+  | 'grab'
+  | 'inflate'
+  | 'flatten'
+  | 'smooth'
+  | 'pinch'
+  | 'draw'
+  | 'clay'
+  | 'crease'
+  | 'scrape'
+  | 'twist'
+  | 'texture'
+  | 'mask';
 
 export const SCULPT_BRUSHES: { id: SculptBrush; label: string }[] = [
   { id: 'grab', label: 'Grab' },
   { id: 'inflate', label: 'Inflate' },
+  { id: 'draw', label: 'Draw' },
+  { id: 'clay', label: 'Clay' },
   { id: 'flatten', label: 'Flatten' },
   { id: 'smooth', label: 'Smooth' },
   { id: 'pinch', label: 'Pinch' },
+  { id: 'crease', label: 'Crease' },
+  { id: 'scrape', label: 'Scrape' },
+  { id: 'twist', label: 'Twist' },
+  { id: 'texture', label: 'Texture' },
+  { id: 'mask', label: 'Mask' },
 ];
 
-/** Largest grid we keep in memory: about 500k cells would be too slow for live sculpting. */
-export const SCULPT_MAX_CELLS = 140_000;
+/** Largest grid we keep in memory. Higher sizes are slow, so the tool asks for a larger voxel. */
+export const SCULPT_MAX_CELLS = 1_500_000;
 
 export interface SculptGrid {
   /** Number of samples on each axis. */
@@ -26,6 +45,8 @@ export interface SculptGrid {
   voxel: number;
   /** Signed distance at each sample, positive inside. */
   values: Float32Array;
+  /** Paint mask per sample: 0 = free, 1 = fully protected from brushes. */
+  mask: Float32Array;
 }
 
 /** Input for one brush dab. All points and vectors are in plate (world) coordinates. */
@@ -37,7 +58,7 @@ export interface BrushDab {
   normal: Vec3;
   /** Brush radius in mm. */
   radius: number;
-  /** Brush strength, 0 to 1. Negative strength flips inflate and pinch. */
+  /** Brush strength, 0 to 1. Negative strength flips inflate and pinch and erases a mask. */
   strength: number;
   /** Drag vector for the grab brush, in mm. */
   delta?: Vec3;
@@ -59,7 +80,16 @@ function normalize(v: Vec3): Vec3 {
   return l > 1e-9 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 1];
 }
 
-/** Sample a solid into a voxel grid at the given voxel size (mm). */
+/** Small deterministic value noise, used by the Texture brush. */
+function noise3(x: number, y: number, z: number): number {
+  const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+  return (h - Math.floor(h)) * 2 - 1;
+}
+
+/**
+ * Sample a solid into a voxel grid at the given voxel size (mm).
+ * Slice outlines give the inside/outside test. Ray casts near the surface give the distance.
+ */
 export function sculptGridFromManifold(manifold: Manifold, voxel: number): SculptGrid {
   if (!Number.isFinite(voxel) || voxel < SCULPT_VOXEL_MIN || voxel > SCULPT_VOXEL_MAX) {
     throw new Error(`Enter a voxel size from ${SCULPT_VOXEL_MIN} to ${SCULPT_VOXEL_MAX} mm.`);
@@ -72,19 +102,118 @@ export function sculptGridFromManifold(manifold: Manifold, voxel: number): Sculp
     Math.ceil((bb.max[1] - bb.min[1] + 2 * pad) / voxel) + 1,
     Math.ceil((bb.max[2] - bb.min[2] + 2 * pad) / voxel) + 1,
   ];
-  if (dims[0] * dims[1] * dims[2] > SCULPT_MAX_CELLS) {
-    throw new Error('The voxel size is too small for this model. Use a larger voxel size.');
+  const total = dims[0] * dims[1] * dims[2];
+  if (total > SCULPT_MAX_CELLS) {
+    throw new Error(
+      `The voxel size is too small for this model: it needs ${total.toLocaleString('en-US')} cells and the limit is ${SCULPT_MAX_CELLS.toLocaleString('en-US')}. Use a larger voxel size.`,
+    );
   }
-  const far: Vec3 = [
-    origin[0] + dims[0] * voxel + pad * 4,
-    origin[1] + dims[1] * voxel + pad * 4,
-    origin[2] + dims[2] * voxel + pad * 4,
-  ];
-  const near: Vec3 = [
-    origin[0] - pad * 4,
-    origin[1] - pad * 4,
-    origin[2] - pad * 4,
-  ];
+  const [nx, ny, nz] = dims;
+  const inside = new Uint8Array(total);
+
+  // 1. Inside test from horizontal slice outlines. Even-odd fill handles holes.
+  for (let k = 0; k < nz; k++) {
+    const z = origin[2] + k * voxel;
+    if (z < bb.min[2] - 1e-6 || z > bb.max[2] + 1e-6) continue;
+    let polygons: [number, number][][] = [];
+    try {
+      const cs = manifold.slice(z);
+      polygons = cs.toPolygons();
+      cs.delete();
+    } catch {
+      polygons = [];
+    }
+    if (polygons.length === 0) continue;
+    const segs: number[] = [];
+    for (const poly of polygons) {
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        segs.push(a[0], a[1], b[0], b[1]);
+      }
+    }
+    for (let j = 0; j < ny; j++) {
+      const y = origin[1] + j * voxel;
+      const xs: number[] = [];
+      for (let s = 0; s < segs.length; s += 4) {
+        const ay = segs[s + 1];
+        const by = segs[s + 3];
+        if (ay > y !== by > y) {
+          const ax = segs[s];
+          const bx = segs[s + 2];
+          xs.push(ax + ((y - ay) * (bx - ax)) / (by - ay));
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+      const row = (k * ny + j) * nx;
+      for (let p = 0; p + 1 < xs.length; p += 2) {
+        const x0 = xs[p];
+        const x1 = xs[p + 1];
+        let i0 = Math.ceil((x0 - origin[0]) / voxel);
+        let i1 = Math.floor((x1 - origin[0]) / voxel);
+        i0 = Math.max(0, i0);
+        i1 = Math.min(nx - 1, i1);
+        for (let i = i0; i <= i1; i++) inside[row + i] = 1;
+      }
+    }
+  }
+
+  // 2. Mark a thin band of cells around the surface. Distances are exact only inside this band.
+  const band = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+  const at = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const idx = at(i, j, k);
+        const s = inside[idx];
+        let edge = false;
+        if (i === 0 || i === nx - 1 || j === 0 || j === ny - 1 || k === 0 || k === nz - 1) edge = true;
+        else if (
+          inside[idx - 1] !== s ||
+          inside[idx + 1] !== s ||
+          inside[idx - nx] !== s ||
+          inside[idx + nx] !== s ||
+          inside[idx - nx * ny] !== s ||
+          inside[idx + nx * ny] !== s
+        ) {
+          edge = true;
+        }
+        if (edge) {
+          band[idx] = 1;
+          queue[tail++] = idx;
+        }
+      }
+    }
+  }
+  const cap = 4 * voxel;
+  const layers = Math.max(1, Math.ceil(cap / voxel));
+  while (head < tail) {
+    const idx = queue[head++];
+    const d = band[idx];
+    if (d >= layers) continue;
+    const i = idx % nx;
+    const j = Math.floor(idx / nx) % ny;
+    const k = Math.floor(idx / (nx * ny));
+    const visit = (n: number) => {
+      if (band[n] === 0) {
+        band[n] = d + 1;
+        queue[tail++] = n;
+      }
+    };
+    if (i > 0) visit(idx - 1);
+    if (i < nx - 1) visit(idx + 1);
+    if (j > 0) visit(idx - nx);
+    if (j < ny - 1) visit(idx + nx);
+    if (k > 0) visit(idx - nx * ny);
+    if (k < nz - 1) visit(idx + nx * ny);
+  }
+
+  const far: Vec3 = [origin[0] + nx * voxel + pad * 4, origin[1] + ny * voxel + pad * 4, origin[2] + nz * voxel + pad * 4];
+  const near: Vec3 = [origin[0] - pad * 4, origin[1] - pad * 4, origin[2] - pad * 4];
   const span = Math.hypot(far[0] - near[0], far[1] - near[1], far[2] - near[2]);
   const dirs: Vec3[] = [
     [1, 0, 0],
@@ -94,40 +223,26 @@ export function sculptGridFromManifold(manifold: Manifold, voxel: number): Sculp
     [0, 0, 1],
     [0, 0, -1],
   ];
-  // A slightly tilted ray for the inside test, so rays do not run along box faces or edges.
-  const parityDir = normalize([1, 0.0031, 0.0047]);
-  const cap = 4 * voxel;
-  const values = new Float32Array(dims[0] * dims[1] * dims[2]);
-  const [nx, ny, nz] = dims;
   const rayEnd = (p: Vec3, d: Vec3): Vec3 => [p[0] + d[0] * span, p[1] + d[1] * span, p[2] + d[2] * span];
-  let idx = 0;
-  for (let k = 0; k < nz; k++) {
-    const z = origin[2] + k * voxel;
-    for (let j = 0; j < ny; j++) {
-      const y = origin[1] + j * voxel;
-      for (let i = 0; i < nx; i++) {
-        const p: Vec3 = [origin[0] + i * voxel, y, z];
-        let inside = false;
-        let best = Infinity;
-        for (let d = 0; d < dirs.length; d++) {
-          const dir = dirs[d];
-          const hits = manifold.rayCast(p, rayEnd(p, dir));
-          // The kernel reports each hit as a fraction of the ray segment, so scale it to mm.
-          if (hits.length > 0 && hits[0].distance * span < best) best = hits[0].distance * span;
-          if (d === 0) {
-            // Count all hits in both ways along X for the inside test.
-            inside = hits.length % 2 === 1;
-          }
-        }
-        // A point is inside when a ray from it crosses the surface an odd number of times.
-        const parity = manifold.rayCast(p, rayEnd(p, parityDir));
-        if (parity.length % 2 === 1) inside = true;
-        const dist = Math.min(best, cap);
-        values[idx++] = inside ? dist : -dist;
+  const values = new Float32Array(total);
+  for (let idx = 0; idx < total; idx++) values[idx] = inside[idx] ? cap : -cap;
+  for (let idx = 0; idx < total; idx++) {
+    if (band[idx] === 0) continue;
+    const i = idx % nx;
+    const j = Math.floor(idx / nx) % ny;
+    const k = Math.floor(idx / (nx * ny));
+    const p: Vec3 = [origin[0] + i * voxel, origin[1] + j * voxel, origin[2] + k * voxel];
+    let best = cap;
+    for (const dir of dirs) {
+      const hits = manifold.rayCast(p, rayEnd(p, dir));
+      if (hits.length > 0) {
+        const dist = hits[0].distance * span;
+        if (dist < best) best = dist;
       }
     }
+    values[idx] = inside[idx] ? Math.min(cap, best) : -Math.min(cap, best);
   }
-  return { dims, origin, voxel, values };
+  return { dims, origin, voxel, values, mask: new Float32Array(total) };
 }
 
 /** Read the grid at a world point with three-way (trilinear) blending. */
@@ -215,9 +330,14 @@ function regionValue(grid: SculptGrid, region: Region, i: number, j: number, k: 
   return grid.values[(k * ny + j) * nx + i];
 }
 
+/** Free mask factor at an index: 1 = free, 0 = fully masked. */
+function freeAt(grid: SculptGrid, idx: number): number {
+  return 1 - (grid.mask[idx] ?? 0);
+}
+
 /**
  * Apply one brush dab to the grid in place. Returns true when the grid changed.
- * Values are clamped to a small band around the surface; far samples only keep their sign.
+ * Masked cells keep their shape; the Mask brush changes the mask itself.
  */
 export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
   const brush = dab.brush;
@@ -231,6 +351,7 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
   const delta: Vec3 = dab.delta ? [dab.delta[0], dab.delta[1], dab.delta[2]] : [0, 0, 0];
   if (brush === 'grab' && Math.hypot(delta[0], delta[1], delta[2]) < 1e-6) return false;
   if (strength === 0) return false;
+  if (!grid.mask || grid.mask.length !== grid.values.length) grid.mask = new Float32Array(grid.values.length);
   const reach = radius + (brush === 'grab' ? Math.hypot(delta[0], delta[1], delta[2]) : 0);
   const lo: [number, number, number] = [0, 0, 0];
   const hi: [number, number, number] = [0, 0, 0];
@@ -248,9 +369,31 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
   };
   let changed = false;
 
-  if (brush === 'grab' || brush === 'pinch') {
+  if (brush === 'mask') {
+    for (let k = lo[2]; k <= hi[2]; k++) {
+      const pz = grid.origin[2] + k * v;
+      for (let j = lo[1]; j <= hi[1]; j++) {
+        const py = grid.origin[1] + j * v;
+        for (let i = lo[0]; i <= hi[0]; i++) {
+          const px = grid.origin[0] + i * v;
+          const f = falloff(Math.hypot(px - center[0], py - center[1], pz - center[2]));
+          if (f <= 0) continue;
+          const idx = idxOf(i, j, k);
+          const old = grid.mask[idx];
+          const next = Math.max(0, Math.min(1, old + Math.sign(strength) * Math.abs(strength) * 0.9 * f));
+          if (Math.abs(next - old) > 1e-4) {
+            grid.mask[idx] = next;
+            changed = true;
+          }
+        }
+      }
+    }
+    return changed;
+  }
+
+  if (brush === 'grab' || brush === 'pinch' || brush === 'twist') {
     // Warp: move the surface by resampling the old grid at shifted positions.
-    const shift = brush === 'grab' ? Math.ceil(Math.hypot(delta[0], delta[1], delta[2]) / v) + 1 : 1;
+    const shift = brush === 'grab' ? Math.ceil(Math.hypot(delta[0], delta[1], delta[2]) / v) + 1 : 2;
     const rLo: [number, number, number] = [Math.max(0, lo[0] - shift), Math.max(0, lo[1] - shift), Math.max(0, lo[2] - shift)];
     const rHi: [number, number, number] = [Math.min(nx - 1, hi[0] + shift), Math.min(ny - 1, hi[1] + shift), Math.min(nz - 1, hi[2] + shift)];
     const region = copyRegion(grid, rLo, rHi);
@@ -263,15 +406,35 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
           const rel: Vec3 = [px - center[0], py - center[1], pz - center[2]];
           const f = falloff(Math.hypot(rel[0], rel[1], rel[2]));
           if (f <= 0) continue;
+          const atIdx = idxOf(i, j, k);
+          const free = freeAt(grid, atIdx);
+          if (free <= 0) continue;
           let disp: Vec3;
           if (brush === 'grab') {
-            // Strength scales how far the brush pulls: 1 follows the pointer, below 1 moves less.
-            const pull = f * strength;
+            const pull = f * strength * free;
             disp = [delta[0] * pull, delta[1] * pull, delta[2] * pull];
+          } else if (brush === 'twist') {
+            const along = dot(rel, normal);
+            const tang: Vec3 = [rel[0] - normal[0] * along, rel[1] - normal[1] * along, rel[2] - normal[2] * along];
+            const angle = strength * 0.8 * f * free;
+            const c = Math.cos(angle);
+            const s = Math.sin(angle);
+            const nxv: Vec3 = [
+              normal[1] * tang[2] - normal[2] * tang[1],
+              normal[2] * tang[0] - normal[0] * tang[2],
+              normal[0] * tang[1] - normal[1] * tang[0],
+            ];
+            const nd = dot(normal, tang) * (1 - c);
+            const rotated: Vec3 = [
+              tang[0] * c + nxv[0] * s + normal[0] * nd,
+              tang[1] * c + nxv[1] * s + normal[1] * nd,
+              tang[2] * c + nxv[2] * s + normal[2] * nd,
+            ];
+            disp = [rotated[0] - tang[0], rotated[1] - tang[1], rotated[2] - tang[2]];
           } else {
             const along = dot(rel, normal);
             const tang: Vec3 = [rel[0] - normal[0] * along, rel[1] - normal[1] * along, rel[2] - normal[2] * along];
-            const k2 = strength * 0.45 * f;
+            const k2 = strength * 0.45 * f * free;
             disp = [-tang[0] * k2, -tang[1] * k2, -tang[2] * k2];
           }
           const sx = i - disp[0] / v;
@@ -292,7 +455,6 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
           const c0 = c00 * (1 - fy) + c10 * fy;
           const c1 = c01 * (1 - fy) + c11 * fy;
           const next = Math.max(-cap, Math.min(cap, c0 * (1 - fz) + c1 * fz));
-          const atIdx = idxOf(i, j, k);
           if (Math.abs(next - grid.values[atIdx]) > 1e-6) {
             grid.values[atIdx] = next;
             changed = true;
@@ -321,11 +483,13 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
           const px = grid.origin[0] + i * v;
           const f = falloff(Math.hypot(px - center[0], py - center[1], pz - center[2]));
           if (f <= 0) continue;
+          const atIdx = idxOf(i, j, k);
+          const free = freeAt(grid, atIdx);
+          if (free <= 0) continue;
           const avg =
             (at(i + 1, j, k) + at(i - 1, j, k) + at(i, j + 1, k) + at(i, j - 1, k) + at(i, j, k + 1) + at(i, j, k - 1)) / 6;
-          const atIdx = idxOf(i, j, k);
           const old = grid.values[atIdx];
-          const next = Math.max(-cap, Math.min(cap, old + (avg - old) * Math.abs(strength) * 0.9 * f));
+          const next = Math.max(-cap, Math.min(cap, old + (avg - old) * Math.abs(strength) * 0.9 * f * free));
           if (Math.abs(next - old) > 1e-6) {
             grid.values[atIdx] = next;
             changed = true;
@@ -346,14 +510,31 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
         const f = falloff(Math.hypot(rel[0], rel[1], rel[2]));
         if (f <= 0) continue;
         const atIdx = idxOf(i, j, k);
+        const free = freeAt(grid, atIdx);
+        if (free <= 0) continue;
         const old = grid.values[atIdx];
+        const plane = -dot(rel, normal);
         let next: number;
         if (brush === 'inflate') {
-          next = old + strength * 0.55 * v * f;
+          next = old + strength * 0.55 * v * f * free;
+        } else if (brush === 'draw') {
+          next = old + strength * 0.9 * v * f * free;
+        } else if (brush === 'crease') {
+          next = old - strength * 0.9 * v * f * f * free;
+        } else if (brush === 'clay') {
+          // Press toward the brush plane, then build up a small layer.
+          const w = Math.min(1, Math.abs(strength) * 0.75 * f * free);
+          next = old + (plane - old) * w + strength * 0.3 * v * f * free;
+        } else if (brush === 'scrape') {
+          // Cut only the parts that stick out past the tangent plane.
+          const w = Math.min(1, Math.abs(strength) * 0.85 * f * free);
+          next = old > plane ? old + (plane - old) * w : old;
+        } else if (brush === 'texture') {
+          const n = noise3(px / Math.max(0.5, v * 1.8), py / Math.max(0.5, v * 1.8), pz / Math.max(0.5, v * 1.8));
+          next = old + strength * 0.55 * v * f * free * (n * 0.85 + 0.15);
         } else {
           // Flatten: pull the distance field toward the tangent plane at the brush centre.
-          const plane = -dot(rel, normal);
-          const w = Math.min(1, Math.abs(strength) * 0.8 * f);
+          const w = Math.min(1, Math.abs(strength) * 0.8 * f * free);
           next = old + (plane - old) * w;
         }
         next = Math.max(-cap, Math.min(cap, next));
@@ -372,4 +553,77 @@ export function sculptGridInsideCount(grid: SculptGrid): number {
   let n = 0;
   for (let i = 0; i < grid.values.length; i++) if (grid.values[i] > 0) n++;
   return n;
+}
+
+/** Number of samples with any mask on them. */
+export function sculptMaskedCount(grid: SculptGrid): number {
+  let n = 0;
+  for (let i = 0; i < grid.mask.length; i++) if (grid.mask[i] > 0.01) n++;
+  return n;
+}
+
+/** Remove all mask paint. */
+export function clearSculptMask(grid: SculptGrid): void {
+  grid.mask.fill(0);
+}
+
+/** Swap masked and unmasked areas. */
+export function invertSculptMask(grid: SculptGrid): void {
+  for (let i = 0; i < grid.mask.length; i++) grid.mask[i] = Math.max(0, Math.min(1, 1 - grid.mask[i]));
+}
+
+/** Copy a mask from one grid to another grid (used after a voxel remesh). */
+export function resampleSculptMask(from: SculptGrid, to: SculptGrid): void {
+  const [nx, ny, nz] = from.dims;
+  const [tx, ty, tz] = to.dims;
+  const sample = (p: Vec3): number => {
+    const gx = (p[0] - from.origin[0]) / from.voxel;
+    const gy = (p[1] - from.origin[1]) / from.voxel;
+    const gz = (p[2] - from.origin[2]) / from.voxel;
+    if (gx < 0 || gy < 0 || gz < 0 || gx > nx - 1 || gy > ny - 1 || gz > nz - 1) return 0;
+    const i0 = Math.min(nx - 2, Math.max(0, Math.floor(gx)));
+    const j0 = Math.min(ny - 2, Math.max(0, Math.floor(gy)));
+    const k0 = Math.min(nz - 2, Math.max(0, Math.floor(gz)));
+    const fx = gx - i0;
+    const fy = gy - j0;
+    const fz = gz - k0;
+    const at = (i: number, j: number, k: number) => from.mask[(k * ny + j) * nx + i];
+    const c00 = at(i0, j0, k0) * (1 - fx) + at(i0 + 1, j0, k0) * fx;
+    const c10 = at(i0, j0 + 1, k0) * (1 - fx) + at(i0 + 1, j0 + 1, k0) * fx;
+    const c01 = at(i0, j0, k0 + 1) * (1 - fx) + at(i0 + 1, j0, k0 + 1) * fx;
+    const c11 = at(i0, j0 + 1, k0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1, k0 + 1) * fx;
+    const c0 = c00 * (1 - fy) + c10 * fy;
+    const c1 = c01 * (1 - fy) + c11 * fy;
+    return c0 * (1 - fz) + c1 * fz;
+  };
+  let idx = 0;
+  for (let k = 0; k < tz; k++) {
+    const z = to.origin[2] + k * to.voxel;
+    for (let j = 0; j < ty; j++) {
+      const y = to.origin[1] + j * to.voxel;
+      for (let i = 0; i < tx; i++) {
+        to.mask[idx++] = sample([to.origin[0] + i * to.voxel, y, z]);
+      }
+    }
+  }
+}
+
+/** Mirror a dab across a plane through center, normal to the chosen axis. */
+export function mirrorDab(dab: BrushDab, axis: 0 | 1 | 2, center: Vec3): BrushDab {
+  const point = (p: Vec3): Vec3 => {
+    const q: Vec3 = [p[0], p[1], p[2]];
+    q[axis] = 2 * center[axis] - q[axis];
+    return q;
+  };
+  const vector = (v: Vec3): Vec3 => {
+    const q: Vec3 = [v[0], v[1], v[2]];
+    q[axis] = -q[axis];
+    return q;
+  };
+  return {
+    ...dab,
+    center: point(dab.center),
+    normal: vector(dab.normal),
+    ...(dab.delta ? { delta: vector(dab.delta) } : {}),
+  };
 }

@@ -96,7 +96,8 @@ describe('voxel remesh', () => {
     } catch (err) {
       message = err instanceof Error ? err.message : '';
     }
-    expect(message).toBe('The voxel size is too small for this model. Use a larger voxel size.');
+    expect(message).toContain('The voxel size is too small for this model');
+    expect(message).toContain('1,500,000');
     // A larger voxel for the same model fits.
     const grid = sculptGridFromManifold(big, 4);
     expect(grid.values.length).toBeLessThanOrEqual(SCULPT_MAX_CELLS);
@@ -355,11 +356,13 @@ describe('store: sculpt mode', () => {
     expect(useStore.getState().notice?.text).toBe('Select one model first, then start sculpt.');
 
     useStore.getState().addShape('box');
+    // A 90 mm box at 0.5 mm needs about 180^3 cells: more than the 1,500,000 cell limit.
+    useStore.getState().updateTransform(useStore.getState().selectedId!, { scale: [3, 3, 3] });
     useStore.getState().setSculptVoxel(0.5);
-    // A 30 mm box at 0.5 mm needs about 67^3 cells: more than the grid limit.
     useStore.getState().startTool({ kind: 'sculpt' });
     expect(useStore.getState().tool).toBeNull();
-    expect(useStore.getState().notice?.text).toBe('The voxel size is too small for this model. Use a larger voxel size.');
+    expect(useStore.getState().notice?.text).toContain('The voxel size is too small for this model');
+    expect(useStore.getState().notice?.text).toContain('1,500,000');
   });
 
   test('brush settings stay in range and stop sculpt clears the session', () => {

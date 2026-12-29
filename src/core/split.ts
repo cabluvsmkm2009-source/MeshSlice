@@ -8,13 +8,16 @@ type Axis = 0 | 1 | 2;
 type Pt = [number, number];
 type Poly = Pt[];
 
-/** How two neighbor parts join at a cut: flat faces, round pins, or square tabs. */
-export type JointStyle = 'none' | 'pins' | 'tabs';
+/** How two neighbor parts join at a cut: flat faces, pins, tabs, plugs, dowels or snap pins. */
+export type JointStyle = 'none' | 'pins' | 'tabs' | 'plug' | 'dowel' | 'snap';
 
 export const JOINT_STYLES: { id: JointStyle; label: string; title: string }[] = [
   { id: 'none', label: 'Flat', title: 'Plain cut faces. Glue the parts together.' },
   { id: 'pins', label: 'Pins', title: 'Round pins in one part fit into matching holes in the other part.' },
   { id: 'tabs', label: 'Tabs', title: 'Square tabs in one part fit into matching slots in the other part.' },
+  { id: 'plug', label: 'Plug', title: 'A plug with a collar in one part fits a hole in the other part.' },
+  { id: 'dowel', label: 'Dowel', title: 'Loose round dowels join holes in both parts. Each dowel is printed as an extra part.' },
+  { id: 'snap', label: 'Snap', title: 'A pin with a round snap head in one part fits a matching cavity in the other part.' },
 ];
 
 export interface BedSplitOptions {
@@ -186,7 +189,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   const bb = solid.boundingBox();
   const size: [number, number, number] = [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]];
   const bed: [number, number, number] = [opts.bedX, opts.bedY, opts.bedZ];
-  const reserve = joint === 'pins' ? pinDepthMax : joint === 'tabs' ? tabDepthMax : 0;
+  const reserve = joint === 'tabs' ? tabDepthMax : joint === 'none' ? 0 : pinDepthMax;
 
   const dims: [number, number, number] = [1, 1, 1];
   const capacity: [number, number, number] = [bed[0], bed[1], bed[2]];
@@ -264,6 +267,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   }
 
   let joints = 0;
+  const looseDowels: Manifold[] = [];
   if (joint !== 'none') {
     for (const a of AXES) {
       const planes = cuts[a];
@@ -296,31 +300,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
             const [cLo, cHi] = cellRange(c, ic);
             const rect = planeRect(a, bLo, bHi, cLo, cHi);
 
-            if (joint === 'pins') {
-              const depth = Math.min(pinDepthMax, 0.4 * thick);
-              const radius = Math.min(pinRadiusMax, 0.4 * thick);
-              if (depth < 1 || radius < 0.5) continue;
-              const pts = jointPoints(polys, rect, Math.max(pinSpacing, radius * 2 + 4), radius + gap + 1);
-              for (const [u, v] of pts) {
-                const p = planeToWorld(a, cut, u, v);
-                // Pin from the low part, centred on the cut plane: it reaches `depth` into the high part.
-                const pin = cylinderAlong(a, 2 * depth, radius).translate(p);
-                const nextLo: Manifold = lo.add(pin);
-                pin.delete();
-                lo.delete();
-                lo = nextLo;
-                // Matching hole in the high part, with the gap all around and at the bottom.
-                const holeHeight = depth + gap + 1;
-                const holeCentre: Vec3 = [p[0], p[1], p[2]];
-                holeCentre[a] += (depth + gap - 1) / 2;
-                const hole = cylinderAlong(a, holeHeight, radius + gap).translate(holeCentre);
-                const nextHi: Manifold = hi.subtract(hole);
-                hole.delete();
-                hi.delete();
-                hi = nextHi;
-                joints++;
-              }
-            } else {
+            if (joint === 'tabs') {
               const depth = Math.min(tabDepthMax, 0.4 * thick);
               if (depth < 1) continue;
               const pts = jointPoints(polys, rect, Math.max(tabSpacing, tabWidth + 6), Math.max(tabWidth, tabHeight) / 2 + gap + 1);
@@ -350,6 +330,97 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
                 hi = nextHi;
                 joints++;
               }
+            } else {
+              // Round family: pins, plugs, dowels and snap pins share the shaft size and spacing.
+              const depth = Math.min(pinDepthMax, 0.4 * thick);
+              const radius = Math.min(pinRadiusMax, 0.4 * thick);
+              if (depth < 1 || radius < 0.5) continue;
+              const collarRadius = joint === 'plug' ? radius * 1.4 : radius;
+              const headRadius = joint === 'snap' ? radius * 1.3 : radius;
+              const outer = Math.max(collarRadius, headRadius, radius);
+              const pts = jointPoints(polys, rect, Math.max(pinSpacing, outer * 2 + 4), outer + gap + 1);
+              for (const [u, v] of pts) {
+                const p = planeToWorld(a, cut, u, v);
+                if (joint === 'dowel') {
+                  // Matching blind holes in both parts, and a loose dowel that spans the cut.
+                  const holeHeight = depth + gap + 1;
+                  const loCentre: Vec3 = [p[0], p[1], p[2]];
+                  loCentre[a] -= (depth + gap - 1) / 2;
+                  const lowHole = cylinderAlong(a, holeHeight, radius + gap).translate(loCentre);
+                  const nextLoD: Manifold = lo.subtract(lowHole);
+                  lowHole.delete();
+                  lo.delete();
+                  lo = nextLoD;
+                  const hiCentre: Vec3 = [p[0], p[1], p[2]];
+                  hiCentre[a] += (depth + gap - 1) / 2;
+                  const highHole = cylinderAlong(a, holeHeight, radius + gap).translate(hiCentre);
+                  const nextHiD: Manifold = hi.subtract(highHole);
+                  highHole.delete();
+                  hi.delete();
+                  hi = nextHiD;
+                  const dowel = cylinderAlong(a, Math.max(1, 2 * depth - gap), radius).translate(p);
+                  looseDowels.push(dowel);
+                  joints++;
+                  continue;
+                }
+                // Shaft from the low part into the high part, as a round pin.
+                const pin = cylinderAlong(a, 2 * depth, radius).translate(p);
+                let nextLo: Manifold = lo.add(pin);
+                pin.delete();
+                if (joint === 'plug') {
+                  // A wider collar starts at the cut face on the low part and sits in the high part's counterbore.
+                  const collarHeight = Math.max(0.8, Math.min(depth * 0.4, 2));
+                  const collarCentre: Vec3 = [p[0], p[1], p[2]];
+                  collarCentre[a] += collarHeight / 2;
+                  const collar = cylinderAlong(a, collarHeight, collarRadius).translate(collarCentre);
+                  const withCollar: Manifold = nextLo.add(collar);
+                  collar.delete();
+                  nextLo.delete();
+                  nextLo = withCollar;
+                } else if (joint === 'snap') {
+                  // A round head near the tip springs into a matching cavity in the high part.
+                  const headCentre: Vec3 = [p[0], p[1], p[2]];
+                  headCentre[a] += depth * 0.75;
+                  const head = Manifold.sphere(headRadius, 16).translate(headCentre);
+                  const withHead: Manifold = nextLo.add(head);
+                  head.delete();
+                  nextLo.delete();
+                  nextLo = withHead;
+                }
+                lo.delete();
+                lo = nextLo;
+                // Matching hole in the high part, with the gap all around and at the bottom.
+                const holeHeight = depth + gap + 1;
+                const holeCentre: Vec3 = [p[0], p[1], p[2]];
+                holeCentre[a] += (depth + gap - 1) / 2;
+                const hole = cylinderAlong(a, holeHeight, radius + gap).translate(holeCentre);
+                let nextHi: Manifold = hi.subtract(hole);
+                hole.delete();
+                if (joint === 'plug') {
+                  // Counterbore in the high part for the collar, with clearance at the top and around the side.
+                  const collarHeight = Math.max(0.8, Math.min(depth * 0.4, 2));
+                  const cbHeight = collarHeight + gap + 1;
+                  const cbCentre: Vec3 = [p[0], p[1], p[2]];
+                  cbCentre[a] += (cbHeight - 1) / 2;
+                  const cb = cylinderAlong(a, cbHeight, collarRadius + gap).translate(cbCentre);
+                  const cutHiP: Manifold = nextHi.subtract(cb);
+                  cb.delete();
+                  nextHi.delete();
+                  nextHi = cutHiP;
+                }
+                if (joint === 'snap') {
+                  const cavityCentre: Vec3 = [p[0], p[1], p[2]];
+                  cavityCentre[a] += depth * 0.75;
+                  const cavity = Manifold.sphere(headRadius + gap, 16).translate(cavityCentre);
+                  const cutHi: Manifold = nextHi.subtract(cavity);
+                  cavity.delete();
+                  nextHi.delete();
+                  nextHi = cutHi;
+                }
+                hi.delete();
+                hi = nextHi;
+                joints++;
+              }
             }
             cells[lowIdx] = lo;
             cells[highIdx] = hi;
@@ -359,7 +430,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
     }
   }
 
-  const pieces = cells.filter((m): m is Manifold => m !== null);
+  const pieces = [...cells.filter((m): m is Manifold => m !== null), ...looseDowels];
   if (pieces.length === 0) throw new Error('The split left no parts. The model may be empty.');
   return { pieces, cuts: [cuts[0].length, cuts[1].length, cuts[2].length], joints, fits: false, size };
 }

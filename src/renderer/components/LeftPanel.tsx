@@ -8,7 +8,12 @@ import { CalibrationSection, PartsSection, ShapeSection, SvgSection, TextSection
 import { ObjectsSection, PlatesSection, SelectionSection } from './left-panel/SceneSections';
 import { ToolsSection } from './left-panel/ToolsSection';
 import { EditModelSection } from './left-panel/EditModelSection';
+import { PreflightSection } from './left-panel/PreflightSection';
+import { CompareSection } from './left-panel/CompareSection';
+import { OutcomesSection } from './left-panel/OutcomesSection';
 import { HeightRangesSection, ObjectSettingsSection } from './left-panel/SubSections';
+import { CadSection } from './left-panel/CadSection';
+import { AssemblySection, ConfigsSection, DrawingSection, GenerativeSection, SimulationSection } from './left-panel/ExtraSections';
 
 export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const selectedId = useStore((s) => s.selectedId);
@@ -108,9 +113,18 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         <SelectionSection active={openItem === 'selection'} />
         <ToolsSection active={openItem === 'tools'} />
         <EditModelSection active={openItem === 'edit-model'} />
+        <PreflightSection active={openItem === 'preflight'} />
+        <CompareSection active={openItem === 'compare'} />
+        <OutcomesSection active={openItem === 'fix-print'} />
         {openItem === 'features' && <FeatureSection />}
         <ObjectSettingsSection active={openItem === 'object-settings'} />
         <HeightRangesSection active={openItem === 'height-ranges'} />
+        {openItem === 'cad' && <CadSection />}
+        {openItem === 'assembly' && <AssemblySection />}
+        {openItem === 'configs' && <ConfigsSection />}
+        {openItem === 'drawing' && <DrawingSection />}
+        {openItem === 'simulation' && <SimulationSection />}
+        {openItem === 'generative' && <GenerativeSection />}
       </div>
     </aside>
   );

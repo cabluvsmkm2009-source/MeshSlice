@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { coplanarFace, triangleKey } from '../../core/paint';
 import type { Vec3 } from '../../core/types';
+import type { SharpEdge } from '../../core/direct';
 import type { SceneObject } from '../store-types';
 import { sharpEdgesForObject } from '../scene';
 import { nearSharpEdgeOnScreen } from './directPick';
@@ -140,4 +141,181 @@ export function pointerPoint(
 export function selectPick(raycaster: THREE.Raycaster, objects: SceneObject[], meshOf: MeshLookup): string | null {
   const hits = raycaster.intersectObjects(visibleMeshes(objects, meshOf, true), false);
   return hits.length ? (hits[0].object.userData.objectId as string) : null;
+}
+
+/** Screen rectangle in client pixels, left/top smaller than right/bottom. */
+export interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function projectPoint(
+  p: THREE.Vector3,
+  camera: THREE.Camera,
+  viewRect: DOMRect,
+): [number, number] | null {
+  const e = camera.matrixWorldInverse.elements;
+  const depth = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14];
+  if (depth >= 0) return null;
+  const v = p.clone().project(camera);
+  return [viewRect.left + (v.x * 0.5 + 0.5) * viewRect.width, viewRect.top + (-v.y * 0.5 + 0.5) * viewRect.height];
+}
+
+function inRect(x: number, y: number, r: ScreenRect): boolean {
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+function segmentHitsRect(a: [number, number], b: [number, number], r: ScreenRect): boolean {
+  if (inRect(a[0], a[1], r) || inRect(b[0], b[1], r)) return true;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-9) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  return clip(-dx, a[0] - r.left) && clip(dx, r.right - a[0]) && clip(-dy, a[1] - r.top) && clip(dy, r.bottom - a[1]);
+}
+
+/** Visible object ids whose on-screen bounds touch the drag rectangle. */
+export function selectObjectsInRect(
+  objects: SceneObject[],
+  meshOf: MeshLookup,
+  camera: THREE.Camera,
+  viewRect: DOMRect,
+  box: ScreenRect,
+): string[] {
+  camera.updateMatrixWorld();
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  const out: string[] = [];
+  const p = new THREE.Vector3();
+  for (const obj of objects) {
+    if (!obj.visible) continue;
+    const mesh = meshOf(obj.id);
+    if (!mesh?.visible) continue;
+    mesh.updateWorldMatrix(true, false);
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    if (!bb) continue;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let any = false;
+    for (const x of [bb.min.x, bb.max.x]) {
+      for (const y of [bb.min.y, bb.max.y]) {
+        for (const z of [bb.min.z, bb.max.z]) {
+          p.set(x, y, z).applyMatrix4(mesh.matrixWorld);
+          const s = projectPoint(p, camera, viewRect);
+          if (!s) continue;
+          any = true;
+          if (s[0] < minX) minX = s[0];
+          if (s[0] > maxX) maxX = s[0];
+          if (s[1] < minY) minY = s[1];
+          if (s[1] > maxY) maxY = s[1];
+        }
+      }
+    }
+    if (any && minX <= box.right && maxX >= box.left && minY <= box.bottom && maxY >= box.top) out.push(obj.id);
+  }
+  return out;
+}
+
+/** Front-facing triangles of each visible model whose on-screen triangle touches the drag rectangle. */
+export function facesInRect(
+  objects: SceneObject[],
+  meshOf: MeshLookup,
+  camera: THREE.Camera,
+  viewRect: DOMRect,
+  box: ScreenRect,
+): { objectId: string; faceIndices: number[] }[] {
+  camera.updateMatrixWorld();
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  const out: { objectId: string; faceIndices: number[] }[] = [];
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const mid = new THREE.Vector3();
+  for (const obj of objects) {
+    if (!obj.visible || obj.blocker) continue;
+    const mesh = meshOf(obj.id);
+    if (!mesh?.visible) continue;
+    mesh.updateWorldMatrix(true, false);
+    const pos = mesh.geometry.getAttribute('position');
+    if (!pos) continue;
+    const index = mesh.geometry.getIndex();
+    const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
+    const faceIndices: number[] = [];
+    for (let f = 0; f < triCount; f++) {
+      const i0 = index ? index.getX(f * 3) : f * 3;
+      const i1 = index ? index.getX(f * 3 + 1) : f * 3 + 1;
+      const i2 = index ? index.getX(f * 3 + 2) : f * 3 + 2;
+      a.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
+      c.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+      e1.copy(b).sub(a);
+      e2.copy(c).sub(a);
+      n.copy(e1).cross(e2);
+      if (n.lengthSq() < 1e-12) continue;
+      mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+      // Back faces do not take part: a box over the front of a model must not pick its hidden back.
+      if (n.dot(mid.clone().sub(camera.position).multiplyScalar(-1)) <= 0) continue;
+      const pa = projectPoint(a, camera, viewRect);
+      const pb = projectPoint(b, camera, viewRect);
+      const pc = projectPoint(c, camera, viewRect);
+      const pm = projectPoint(mid, camera, viewRect);
+      const hit =
+        (pa && inRect(pa[0], pa[1], box)) ||
+        (pb && inRect(pb[0], pb[1], box)) ||
+        (pc && inRect(pc[0], pc[1], box)) ||
+        (pm && inRect(pm[0], pm[1], box));
+      if (hit) faceIndices.push(f);
+    }
+    if (faceIndices.length > 0) out.push({ objectId: obj.id, faceIndices });
+  }
+  return out;
+}
+
+/** Sharp edges of each visible model whose on-screen line crosses the drag rectangle. */
+export function edgesInRect(
+  objects: SceneObject[],
+  meshOf: MeshLookup,
+  camera: THREE.Camera,
+  viewRect: DOMRect,
+  box: ScreenRect,
+  angleDeg = 36,
+): { objectId: string; edges: SharpEdge[] }[] {
+  camera.updateMatrixWorld();
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  const out: { objectId: string; edges: SharpEdge[] }[] = [];
+  for (const obj of objects) {
+    if (!obj.visible || obj.blocker) continue;
+    const mesh = meshOf(obj.id);
+    if (!mesh?.visible) continue;
+    const picked: SharpEdge[] = [];
+    for (const edge of sharpEdgesForObject(obj, angleDeg)) {
+      // Inner edges cannot be chamfered or rounded, so a box drag picks outer edges only.
+      if (!edge.convex) continue;
+      const pa = projectPoint(new THREE.Vector3(edge.a[0], edge.a[1], edge.a[2]), camera, viewRect);
+      const pb = projectPoint(new THREE.Vector3(edge.b[0], edge.b[1], edge.b[2]), camera, viewRect);
+      if (!pa || !pb) continue;
+      if (segmentHitsRect(pa, pb, box)) picked.push(edge);
+    }
+    if (picked.length > 0) out.push({ objectId: obj.id, edges: picked });
+  }
+  return out;
 }

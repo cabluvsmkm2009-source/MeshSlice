@@ -365,6 +365,9 @@ export function installerExtensionError(filePath: string, platform: NodeJS.Platf
   if (platform === 'linux' && ext !== '.run') {
     return 'The downloaded update file is not a Linux installer (.run). Download the update again.';
   }
+  if (platform === 'darwin' && ext !== '.dmg') {
+    return 'The downloaded update file is not a macOS installer (.dmg). Download the update again.';
+  }
   return null;
 }
 
@@ -378,7 +381,18 @@ export interface InstallUpdateOptions {
   execPath?: string;
   /** Process id of the running app; the installer waits for it to end. */
   pid?: number;
+  /** macOS only: path of the app bundle to replace. Found from execPath when not given. */
+  appBundle?: string;
   quit?: () => void;
+}
+
+/** Find the .app bundle that holds an executable, for example .../MeshSlice Studio.app/Contents/MacOS/MeshSlice Studio. */
+export function macAppBundle(execPath: string): string | null {
+  const marker = '.app/Contents/MacOS/';
+  const p = String(execPath ?? '');
+  const i = p.indexOf(marker);
+  if (i >= 0) return p.slice(0, i + 4);
+  return /\.app$/i.test(p) ? p : null;
 }
 
 /**
@@ -389,8 +403,10 @@ export interface InstallUpdateOptions {
  * 10 seconds for the new app file to appear.
  */
 export function updateLauncherScript(pid: number, file: string, platform: NodeJS.Platform, relaunch = ''): string {
-  return `const { spawn } = require('child_process');
+  return `const { spawn, spawnSync } = require('child_process');
 const { existsSync, unlinkSync } = require('fs');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const pid = ${JSON.stringify(pid)};
 const file = ${JSON.stringify(file)};
@@ -405,15 +421,19 @@ function candidates() {
   if (relaunch && !list.includes(relaunch)) list.push(relaunch);
   return list;
 }
-function relaunchApp(done) {
+function appEnv() {
   // The helper runs as Node inside the app binary (ELECTRON_RUN_AS_NODE). Clear that
   // variable, or the new MeshSlice would start in Node mode and close at once.
-  const appEnv = { ...process.env };
-  delete appEnv.ELECTRON_RUN_AS_NODE;
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+function relaunchApp(done) {
+  const env = appEnv();
   const tryStart = (left) => {
     const target = candidates().find((p) => p && existsSync(p));
     if (target) {
-      try { spawn(target, [], { detached: true, stdio: 'ignore', env: appEnv }).unref(); } catch {}
+      try { spawn(target, [], { detached: true, stdio: 'ignore', env }).unref(); } catch {}
       done();
       return;
     }
@@ -422,7 +442,82 @@ function relaunchApp(done) {
   };
   tryStart(20);
 }
+function relaunchMac(done) {
+  try { spawn('open', [relaunch], { detached: true, stdio: 'ignore', env: appEnv() }).unref(); } catch {}
+  done();
+}
+function installMac(done) {
+  const target = relaunch;
+  let mount = '';
+  let staged = '';
+  const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' });
+  const cleanup = () => {
+    if (mount) run('hdiutil', ['detach', mount, '-quiet', '-force']);
+    if (staged) {
+      try { fs.rmSync(path.dirname(staged), { recursive: true, force: true }); } catch {}
+    }
+  };
+  const fail = (message) => {
+    try {
+      spawnSync('osascript', ['-e', 'display alert "MeshSlice Studio update failed" message ' + JSON.stringify(message) + ' as warning']);
+    } catch {}
+    cleanup();
+    relaunchMac(done);
+  };
+  if (!target || !/\.app$/i.test(target) || !fs.existsSync(target)) {
+    return fail('The MeshSlice Studio app was not found. Download the update again from the release page.');
+  }
+  const attach = run('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', file]);
+  if (attach.status !== 0) return fail('The update disk image could not be opened. Download the update again from the release page.');
+  const lines = (attach.stdout || '').split('\\n').map((s) => s.trim()).filter(Boolean).reverse();
+  for (const item of lines) {
+    const parts = item.split('\\t').map((s) => s.trim()).filter(Boolean);
+    const found = parts[parts.length - 1] || '';
+    if (found.startsWith('/')) { mount = found; break; }
+  }
+  if (!mount) return fail('The update disk image did not mount. Download the update again from the release page.');
+  let appName = 'MeshSlice Studio.app';
+  try {
+    const names = fs.readdirSync(mount);
+    if (!names.includes(appName)) appName = names.find((n) => n.endsWith('.app')) || '';
+  } catch { appName = ''; }
+  const source = appName ? path.join(mount, appName) : '';
+  if (!source || !fs.existsSync(source)) return fail('The update disk image has no MeshSlice Studio app. Download the update again from the release page.');
+  try {
+    const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshslice-update-'));
+    staged = path.join(stageDir, 'MeshSlice Studio.app');
+    const copy = run('ditto', [source, staged]);
+    if (copy.status !== 0) return fail('Could not copy the new MeshSlice Studio app. Download the update again from the release page.');
+  } catch {
+    return fail('Could not prepare the new MeshSlice Studio app. Download the update again from the release page.');
+  }
+  const backup = target + '.update-backup';
+  let movedOld = false;
+  try {
+    try { fs.rmSync(backup, { recursive: true, force: true }); } catch {}
+    try { fs.renameSync(target, backup); movedOld = true; } catch {
+      return fail('MeshSlice Studio could not replace the app in its folder. Move MeshSlice Studio to Applications and try again, or install the update from the release page.');
+    }
+    const copy = run('ditto', [staged, target]);
+    if (copy.status !== 0) {
+      try {
+        fs.rmSync(target, { recursive: true, force: true });
+        if (movedOld) fs.renameSync(backup, target);
+      } catch {}
+      return fail('Could not write the new MeshSlice Studio app. Move MeshSlice Studio to Applications and try again, or install the update from the release page.');
+    }
+  } catch {
+    return fail('MeshSlice Studio could not replace the app in its folder. Move MeshSlice Studio to Applications and try again, or install the update from the release page.');
+  }
+  if (movedOld) {
+    try { fs.rmSync(backup, { recursive: true, force: true }); } catch {}
+  }
+  cleanup();
+  try { unlinkSync(file); } catch {}
+  relaunchMac(done);
+}
 function launch() {
+  if (platform === 'darwin') { installMac(() => process.exit(0)); return; }
   let cmd = file;
   let args = [];
   if (platform === 'win32') args = ['/S'];
@@ -463,16 +558,24 @@ export function installUpdate(filePath: string, opts: InstallUpdateOptions): Upd
       error: `MeshSlice Studio can install an update by itself only in a packaged build. Close MeshSlice Studio and run this file to update: ${file}`,
     };
   }
-  if (platform === 'darwin') {
-    return { ok: false, error: `Automatic install is not available on macOS. Run the downloaded file yourself: ${file}` };
-  }
-  if (platform !== 'win32' && platform !== 'linux') {
+  if (platform !== 'win32' && platform !== 'linux' && platform !== 'darwin') {
     return { ok: false, error: `Automatic install is not supported on this system. Run the downloaded file yourself: ${file}` };
   }
   const extensionError = installerExtensionError(file, platform);
   if (extensionError) return { ok: false, error: extensionError };
   const appPath = opts.execPath ?? process.execPath;
-  const script = updateLauncherScript(opts.pid ?? process.pid, file, platform, appPath);
+  let relaunch = appPath;
+  if (platform === 'darwin') {
+    const bundle = opts.appBundle ?? macAppBundle(appPath);
+    if (!bundle) {
+      return { ok: false, error: 'MeshSlice Studio could not find its app bundle. Run the downloaded file yourself: ' + file };
+    }
+    if (bundle.startsWith('/Volumes/')) {
+      return { ok: false, error: 'Move MeshSlice Studio to Applications before installing an update. Run the downloaded file yourself: ' + file };
+    }
+    relaunch = path.resolve(bundle);
+  }
+  const script = updateLauncherScript(opts.pid ?? process.pid, file, platform, relaunch);
   try {
     spawnImpl(appPath, ['-e', script], {
       detached: true,

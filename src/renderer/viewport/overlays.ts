@@ -9,11 +9,12 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
   const measurePts = state.tool?.kind === 'measure' ? state.measurePoints : [];
   const sketchPts = state.tool?.kind === 'sketch' ? state.sketchPoints : [];
   const direct = state.tool?.kind === 'direct' ? state.directSelection : null;
-  const key = JSON.stringify([measurePts, sketchPts, direct ? direct.token : 0]);
+  const preflight = state.preflightMarkers;
+  const key = JSON.stringify([measurePts, sketchPts, direct ? direct.token : 0, preflight]);
   if (key === group.userData.overlayKey) return;
   group.userData.overlayKey = key;
   disposeChildren(group);
-  if (measurePts.length === 0 && sketchPts.length === 0 && !direct) return;
+  if (measurePts.length === 0 && sketchPts.length === 0 && preflight.length === 0 && !direct) return;
 
   const marker = (p: THREE.Vector3, color: string, radius: number) => {
     const dot = new THREE.Mesh(
@@ -40,6 +41,19 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
     group.add(line);
   };
 
+  if (preflight.length > 0) {
+    // Pre-slice warning dots: orange thin walls, purple overhangs, cyan sharp edges, red mesh problems.
+    const colors: Record<string, string> = {
+      'thin-wall': '#f59e0b',
+      overhang: '#a855f7',
+      'sharp-edge': '#22d3ee',
+      'self-intersection': '#ef4444',
+      mesh: '#ef4444',
+    };
+    for (const m of preflight) {
+      marker(new THREE.Vector3(m.point[0], m.point[1], m.point[2]), colors[m.kind] ?? '#ef4444', 0.85);
+    }
+  }
   if (sketchPts.length > 0) {
     const pts = sketchPts.map(([x, y]) => new THREE.Vector3(x, y, 0.12));
     polyline(pts, '#38bdf8', pts.length >= 3);
@@ -50,25 +64,31 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
     polyline(pts, '#ffd166', false);
     for (const p of pts) marker(p, '#ffd166', 1.0);
   }
-  if (direct?.kind === 'face' && direct.faceTriangles.length >= 9) {
-    // Yellow sheet just in front of the selected flat face.
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(direct.faceTriangles, 3));
-    g.computeVertexNormals();
-    const mat = new THREE.MeshBasicMaterial({
-      color: '#ffd166',
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
-    });
-    const sheet = new THREE.Mesh(g, mat);
-    sheet.renderOrder = 3;
-    sheet.raycast = () => {};
-    group.add(sheet);
+  if (direct?.kind === 'face') {
+    // Yellow sheets just in front of each selected flat face.
+    const faces = direct.faces ?? [
+      { faceTriangles: direct.faceTriangles, normal: direct.normal, area: direct.area },
+    ];
+    for (const face of faces) {
+      if (face.faceTriangles.length < 9) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(face.faceTriangles, 3));
+      g.computeVertexNormals();
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#ffd166',
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      });
+      const sheet = new THREE.Mesh(g, mat);
+      sheet.renderOrder = 3;
+      sheet.raycast = () => {};
+      group.add(sheet);
+    }
   } else if (direct?.kind === 'edge') {
     // Orange bars along the selected edge and its whole chain (a curved rim or bent edge).
     const mat = new THREE.MeshBasicMaterial({ color: '#ffb020', depthTest: false });

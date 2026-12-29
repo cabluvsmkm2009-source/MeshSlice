@@ -1,0 +1,134 @@
+// Printer tokens kept outside the page storage. The main process encrypts them
+// with the operating system keychain (Electron safeStorage: Keychain on macOS,
+// DPAPI on Windows, libsecret or KWallet on Linux) before they touch the disk.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+export interface PrinterSecrets {
+  apiKey?: string;
+  obicoToken?: string;
+}
+
+export interface SecretCodec {
+  /** True only when the operating system gives real encryption. */
+  available(): boolean;
+  encrypt(text: string): string;
+  decrypt(data: string): string | null;
+}
+
+export interface SecretSaveResult {
+  ok: boolean;
+  error?: string;
+}
+
+interface SecretFileEntry {
+  data: string;
+}
+
+type SecretFile = Record<string, SecretFileEntry>;
+
+function cleanSecrets(raw: unknown): PrinterSecrets {
+  const out: PrinterSecrets = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const s = raw as Record<string, unknown>;
+  if (typeof s.apiKey === 'string' && s.apiKey.trim()) out.apiKey = s.apiKey.trim();
+  if (typeof s.obicoToken === 'string' && s.obicoToken.trim()) out.obicoToken = s.obicoToken.trim();
+  return out;
+}
+
+function unavailableError(): string {
+  return 'The operating system keychain is not available. MeshSlice Studio did not save the printer token to disk. Unlock the keychain (or install a keyring on Linux) and save the printer again.';
+}
+
+async function readFile(file: string): Promise<SecretFile> {
+  try {
+    const raw = JSON.parse(await fs.readFile(file, 'utf8')) as unknown;
+    if (!raw || typeof raw !== 'object') return {};
+    const out: SecretFile = {};
+    for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof id !== 'string' || !id || !entry || typeof entry !== 'object') continue;
+      const data = (entry as Record<string, unknown>).data;
+      if (typeof data === 'string' && data) out[id] = { data };
+    }
+    return out;
+  } catch {
+    // A missing or damaged file is the same as no saved tokens.
+    return {};
+  }
+}
+
+async function writeFile(file: string, data: SecretFile): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.part`;
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+  await fs.chmod(tmp, 0o600).catch(() => undefined);
+  await fs.rename(tmp, file);
+}
+
+/** Read and decrypt all saved printer tokens. Entries that cannot be decrypted are skipped. */
+export async function loadSecrets(file: string, codec: SecretCodec): Promise<Record<string, PrinterSecrets>> {
+  const raw = await readFile(file);
+  const out: Record<string, PrinterSecrets> = {};
+  if (!codec.available()) return out;
+  for (const [id, entry] of Object.entries(raw)) {
+    const text = codec.decrypt(entry.data);
+    if (text === null) continue;
+    try {
+      const secrets = cleanSecrets(JSON.parse(text));
+      if (secrets.apiKey || secrets.obicoToken) out[id] = secrets;
+    } catch {
+      // Ignore a value that is not JSON.
+    }
+  }
+  return out;
+}
+
+/** Save the tokens of one printer. Empty tokens remove the entry. No token is written unencrypted. */
+export async function savePrinterSecret(
+  file: string,
+  codec: SecretCodec,
+  id: string,
+  raw: unknown,
+): Promise<SecretSaveResult> {
+  const key = String(id ?? '').trim();
+  if (!key) return { ok: false, error: 'The printer has no id.' };
+  const secrets = cleanSecrets(raw);
+  const data = await readFile(file);
+  if (!secrets.apiKey && !secrets.obicoToken) {
+    if (data[key]) {
+      delete data[key];
+      try {
+        await writeFile(file, data);
+      } catch (err) {
+        return { ok: false, error: `The printer token could not be removed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
+    return { ok: true };
+  }
+  if (!codec.available()) return { ok: false, error: unavailableError() };
+  let encrypted: string;
+  try {
+    encrypted = codec.encrypt(JSON.stringify(secrets));
+  } catch (err) {
+    return { ok: false, error: `The printer token could not be encrypted: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  data[key] = { data: encrypted };
+  try {
+    await writeFile(file, data);
+  } catch (err) {
+    return { ok: false, error: `The printer token could not be saved: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  return { ok: true };
+}
+
+/** Delete the saved tokens of one printer. */
+export async function deletePrinterSecret(file: string, id: string): Promise<void> {
+  const data = await readFile(file);
+  if (!data[id]) return;
+  delete data[id];
+  try {
+    await writeFile(file, data);
+  } catch {
+    // Removing a token is best effort; the file is not left half written.
+  }
+}

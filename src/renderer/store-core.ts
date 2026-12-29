@@ -15,6 +15,9 @@ import {
 } from './store-types';
 import { staleSlice } from './store-helpers';
 import { clearSculptSession } from './store-tools';
+import { rectangleSketch, type Sketch } from '../core/sketch';
+import { defaultCadOperation, type CadOperation } from '../core/cad';
+import type { AssemblyJoint, Configuration } from '../core/engineering';
 
 type CreateFn = StateCreator<AppState, [], [], AppState>;
 type StoreSet = Parameters<CreateFn>[0];
@@ -42,6 +45,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     otherPlates: st.otherPlates,
     activePlateId: st.activePlateId,
     activePlateName: st.activePlateName,
+    joints: st.joints,
+    configurations: st.configurations,
   });
 
   /** Copy the fields of an undo snapshot back into the state. */
@@ -55,6 +60,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     otherPlates: s.otherPlates,
     activePlateId: s.activePlateId,
     activePlateName: s.activePlateName,
+    joints: s.joints ?? [],
+    configurations: s.configurations ?? [],
   });
 
   /** Place a new object near the plate centre, shifting for each existing object. */
@@ -155,11 +162,21 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
 
   /** Put a loaded project into the store and reset undo, tools and slice output. */
   const applyLoaded = (
-    loaded: { objects: SceneObject[]; settings: AppState['settings']; otherPlates: PlateRecord[]; activePlate?: { id: string; name: string } },
+    loaded: {
+      objects: any[];
+      settings: AppState['settings'];
+      otherPlates: any[];
+      activePlate?: { id: string; name: string };
+      sketch?: unknown;
+      cadOp?: unknown;
+      joints?: unknown[];
+      configurations?: unknown[];
+    },
     info: { projectName: string; dirty: boolean; notice: string; recentPath?: string },
   ): void => {
-    const { objects, settings } = loaded;
-    const otherPlates: PlateRecord[] = loaded.otherPlates;
+    const objects = loaded.objects as SceneObject[];
+    const settings = loaded.settings;
+    const otherPlates = loaded.otherPlates as PlateRecord[];
     const activePlateId = loaded.activePlate?.id ?? plateUid();
     const activePlateName = loaded.activePlate?.name ?? 'Plate 1';
     resetCoalesce();
@@ -171,6 +188,10 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       otherPlates,
       activePlateId,
       activePlateName,
+      sketch: (loaded.sketch as Sketch) ?? rectangleSketch(),
+      cadOp: (loaded.cadOp as CadOperation) ?? defaultCadOperation('extrude'),
+      joints: (loaded.joints as AssemblyJoint[]) ?? [],
+      configurations: (loaded.configurations as Configuration[]) ?? [],
       sketchPoints: [],
       measurePoints: [],
       past: [],

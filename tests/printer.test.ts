@@ -362,6 +362,13 @@ describe('store print actions', () => {
             calls.push(`action:${action}`);
             return { ok: true };
           },
+          secretsSave: async (id: string, secrets: { apiKey?: string; obicoToken?: string }) => {
+            calls.push(`secret:${id}:${secrets.apiKey ?? ''}:${secrets.obicoToken ?? ''}`);
+            return { ok: true };
+          },
+          secretsDelete: async (id: string) => {
+            calls.push(`secret-delete:${id}`);
+          },
           setDirty: () => {},
           onSlicerProgress: () => () => {},
         },
@@ -506,7 +513,7 @@ describe('store print actions', () => {
     expect(useStore.getState().notice?.kind).toBe('error');
   });
 
-  test('an offline printer does not end the open job', async () => {
+  test('an offline printer does not end the open job and asks to reconnect', async () => {
     useStore.setState({
       printers: [printer()],
       activePrinterId: 'p1',
@@ -518,6 +525,14 @@ describe('store print actions', () => {
     await useStore.getState().refreshPrinterStatus();
     expect(useStore.getState().printHistory[0].state).toBe('printing');
     expect(useStore.getState().printStatus?.state).toBe('offline');
+    expect(useStore.getState().notice?.text).toContain('Lost connection');
+    expect(useStore.getState().printWatching).toBe(true);
+
+    // The printer comes back: the next background poll reads it again.
+    apiStatus = status('printing', 45);
+    await useStore.getState().refreshPrinterStatus();
+    expect(useStore.getState().printStatus?.state).toBe('printing');
+    expect(useStore.getState().printStatus?.progress).toBe(45);
   });
 
   test('printerAction sends the command and reads status again', async () => {
@@ -590,5 +605,25 @@ describe('store print actions', () => {
     useStore.getState().removePrinter('p1');
     expect(useStore.getState().printers.length).toBe(1);
     expect(useStore.getState().activePrinterId).toBe('p2');
+  });
+
+  test('saving a printer sends its tokens to the OS keychain and removing it deletes them', async () => {
+    useStore.getState().savePrinter({ ...printer(), apiKey: 'octo-key', obicoToken: 'obico-key' });
+    expect(useStore.getState().printWatching).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toContain('secret:p1:octo-key:obico-key');
+    useStore.getState().removePrinter('p1');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toContain('secret-delete:p1');
+    expect(useStore.getState().printWatching).toBe(false);
+  });
+
+  test('an idle read keeps the background watch going', async () => {
+    apiStatus = status('idle', 0);
+    useStore.getState().savePrinter(printer());
+    await new Promise((r) => setTimeout(r, 0));
+    await useStore.getState().refreshPrinterStatus();
+    expect(useStore.getState().printStatus?.state).toBe('idle');
+    expect(useStore.getState().printWatching).toBe(true);
   });
 });

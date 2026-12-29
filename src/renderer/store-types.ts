@@ -4,6 +4,17 @@ import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings,
 import type { SharpEdge } from '../core/direct';
 import type { SupportPaintMode } from '../core/paint';
 import type { SculptBrush } from '../core/sculpt';
+import type { Sketch } from '../core/sketch';
+import type { PreflightKind, PreflightReport } from '../core/preflight';
+import type { CompareResult } from '../core/compare';
+import type { CadOperation } from '../core/cad';
+import type {
+  AssemblyJoint,
+  CamOptions,
+  Configuration,
+  GenerativeOptions,
+  JointKind,
+} from '../core/engineering';
 import type { JointStyle } from '../core/split';
 import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
@@ -18,6 +29,8 @@ import type {
   ObicoListResult,
   PrinterAction,
   PrinterConfig,
+  PrintOutcome,
+  PrintOutcomeInput,
   PrinterStatus,
   PrinterTestResult,
   SlicerDownloadInfo,
@@ -50,21 +63,30 @@ export interface SceneObject {
   paint?: { color: string; positions: Float32Array }[];
   /** Support enforcer and blocker paint (local space triangles). Enforce adds support below the faces; block removes it. */
   supportPaint?: { mode: SupportPaintMode; positions: Float32Array }[];
-  /** Solid before the first direct edit, in the base frame. Kept while the feature list exists. */
+  /** Solid before the first direct edit, in the object's local frame. Kept while the feature list exists. */
   base?: Manifold;
-  /** Direct edits in order. Changing an amount rebuilds the shape from `base`. */
+  /** Direct edits in order, in the object's local frame. Changing an amount rebuilds from `base`. */
   features?: DirectFeature[];
-  /** Position of the base-frame origin in plate coordinates (rotation 0, scale 1). */
+  /** Plate position of the object when its features were last rebuilt. Kept for older files. */
   featureOrigin?: Vec3;
+  /** Box-projected texture coordinates for OBJ export. */
+  uv?: 'box';
+  /** Sketch and operation of a CAD object, saved with the project. */
+  cad?: CadObjectData;
 }
 
-/** One direct edit in the feature list of an object. Picks are in the base frame. */
+export interface CadObjectData {
+  sketch: Sketch;
+  op: CadOperation;
+}
+
+/** One direct edit in the feature list of an object. Picks are in the object's local frame. */
 export type DirectFeature =
   | {
       id: string;
       kind: 'extrude';
       amount: number;
-      /** Face triangles in base-frame coordinates (9 numbers per triangle). */
+      /** Face triangles in local coordinates (9 numbers per triangle). */
       faceTriangles: Float32Array;
       normal: Vec3;
     }
@@ -72,10 +94,42 @@ export type DirectFeature =
       id: string;
       kind: 'chamfer' | 'round';
       amount: number;
-      /** Edge or edge chain in base-frame coordinates. */
+      /** Edge or edge chain in local coordinates. */
       edges: SharpEdge[];
       /** Round only: facets in the round arc (1 to 32). */
       segments?: number;
+    }
+  | {
+      id: string;
+      kind: 'vround';
+      /** Radius at the far end of the chain. */
+      amount: number;
+      /** Radius at the start of the chain. */
+      startRadius: number;
+      edges: SharpEdge[];
+      segments?: number;
+    }
+  | {
+      id: string;
+      kind: 'replaceFace';
+      /** Offset along the face normal in mm. */
+      amount: number;
+      /** Tilt of the new face plane in degrees around the face axes. */
+      tiltX: number;
+      tiltY: number;
+      faceTriangles: Float32Array;
+      normal: Vec3;
+    }
+  | {
+      id: string;
+      kind: 'hole';
+      /** Hole diameter in mm. */
+      amount: number;
+      /** Depth in mm when through is false. */
+      depth: number;
+      through: boolean;
+      point: Vec3;
+      normal: Vec3;
     };
 
 /** Options for the Pattern tool: a row of copies or a ring of copies around the plate middle. */
@@ -98,6 +152,9 @@ export interface PatternOptions {
 /** Which half of a plane cut to keep: both, the + side (arrow side) or the - side. */
 export type CutKeep = 'both' | 'pos' | 'neg';
 
+/** What the Select tool picks when you drag a box. */
+export type SelectMode = 'objects' | 'faces' | 'edges';
+
 export type Tool =
   | null
   | { kind: 'boolean'; shape: ShapeKind; op: BoolOp; operandId?: string }
@@ -108,7 +165,16 @@ export type Tool =
   | { kind: 'sketch' }
   | { kind: 'paint'; erase: boolean; support?: SupportPaintMode | null }
   | { kind: 'direct' }
+  | { kind: 'select'; mode: SelectMode }
   | { kind: 'sculpt' };
+
+/** One pointer event from the 3D view while the sculpt tool is on. Points are in plate coordinates. */
+export interface SculptDetailLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+}
 
 /** One pointer event from the 3D view while the sculpt tool is on. Points are in plate coordinates. */
 export interface SculptPointer {
@@ -119,9 +185,17 @@ export interface SculptPointer {
   delta: Vec3 | null;
 }
 
-export type DirectEditOp = 'extrude' | 'chamfer' | 'round';
+export type DirectEditOp = 'extrude' | 'chamfer' | 'round' | 'vround' | 'replaceFace' | 'hole';
 
-/** A flat face or a sharp edge of a model, picked with the Face & edge tool. */
+/** One flat face picked for extrusion. */
+export interface FlatFacePick {
+  /** World-space triangles of the flat face (9 numbers per triangle). */
+  faceTriangles: Float32Array;
+  normal: Vec3;
+  area: number;
+}
+
+/** A flat face or a sharp edge of a model, picked with the Face & edge or Select tool. */
 export type DirectSelection =
   | {
       /** Changes on every pick, so the view redraws the highlight. */
@@ -129,10 +203,15 @@ export type DirectSelection =
       objectId: string;
       objectName: string;
       kind: 'face';
-      /** World-space triangles of the flat face (9 numbers per triangle). */
+      /** World-space triangles of the first flat face (9 numbers per triangle). */
       faceTriangles: Float32Array;
       normal: Vec3;
+      /** World-space point clicked on the face. Used for hole placement. */
+      point: Vec3;
+      /** Total area of the picked faces in mm². */
       area: number;
+      /** More than one flat face picked with the Select tool. Missing = one face. */
+      faces?: FlatFacePick[];
     }
   | {
       token: number;
@@ -177,6 +256,12 @@ export interface Notice {
   text: string;
 }
 
+/** A pre-slice warning point in world space, shown on the model. */
+export interface PreflightMarker {
+  kind: PreflightKind;
+  point: Vec3;
+}
+
 /** One undo step: the plate and the settings at that moment. */
 export interface Snapshot {
   objects: SceneObject[];
@@ -188,6 +273,8 @@ export interface Snapshot {
   otherPlates: PlateRecord[];
   activePlateId: string;
   activePlateName: string;
+  joints: AssemblyJoint[];
+  configurations: Configuration[];
 }
 
 /** Simulation state fields when no simulation runs. */
@@ -265,8 +352,12 @@ export interface AppState {
   filamentPricePerKg: number;
   printHistory: PrintJob[];
   printStatus: PrinterStatus | null;
-  /** True while the Print dialog is open. */
+  /** True while the app watches the configured printer in the background. */
   printWatching: boolean;
+  /** Saved print outcomes for "Fix this print", newest first. */
+  printOutcomes: PrintOutcome[];
+  /** Last webcam snapshot seen while watching, kept in memory for a failure outcome. */
+  printWebcamFrame: string | null;
   /** Unsaved work found from an earlier session; the prompt offers to restore it. */
   recovery: RecoveryInfo | null;
   projectName: string;
@@ -286,6 +377,12 @@ export interface AppState {
   activePlateName: string;
   /** Points clicked with the measure tool: 0, 1 or 2 points. */
   measurePoints: Vec3[];
+  /** Result of the last pre-slice check. */
+  preflight: PreflightReport | null;
+  /** Warning points of the last pre-slice check, shown on the model. */
+  preflightMarkers: PreflightMarker[];
+  /** Answer of the last Slice Compare: current settings next to an alternate settings set. */
+  sliceCompare: CompareResult | null;
   /** Corners of the polygon sketch on the bed (plate X/Y in mm). */
   sketchPoints: [number, number][];
   /** Color used by the paint tool (#rrggbb). */
@@ -304,8 +401,20 @@ export interface AppState {
   directSegments: number;
   /** Angle limit in degrees for sharp edge picking in the Face & edge tool (5 to 85). */
   directAngle: number;
-  /** Face or edge picked with the Face & edge tool. */
+  /** Tilt of a replaced face in degrees around the two axes in the face plane. */
+  faceTiltX: number;
+  faceTiltY: number;
+  /** Hole settings for the Face & edge tool. */
+  holeDiameter: number;
+  holeDepth: number;
+  holeThrough: boolean;
+  /** Start and end radii of a variable fillet in mm. */
+  varRadiusStart: number;
+  varRadiusEnd: number;
+  /** Face or edge picked with the Face & edge or Select tool. */
   directSelection: DirectSelection | null;
+  /** What the Select tool picks when you drag a box: objects, faces or edges. */
+  selectMode: SelectMode;
   /** Active brush of the sculpt tool. */
   sculptBrush: SculptBrush;
   /** Brush radius of the sculpt tool in mm. */
@@ -314,6 +423,22 @@ export interface AppState {
   sculptStrength: number;
   /** Voxel size of the sculpt remesh in mm (0.5 to 20). */
   sculptVoxel: number;
+  /** Mirror axis of sculpt strokes: off, X, Y or Z. */
+  sculptSymmetry: 'off' | 'x' | 'y' | 'z';
+  /** Remesh at a finer voxel after a stroke when the brush needs more detail. */
+  sculptDynamic: boolean;
+  /** Detail layers of the active sculpt session. */
+  sculptLayers: SculptDetailLayer[];
+  /** Number of grid samples that currently have mask paint. */
+  sculptMasked: number;
+  /** Constrained 2D sketch edited in the CAD panel. */
+  sketch: Sketch;
+  /** Current CAD operation for the sketch. */
+  cadOp: CadOperation;
+  /** Assembly joints that move the driven object from its anchor. */
+  joints: AssemblyJoint[];
+  /** Saved object configurations (position, rotation, scale, color, visibility). */
+  configurations: Configuration[];
 
   setNotice: (n: Notice | null) => void;
   setSettings: (patch: Partial<PrintSettings>) => void;
@@ -342,6 +467,10 @@ export interface AppState {
   setGizmoMode: (m: GizmoMode) => void;
   setGizmoSpeed: (v: number) => void;
   select: (id: string | null, additive?: boolean) => void;
+  /** Select a group of objects from a box drag. additive toggles the given objects in the selection. */
+  selectMany: (ids: string[], additive?: boolean) => void;
+  /** Switch the Select tool between objects, faces and edges. */
+  setSelectMode: (mode: SelectMode) => void;
   addShape: (kind: ShapeKind) => void;
   importFiles: (files: { name: string; ext: string; data: Uint8Array; path?: string }[]) => Promise<void>;
   /** Open a 3MF project file (plates, colors, paint and settings) as the current project. */
@@ -362,6 +491,12 @@ export interface AppState {
   simplify: (id: string) => void;
   /** Check the mesh and repair it: close holes, fix flipped normals, remove bad triangles. */
   repairMesh: (id: string) => void;
+  /** Check visible models before slicing: thin walls, overhangs, sharp edges, self-intersections and mesh defects. */
+  runPreflight: () => void;
+  /** Turn the model so the face with the least overhang area rests on the bed. */
+  autoOrient: (id: string) => void;
+  /** Slice the plate with the current settings and with changed settings, and compare the results. */
+  runSliceCompare: (patch: Partial<PrintSettings>, label?: string) => Promise<void>;
   mirror: (id: string, axis: 0 | 1 | 2) => void;
   /** Add copies of the selected model in a row or a ring around the plate middle. */
   pattern: (opts: PatternOptions) => void;
@@ -371,13 +506,23 @@ export interface AppState {
   splitForBed: (id: string, opts: { joint: JointStyle; gap: number; jointSize?: number; cutPosition?: number }) => void;
   startTool: (tool: Tool) => void;
   cancelTool: () => void;
-  /** Pick the face or edge under the pointer for the Face & edge tool. null clears the pick. */
+  /** Pick the face or edge under the pointer for the Face & edge or Select tool. null clears the pick. */
   pickDirect: (objectId: string | null, faceIndex: number, point: Vec3, preferEdge: boolean, additive?: boolean) => void;
+  /** Pick flat faces on one object from a box drag with the Select tool. */
+  selectFaces: (objectId: string | null, faceIndices: number[], additive?: boolean) => void;
+  /** Pick sharp edges on one object from a box drag with the Select tool. */
+  selectEdges: (objectId: string | null, edges: SharpEdge[], additive?: boolean) => void;
   clearDirectSelection: () => void;
   /** Apply one direct edit to the picked face or edge. Positive extrude goes out, negative goes in. */
   applyDirectEdit: (op: DirectEditOp, amount: number) => void;
   /** Change the amount of a feature in the list and rebuild the model from its base shape. */
   updateDirectFeature: (objectId: string, featureId: string, amount: number) => void;
+  /** Change other fields of a feature (start radius, tilt, depth, through) and rebuild. */
+  patchDirectFeature: (
+    objectId: string,
+    featureId: string,
+    patch: { amount?: number; startRadius?: number; tiltX?: number; tiltY?: number; depth?: number; through?: boolean },
+  ) => void;
   /** Remove a feature from the list and rebuild the model. */
   removeDirectFeature: (objectId: string, featureId: string) => void;
   /** Choose which side of the cut plane to keep while the cut tool is active. */
@@ -436,6 +581,58 @@ export interface AppState {
   setDirectSegments: (v: number) => void;
   /** Set the sharp edge angle limit in degrees (5 to 85). */
   setDirectAngle: (v: number) => void;
+  setFaceTiltX: (v: number) => void;
+  setFaceTiltY: (v: number) => void;
+  setHoleDiameter: (v: number) => void;
+  setHoleDepth: (v: number) => void;
+  setHoleThrough: (v: boolean) => void;
+  setVarRadiusStart: (v: number) => void;
+  setVarRadiusEnd: (v: number) => void;
+  /** Set the sculpt symmetry axis. */
+  setSculptSymmetry: (axis: 'off' | 'x' | 'y' | 'z') => void;
+  /** Turn dynamic topology (stroke-end refinements) on or off. */
+  setSculptDynamic: (on: boolean) => void;
+  /** Save the current sculpt shape as a detail layer that can be shown or hidden. */
+  captureSculptLayer: () => void;
+  setSculptLayerVisible: (id: string, visible: boolean) => void;
+  setSculptLayerOpacity: (id: string, opacity: number) => void;
+  removeSculptLayer: (id: string) => void;
+  /** Clear or invert the sculpt mask. */
+  clearSculptMask: () => void;
+  invertSculptMask: () => void;
+  /** Apply box-projected UV coordinates to the selected model, or clear them. */
+  setBoxUv: (on: boolean) => void;
+  /** Replace the CAD sketch (the solver runs again). */
+  setSketch: (sketch: Sketch) => void;
+  /** Set the full CAD operation. */
+  setCadOp: (op: CadOperation) => void;
+  /** Switch the CAD operation kind and use its default values. */
+  setCadKind: (kind: CadOperation['kind']) => void;
+  /** Build a solid from the sketch and operation. update=true rebuilds the selected CAD model. */
+  buildCad: (update?: boolean) => void;
+  /** Load the selected CAD model's sketch and operation into the CAD panel. */
+  loadCadFromSelected: () => void;
+  /** Shell the selected model with a wall in mm; openTop removes its top wall. */
+  shellSelected: (wall: number, openTop: boolean) => void;
+  /** Add a threaded rod or nut as a new model. */
+  addThread: (opts: { diameter: number; pitch: number; length: number; depth: number; internal: boolean; wall?: number }) => void;
+  /** Export the chosen models as STEP AP214 faceted B-rep solids. */
+  exportModelStep: () => Promise<void>;
+  /** Export a three-view drawing with overall dimensions as SVG. */
+  exportDrawingSvg: () => Promise<void>;
+  /** Export a 2.5D contour CAM toolpath as G-code. */
+  exportCamGcode: (opts: CamOptions) => Promise<void>;
+  /** Add an assembly joint and solve the assembly. */
+  addJoint: (kind: JointKind, a: string, b: string, value: number) => void;
+  removeJoint: (id: string) => void;
+  /** Move driven objects to satisfy the joint list. */
+  solveJoints: () => void;
+  /** Save the current object transforms as a named configuration. */
+  captureConfig: (name: string) => void;
+  applyConfig: (id: string) => void;
+  removeConfig: (id: string) => void;
+  /** Make a shelled, lightened concept from the selected model. */
+  generativeDesign: (opts: GenerativeOptions) => void;
   /** Paint or erase triangles on an object (9 local-space numbers each). One stroke is one undo step. */
   paintTriangles: (id: string, tris: ArrayLike<number>, color: string, erase?: boolean, stroke?: number | string) => void;
   /** Paint or erase support enforcer or blocker paint on triangles (9 local-space numbers each). One stroke is one undo step. */
@@ -501,6 +698,12 @@ export interface AppState {
   refreshPrinterStatus: () => Promise<void>;
   startPrintWatch: () => void;
   stopPrintWatch: () => void;
+  /** Read saved print outcomes from the app data folder. */
+  loadPrintOutcomes: () => Promise<void>;
+  /** Save a print outcome, including the exact G-code, settings and webcam frame. */
+  savePrintOutcome: (input: PrintOutcomeInput) => Promise<PrintOutcome | null>;
+  /** Delete one saved print outcome. */
+  deletePrintOutcome: (id: string) => Promise<void>;
   printerAction: (action: PrinterAction) => Promise<void>;
   setPreviewLayer: (n: number) => void;
   /** Start the print simulation from the first layer and play it. */

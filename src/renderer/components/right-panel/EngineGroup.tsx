@@ -31,12 +31,20 @@ export function EngineGroup({ active }: { active: boolean }) {
         ))}
       </div>
       {s.engine === 'builtin' ? (
-        <p className="muted small">MeshSlice Studio slices the plate itself. No extra software needed.</p>
+        <p className="muted small">
+          <strong>Fast preview and simple prints.</strong> The built-in engine slices locally with no extra software. It is not a
+          full production slicer. For production prints, pick OrcaSlicer or PrusaSlicer.
+        </p>
       ) : (
         <div className="stack">
           <p className="muted small">
             {SLICER_NAMES[s.engine]} does the slicing. MeshSlice Studio sends the plate with per-object settings and support
             blockers, and shows the result in Preview. The program needs its printer profile set up once.
+          </p>
+          <p className="muted small">
+            Not every MeshSlice Studio setting transfers: the prime tower, ironing, monotonic top fill, tree support style, adaptive
+            layers, variable layer height and height range modifiers apply to the built-in engine only. A slice with any of them
+            shows a warning. Check those settings in {SLICER_NAMES[s.engine]} before you print.
           </p>
           <SlicerDownload engine={s.engine} busy={busy} />
           <button className="btn" onClick={() => detect()} disabled={busy}>

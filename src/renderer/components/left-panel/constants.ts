@@ -13,10 +13,11 @@ export const MODEL_ACTIONS: { id: ModelAction; label: string; title: string; ico
   { id: 'bedfit', label: 'Fit to bed', title: 'Cut a model that is too big for the bed into parts that fit', icon: 'bedfit' },
 ];
 
-export type ToolKind = 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct' | 'sculpt';
+export type ToolKind = 'select' | 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct' | 'sculpt';
 
 /** Icon tiles in the Tools section: one for each tool. Click a tool to turn it on; click it again to stop it. */
 export const RAIL_TOOLS: { id: ToolKind; label: string; title: string; icon: ToolIconName; needsModel: boolean; tool: NonNullable<Tool> }[] = [
+  { id: 'select', label: 'Select', title: 'Drag a box to select objects, faces or edges', icon: 'select', needsModel: false, tool: { kind: 'select', mode: 'objects' } },
   { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', icon: 'layflat', needsModel: true, tool: { kind: 'layflat' } },
   { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', icon: 'measure', needsModel: false, tool: { kind: 'measure' } },
   { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', icon: 'sketch', needsModel: false, tool: { kind: 'sketch' } },
@@ -33,7 +34,7 @@ export const OPS: { id: BoolOp; label: string }[] = [
   { id: 'intersect', label: 'Intersect' },
 ];
 
-export type MenuGroupId = 'scene' | 'add' | 'edit';
+export type MenuGroupId = 'scene' | 'add' | 'edit' | 'cad';
 
 export type MenuItemId =
   | 'plates'
@@ -47,9 +48,18 @@ export type MenuItemId =
   | 'selection'
   | 'tools'
   | 'edit-model'
+  | 'preflight'
+  | 'compare'
+  | 'fix-print'
   | 'features'
   | 'object-settings'
-  | 'height-ranges';
+  | 'height-ranges'
+  | 'cad'
+  | 'assembly'
+  | 'configs'
+  | 'drawing'
+  | 'simulation'
+  | 'generative';
 
 /** Group tiles of the left menu, like the settings tiles on the right: one group opens at a time. */
 export const MENU_GROUPS: { id: MenuGroupId; label: string; title: string; items: { id: MenuItemId; label: string; title: string }[] }[] = [
@@ -83,6 +93,22 @@ export const MENU_GROUPS: { id: MenuGroupId; label: string; title: string; items
       { id: 'selection', label: 'Selection', title: 'Duplicate, delete, align and space objects' },
       { id: 'tools', label: 'Tools', title: 'Lay flat, measure, sketch, paint and face & edge' },
       { id: 'edit-model', label: 'Edit model', title: 'Smooth, simplify, drop to bed, center, mirror and more' },
+      { id: 'preflight', label: 'Checks', title: 'Check thin walls, overhangs, sharp edges and mesh problems before slicing' },
+      { id: 'compare', label: 'Compare', title: 'Slice Compare: current settings next to alternate settings' },
+      { id: 'fix-print', label: 'Fix print', title: 'Saved print outcomes with concrete fixes and reslice' },
+    ],
+  },
+  {
+    id: 'cad',
+    label: 'CAD',
+    title: 'Sketches, solids, joints, drawings, simulation and CAM',
+    items: [
+      { id: 'cad', label: 'Sketch', title: 'Constrained sketch with dimensions, arcs and splines; extrude, revolve, sweep and loft' },
+      { id: 'assembly', label: 'Joints', title: 'Fixed, distance and angle assembly joints' },
+      { id: 'configs', label: 'Configs', title: 'Save and apply model configurations' },
+      { id: 'drawing', label: 'Drawing', title: 'Export a drawing SVG, STEP and CAM G-code' },
+      { id: 'simulation', label: 'Simulation', title: 'Beam stress, sag and safety factor check' },
+      { id: 'generative', label: 'Generative', title: 'Make a shelled, lightened concept' },
     ],
   },
 ];

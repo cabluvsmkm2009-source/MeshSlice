@@ -38,6 +38,7 @@ export function buildMenuTemplate(opts: {
           { label: 'STL', click: () => onAction('export-stl') },
           { label: '3MF', click: () => onAction('export-3mf') },
           { label: 'OBJ', click: () => onAction('export-obj') },
+          { label: 'STEP (B-rep)', click: () => onAction('export-step') },
           { label: 'Selected as files…', click: () => onAction('export-selected') },
           { label: 'G-code', click: () => onAction('export-gcode') },
         ],

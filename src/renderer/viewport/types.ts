@@ -1,5 +1,6 @@
 // Types shared by the 3D view modules: the state that it reads and the callbacks that it sends.
 import type { ParsedGcode } from '../../core/parseGcode';
+import type { SharpEdge } from '../../core/direct';
 import type { Feature, Vec3 } from '../../core/types';
 import type { SupportPaintMode } from '../../core/paint';
 import type { SculptBrush } from '../../core/sculpt';
@@ -7,6 +8,7 @@ import type {
   DirectSelection,
   GizmoMode,
   PendingXform,
+  PreflightMarker,
   SceneObject,
   SculptPointer,
   Tool,
@@ -15,6 +17,9 @@ import type {
 
 export interface ViewportCallbacks {
   onSelect: (id: string | null, additive: boolean) => void;
+  onSelectMany: (ids: string[], additive: boolean) => void;
+  onSelectFaces: (objectId: string | null, faceIndices: number[], additive: boolean) => void;
+  onSelectEdges: (objectId: string | null, edges: SharpEdge[], additive: boolean) => void;
   onObjectChange: (id: string, xf: { position: Vec3; rotation: Vec3; scale: Vec3 }) => void;
   onTransformsChange: (updates: TransformUpdate[]) => void;
   onPendingChange: (xf: PendingXform) => void;
@@ -49,6 +54,8 @@ export interface ViewportState {
   simTime: number;
   simTotal: number;
   measurePoints: Vec3[];
+  /** Warning points from the pre-slice check, shown on the model. */
+  preflightMarkers: PreflightMarker[];
   sketchPoints: [number, number][];
   paintColor: string;
   /** Support mode of the paint tool: null = color paint. */

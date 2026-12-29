@@ -1,6 +1,13 @@
 // Pure helpers of the store: export picking, recovery of imported objects, direct-edit features.
 import type { Manifold } from 'manifold-3d';
-import { chamferEdges, extrudeFace, roundEdges, type SharpEdge } from '../core/direct';
+import {
+  chamferEdges,
+  extrudeFace,
+  replaceFaceManifold,
+  roundEdges,
+  roundEdgesVariable,
+} from '../core/direct';
+import { holeManifold } from '../core/cad';
 import { safeExportBaseName } from '../core/exporters';
 import type { ThreeMfObject } from '../core/threemf';
 import type { PrintSettings, Vec3 } from '../core/types';
@@ -121,7 +128,79 @@ export function ipcMessage(err: unknown): string {
   return (m ? m[1] : raw).trim();
 }
 
-/** True when the object has no rotation and unit scale: direct edits can then keep a feature list. */
+/** Reflect a point across a plane through c with unit normal n. */
+export function reflectPoint(p: Vec3, c: Vec3, n: Vec3): Vec3 {
+  const d = (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2];
+  return [p[0] - 2 * d * n[0], p[1] - 2 * d * n[1], p[2] - 2 * d * n[2]];
+}
+
+/** Reflect a direction vector across a plane with unit normal n. */
+export function reflectVec(v: Vec3, n: Vec3): Vec3 {
+  const d = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+  return [v[0] - 2 * d * n[0], v[1] - 2 * d * n[1], v[2] - 2 * d * n[2]];
+}
+
+function reflectTris(tris: Float32Array, c: Vec3, n: Vec3): Float32Array {
+  const out = new Float32Array(tris.length);
+  for (let i = 0; i + 2 < tris.length; i += 3) {
+    const p = reflectPoint([tris[i], tris[i + 1], tris[i + 2]], c, n);
+    out[i] = p[0];
+    out[i + 1] = p[1];
+    out[i + 2] = p[2];
+  }
+  // A reflection flips triangle winding. Swap the last two corners of each triangle to keep faces outward.
+  for (let i = 0; i + 8 < out.length; i += 9) {
+    for (let k = 0; k < 3; k++) {
+      const tmp = out[i + 3 + k];
+      out[i + 3 + k] = out[i + 6 + k];
+      out[i + 6 + k] = tmp;
+    }
+  }
+  return out;
+}
+
+/** Mirror one direct feature in local coordinates around a plane through c with unit normal n. */
+export function reflectFeature(f: DirectFeature, c: Vec3, n: Vec3): DirectFeature {
+  if (f.kind === 'extrude') {
+    return { ...f, faceTriangles: reflectTris(f.faceTriangles, c, n), normal: reflectVec(f.normal, n) };
+  }
+  if (f.kind === 'chamfer' || f.kind === 'round' || f.kind === 'vround') {
+    const edges = f.edges.map((e) => {
+      const a = reflectPoint(e.a, c, n);
+      const b = reflectPoint(e.b, c, n);
+      return {
+        ...e,
+        a,
+        b,
+        length: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
+        n1: reflectVec(e.n1, n),
+        n2: reflectVec(e.n2, n),
+        e1: reflectVec(e.e1, n),
+        e2: reflectVec(e.e2, n),
+      };
+    });
+    return { ...f, edges };
+  }
+  if (f.kind === 'replaceFace') {
+    return { ...f, faceTriangles: reflectTris(f.faceTriangles, c, n), normal: reflectVec(f.normal, n) };
+  }
+  if (f.kind === 'hole') {
+    return { ...f, point: reflectPoint(f.point, c, n), normal: reflectVec(f.normal, n) };
+  }
+  throw new Error('Unknown feature kind.');
+}
+
+/** True when the object has no rotation. */
+export function cleanRotation(o: { rotation: Vec3 }): boolean {
+  return Math.abs(o.rotation[0]) < 1e-9 && Math.abs(o.rotation[1]) < 1e-9 && Math.abs(o.rotation[2]) < 1e-9;
+}
+
+/** True when all three scale values are equal. */
+export function uniformScale(o: { scale: Vec3 }): boolean {
+  return Math.abs(o.scale[0] - o.scale[1]) < 1e-9 && Math.abs(o.scale[1] - o.scale[2]) < 1e-9;
+}
+
+/** True when the object has no rotation and unit scale. */
 export function cleanTransform(o: { rotation: Vec3; scale: Vec3 }): boolean {
   return (
     Math.abs(o.rotation[0]) < 1e-9 &&
@@ -146,29 +225,14 @@ export function moveFeatureOrigin(o: SceneObject, dx: number, dy: number, dz: nu
   return { ...o, featureOrigin: [o.featureOrigin[0] + dx, o.featureOrigin[1] + dy, o.featureOrigin[2] + dz] as Vec3 };
 }
 
-export function shiftVecDown(p: Vec3, origin: Vec3): Vec3 {
-  return [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
-}
-
-export function shiftFaceDown(face: Float32Array, origin: Vec3): Float32Array {
-  const out = new Float32Array(face.length);
-  for (let i = 0; i + 2 < face.length; i += 3) {
-    out[i] = face[i] - origin[0];
-    out[i + 1] = face[i + 1] - origin[1];
-    out[i + 2] = face[i + 2] - origin[2];
-  }
-  return out;
-}
-
-export function shiftEdgeDown(e: SharpEdge, origin: Vec3): SharpEdge {
-  return { ...e, a: shiftVecDown(e.a, origin), b: shiftVecDown(e.b, origin) };
-}
-
 export function applyFeature(solid: Manifold, f: DirectFeature): Manifold {
   if (f.kind === 'extrude') return extrudeFace(solid, f.faceTriangles, f.normal, f.amount);
-  return f.kind === 'chamfer'
-    ? chamferEdges(solid, f.edges, f.amount)
-    : roundEdges(solid, f.edges, f.amount, f.segments ?? (f.edges.length > 1 ? 12 : 6));
+  if (f.kind === 'chamfer') return chamferEdges(solid, f.edges, f.amount);
+  if (f.kind === 'round') return roundEdges(solid, f.edges, f.amount, f.segments ?? (f.edges.length > 1 ? 12 : 6));
+  if (f.kind === 'vround') return roundEdgesVariable(solid, f.edges, f.startRadius, f.amount, f.segments ?? 8);
+  if (f.kind === 'replaceFace') return replaceFaceManifold(solid, f.faceTriangles, f.normal, f.amount, f.tiltX, f.tiltY);
+  if (f.kind === 'hole') return holeManifold(solid, f.point, f.normal, f.amount, f.depth, f.through);
+  throw new Error('Unknown feature kind.');
 }
 
 /** Rebuild a shape from its base solid and its feature list, in order. */

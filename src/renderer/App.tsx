@@ -14,6 +14,7 @@ import { getViewport } from './viewport/instance';
 import { SHAPE_LABELS } from './store';
 import { PAINT_SWATCHES, measureText } from './tool-options';
 import { GIZMO_MODES, ToolIcon } from './tool-icons';
+import { printStatusDetail, trayStatusOf } from './print-status';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
@@ -34,6 +35,7 @@ function ToolBar() {
   const undoSketchPoint = useStore((s) => s.undoSketchPoint);
   const clearMeasure = useStore((s) => s.clearMeasure);
   const directSelection = useStore((s) => s.directSelection);
+  const selectedIds = useStore((s) => s.selectedIds);
   const applyDirectEdit = useStore((s) => s.applyDirectEdit);
   const clearDirectSelection = useStore((s) => s.clearDirectSelection);
   const setCutKeep = useStore((s) => s.setCutKeep);
@@ -45,6 +47,13 @@ function ToolBar() {
   const setDirectSize = useStore((s) => s.setDirectSize);
   const directSegments = useStore((s) => s.directSegments);
   const setDirectSegments = useStore((s) => s.setDirectSegments);
+  const faceTiltX = useStore((s) => s.faceTiltX);
+  const faceTiltY = useStore((s) => s.faceTiltY);
+  const holeDiameter = useStore((s) => s.holeDiameter);
+  const holeDepth = useStore((s) => s.holeDepth);
+  const holeThrough = useStore((s) => s.holeThrough);
+  const varRadiusStart = useStore((s) => s.varRadiusStart);
+  const varRadiusEnd = useStore((s) => s.varRadiusEnd);
   if (!tool) return null;
 
   if (tool.kind === 'paint') {
@@ -216,6 +225,20 @@ function ToolBar() {
             >
               Extrude face
             </button>
+            <button
+              className="btn"
+              onClick={() => applyDirectEdit('replaceFace', directDist)}
+              title={`Move this face to a new flat face (${directDist} mm, tilt ${faceTiltX}° / ${faceTiltY}°). Set the tilt in the Left menu.`}
+            >
+              Replace face
+            </button>
+            <button
+              className="btn"
+              onClick={() => applyDirectEdit('hole', holeDiameter)}
+              title={`Cut a ${holeThrough ? 'through' : `${holeDepth} mm deep`} hole of ${holeDiameter} mm at the picked point. Set size and depth in the Left menu.`}
+            >
+              Hole
+            </button>
           </>
         )}
         {sel && sel.kind === 'edge' && (
@@ -274,6 +297,13 @@ function ToolBar() {
                 >
                   {(sel.edges?.length ?? 1) > 1 ? 'Fillet edges' : 'Fillet edge'}
                 </button>
+                <button
+                  className="btn"
+                  onClick={() => applyDirectEdit('vround', varRadiusEnd)}
+                  title={`Variable fillet from ${varRadiusStart} mm to ${varRadiusEnd} mm along the picked edge chain. Set both radii in the Left menu.`}
+                >
+                  Variable fillet
+                </button>
               </>
             ) : (
               <span className="toolbar-hint">Inner edges cannot be chamfered or rounded. Pick an outer edge.</span>
@@ -281,6 +311,147 @@ function ToolBar() {
           </>
         )}
         {sel && (
+          <button className="btn" onClick={clearDirectSelection} title="Clear the face or edge pick">
+            Clear pick
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (tool.kind === 'select') {
+    const sel = directSelection;
+    const mode = tool.mode;
+    const hint =
+      mode === 'objects'
+        ? 'Drag a box over the plate to select objects. Shift-drag adds or removes objects. Click an object to select it, or click empty space to clear. Right-drag turns the view.'
+        : mode === 'faces'
+          ? 'Drag a box over one model to select flat faces. Shift-drag adds faces. Click a face to pick it. Extrude the picked faces here.'
+          : 'Drag a box over one model to select sharp edges. Shift-drag adds edges. Click an edge to pick its edge chain. Chamfer or fillet the picked edges here.';
+    const edges = sel && sel.kind === 'edge' ? sel.edges ?? [sel.edge] : [];
+    const faceCount = sel && sel.kind === 'face' ? sel.faces?.length ?? 1 : 0;
+    return (
+      <div className="toolbar">
+        <span className="toolbar-hint">{hint}</span>
+        {mode === 'objects' && selectedIds.length > 0 && (
+          <span className="toolbar-hint">{selectedIds.length} selected.</span>
+        )}
+        {mode === 'faces' && sel && sel.kind === 'face' && (
+          <>
+            <span className="toolbar-hint">
+              {faceCount > 1
+                ? `${faceCount} faces on ${sel.objectName} · ${sel.area.toFixed(1)} mm²`
+                : `Face on ${sel.objectName} · ${sel.area.toFixed(1)} mm² · normal (${sel.normal.map((v) => v.toFixed(2)).join(', ')})`}
+            </span>
+            <label className="toolbar-field">
+              Distance
+              <input
+                type="number"
+                step={1}
+                value={directDist}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setDirectDist(v);
+                }}
+              />
+              mm
+            </label>
+            <button
+              className="btn primary"
+              onClick={() => applyDirectEdit('extrude', directDist)}
+              title="Push or pull the picked faces along their normals. Positive goes out, negative goes in."
+            >
+              {faceCount > 1 ? 'Extrude faces' : 'Extrude face'}
+            </button>
+            {faceCount === 1 && (
+              <>
+                <button
+                  className="btn"
+                  onClick={() => applyDirectEdit('replaceFace', directDist)}
+                  title={`Move this face to a new flat face (${directDist} mm, tilt ${faceTiltX}° / ${faceTiltY}°). Set the tilt in the Left menu.`}
+                >
+                  Replace face
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => applyDirectEdit('hole', holeDiameter)}
+                  title={`Cut a ${holeThrough ? 'through' : `${holeDepth} mm deep`} hole of ${holeDiameter} mm at the face centre. Set size and depth in the Left menu.`}
+                >
+                  Hole
+                </button>
+              </>
+            )}
+          </>
+        )}
+        {mode === 'edges' && sel && sel.kind === 'edge' && (
+          <>
+            <span className="toolbar-hint">
+              {(() => {
+                const total = edges.reduce((sum, e) => sum + e.length, 0);
+                return edges.length > 1
+                  ? `Edges on ${sel.objectName} · ${edges.length} edges · ${total.toFixed(1)} mm${edges.every((e) => e.convex) ? '' : ' · inner edges'}`
+                  : `Edge on ${sel.objectName} · ${sel.edge.length.toFixed(1)} mm${sel.edge.convex ? '' : ' · inner edge'}`;
+              })()}
+            </span>
+            <label className="toolbar-field">
+              Size
+              <input
+                type="number"
+                min={0.2}
+                step={0.5}
+                value={directSize}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setDirectSize(Math.max(0.2, v));
+                }}
+              />
+              mm
+            </label>
+            <label className="toolbar-field">
+              Segments
+              <input
+                type="number"
+                min={1}
+                max={32}
+                step={1}
+                value={directSegments}
+                title="Flat facets in the round arc (1 to 32)"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) setDirectSegments(Math.min(32, Math.max(1, Math.round(v))));
+                }}
+              />
+            </label>
+            {edges.every((e) => e.convex) ? (
+              <>
+                <button
+                  className="btn primary"
+                  onClick={() => applyDirectEdit('chamfer', directSize)}
+                  title="Cut every picked edge flat, this size back on both faces"
+                >
+                  {edges.length > 1 ? 'Chamfer edges' : 'Chamfer edge'}
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => applyDirectEdit('round', directSize)}
+                  title="Round every picked edge with this radius and segment count"
+                >
+                  {edges.length > 1 ? 'Fillet edges' : 'Fillet edge'}
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => applyDirectEdit('vround', varRadiusEnd)}
+                  title={`Variable fillet from ${varRadiusStart} mm to ${varRadiusEnd} mm along the picked edge chain. Set both radii in the Left menu.`}
+                >
+                  Variable fillet
+                </button>
+              </>
+            ) : (
+              <span className="toolbar-hint">Inner edges cannot be chamfered or rounded. Pick outer edges.</span>
+            )}
+          </>
+        )}
+        {sel && mode !== 'objects' && (
           <button className="btn" onClick={clearDirectSelection} title="Clear the face or edge pick">
             Clear pick
           </button>
@@ -392,6 +563,12 @@ export default function App() {
   const busy = useStore((s) => s.busy);
   const notice = useStore((s) => s.notice);
   const setNotice = useStore((s) => s.setNotice);
+  const printers = useStore((s) => s.printers);
+  const activePrinterId = useStore((s) => s.activePrinterId);
+  const printStatus = useStore((s) => s.printStatus);
+  const printWatching = useStore((s) => s.printWatching);
+  const activePrinter = printers.find((p) => p.id === activePrinterId);
+  const printChip = trayStatusOf(activePrinter, printStatus, printWatching && !!activePrinter);
   const sliceNow = useStore((s) => s.sliceNow);
   const openProject = useStore((s) => s.openProject);
   const openProjectPath = useStore((s) => s.openProjectPath);
@@ -445,6 +622,8 @@ export default function App() {
         void st.exportModelStl();
       } else if (action === 'export-3mf') {
         void st.exportModel3mf();
+      } else if (action === 'export-step') {
+        void useStore.getState().exportModelStep();
       } else if (action === 'export-obj') {
         void st.exportModelObj();
       } else if (action === 'export-selected') {
@@ -557,6 +736,17 @@ export default function App() {
             Preview
           </button>
         </div>
+        {activePrinter && (
+          <button
+            className={`btn print-chip ${printChip.tone}`}
+            onClick={() => setPrintOpen(true)}
+            title={printStatusDetail(activePrinter, printStatus, printWatching)}
+          >
+            <span className="print-dot" />
+            <span className="print-chip-name">{activePrinter.name}</span>
+            <span>{printChip.text}</span>
+          </button>
+        )}
         <button
           className="btn"
           onClick={() => setPrintOpen(true)}

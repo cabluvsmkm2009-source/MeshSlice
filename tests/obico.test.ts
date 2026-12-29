@@ -480,7 +480,7 @@ describe('Obico link is kept between starts', () => {
     else delete (globalThis as { localStorage?: unknown }).localStorage;
   });
 
-  test('the Obico server, token and printer id come back trimmed; bad values are dropped', () => {
+  test('the Obico server and printer id come back trimmed, and tokens stay out of page storage', () => {
     const printers = [
       {
         id: 'p1',
@@ -498,11 +498,17 @@ describe('Obico link is kept between starts', () => {
     const loaded = loadStoredState().printers!;
     expect(loaded[0]).toMatchObject({
       obicoUrl: 'https://app.obico.io',
-      obicoToken: 'tok',
       obicoPrinterId: '7',
+      apiKey: '',
     });
+    expect(loaded[0].obicoToken).toBeUndefined();
     expect(loaded[1].obicoToken).toBeUndefined();
     expect(loaded[1].obicoPrinterId).toBeUndefined();
     expect(loaded[1].obicoUrl).toBeUndefined();
+    // The raw page storage holds no token text.
+    const raw = localStorage.getItem('meshslice:state:v1') ?? '';
+    expect(raw).not.toContain('"tok"');
+    expect(raw).not.toContain('"obicoToken"');
+    expect(raw).not.toContain('"apiKey":"k"');
   });
 });

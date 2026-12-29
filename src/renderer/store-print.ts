@@ -5,6 +5,15 @@ import { MAX_HISTORY } from './persist';
 import { type AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { notifyUser, printRefreshOnce, startPrintTimer, stopPrintTimer } from './store-print-runtime';
+import type { PrintSettings } from '../core/types';
+
+/** G-code and settings of jobs sent in this session, kept for a saved failure outcome. */
+interface JobContext {
+  gcode: string;
+  settings: PrintSettings;
+  spoolId: string;
+}
+const jobContexts = new Map<string, JobContext>();
 
 export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 'removePrinter' | 'setActivePrinter' | 'setFilamentPricePerKg' | 'clearPrintHistory' | 'testPrinter' | 'obicoPrinters' | 'spoolmanSpools' | 'spoolmanUse' | 'obicoAction' | 'sendPrint' | 'refreshPrinterStatus' | 'startPrintWatch' | 'stopPrintWatch' | 'printerAction'> {
   const { set, get } = c;
@@ -17,9 +26,26 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
           printers,
           activePrinterId: cfg.id,
           printStatus: null,
+          printWatching: true,
           notice: { kind: 'info', text: `Saved printer "${cfg.name}".` },
         };
       });
+      // Tokens go to the OS keychain (main process), never to page storage.
+      if (typeof window !== 'undefined' && window.api && typeof window.api.secretsSave === 'function') {
+        void window.api
+          .secretsSave(cfg.id, { apiKey: cfg.apiKey, obicoToken: cfg.obicoToken ?? '' })
+          .then((res) => {
+            if (res && !res.ok) {
+              set({
+                notice: {
+                  kind: 'error',
+                  text: res.error ?? 'The printer token was not saved in the operating system keychain.',
+                },
+              });
+            }
+          })
+          .catch(() => undefined);
+      }
       startPrintTimer();
       void get().refreshPrinterStatus();
     },
@@ -28,8 +54,16 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
       set((st) => {
         const printers = st.printers.filter((p) => p.id !== id);
         const active = st.activePrinterId === id ? (printers[0]?.id ?? '') : st.activePrinterId;
-        return { printers, activePrinterId: active, printStatus: st.activePrinterId === active ? st.printStatus : null };
+        return {
+          printers,
+          activePrinterId: active,
+          printStatus: st.activePrinterId === active ? st.printStatus : null,
+          printWatching: active ? st.printWatching : false,
+        };
       });
+      if (typeof window !== 'undefined' && window.api && typeof window.api.secretsDelete === 'function') {
+        void window.api.secretsDelete(id).catch(() => undefined);
+      }
       const st = get();
       if (st.activePrinterId) {
         startPrintTimer();
@@ -41,7 +75,7 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
 
     setActivePrinter: (id) => {
       if (!get().printers.some((p) => p.id === id)) return;
-      set({ activePrinterId: id, printStatus: null });
+      set({ activePrinterId: id, printStatus: null, printWatching: true });
       startPrintTimer();
       void get().refreshPrinterStatus();
     },
@@ -174,6 +208,16 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
           cost: jobCost(grams, cur.filamentPricePerKg),
           ...(printer.spoolmanSpoolId?.trim() ? { spoolId: printer.spoolmanSpoolId.trim() } : {}),
         };
+        jobContexts.set(job.id, {
+          gcode,
+          settings: { ...cur.settings },
+          spoolId: job.spoolId ?? '',
+        });
+        while (jobContexts.size > 20) {
+          const oldest = jobContexts.keys().next().value;
+          if (oldest === undefined) break;
+          jobContexts.delete(oldest);
+        }
         set({
           busy: false,
           busyText: '',
@@ -212,6 +256,15 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
           (j) => j.state === 'printing' && (j.printerId ? j.printerId === printer.id : j.printerName === printer.name),
         );
         const updates: Partial<AppState> = { printStatus: status };
+
+        // Network loss: keep polling in the background and tell the user once when the link drops.
+        if (status.state === 'offline' && prev && prev.state !== 'offline' && cur.printWatching) {
+          updates.notice = {
+            kind: 'error',
+            text: `Lost connection to ${printer.name}. MeshSlice Studio will reconnect when the printer is back.`,
+          };
+          notifyUser(`Lost connection to ${printer.name}`, 'MeshSlice Studio will keep trying in the background.');
+        }
 
         // Obico failure detection: tell the user once when an alert or an Obico pause starts.
         const ob = status.obico;
@@ -264,7 +317,51 @@ export function createPrintActions(c: StoreApi): Pick<AppState, 'savePrinter' | 
           };
           notifyUser(`${label} on ${printer.name}`, name);
         }
+        // Take webcam snapshots at app level too: while printing for a fresh frame, and at the
+        // end of a failed or cancelled job even when the Print dialog is closed.
+        let endWebcamFrame: string | null = cur.printWebcamFrame;
+        if (
+          typeof window.api.printerWebcam === 'function' &&
+          (isActive || (ended !== null && ended !== 'completed'))
+        ) {
+          try {
+            const shot = await window.api.printerWebcam(printer);
+            if (shot.ok && shot.dataUrl) {
+              endWebcamFrame = shot.dataUrl;
+              updates.printWebcamFrame = shot.dataUrl;
+            }
+          } catch {
+            // Keep the last frame when the camera does not answer.
+          }
+        }
         set(updates);
+        // Fix this print: a stopped, failed or cancelled job saves its G-code, settings, layer and webcam frame.
+        if (ended && ended !== 'completed' && openJob) {
+          const ctx = jobContexts.get(openJob.id);
+          jobContexts.delete(openJob.id);
+          if (ctx) {
+            const layer = typeof status.layer === 'number' && status.layer >= 0 ? status.layer : null;
+            const lh = Math.max(0.02, ctx.settings.layerHeight);
+            const first = Math.max(0.02, Math.min(ctx.settings.firstLayerHeight, 2));
+            const failureHeight = layer !== null && layer > 0 ? first + (layer - 1) * lh : null;
+            void get().savePrintOutcome({
+              printerName: printer.name,
+              fileName: status.fileName || openJob.fileName,
+              state: ended === 'error' ? 'failed' : 'cancelled',
+              failureHeight,
+              failureLayer: layer,
+              totalLayers: typeof status.layers === 'number' ? status.layers : null,
+              gcode: ctx.gcode,
+              settings: ctx.settings,
+              spoolId: ctx.spoolId,
+              webcamFrame: endWebcamFrame,
+              obicoAlert: !!(status.obico?.alerted || status.obico?.pausedByObico),
+              notes: '',
+            });
+          }
+        } else if (ended === 'completed' && openJob) {
+          jobContexts.delete(openJob.id);
+        }
         // Spoolman: subtract the filament used from the linked spool once, when the print finishes.
         if (ended === 'completed' && openJob && openJob.grams !== null && openJob.grams > 0) {
           // Only the spool that was linked when the job was sent is charged.

@@ -23,15 +23,21 @@ let recoveryBusy = false;
 let recoveryAgain = false;
 let recoveryWarned = false;
 
-function projectExtraOf(st: Pick<AppState, 'activePlateId' | 'activePlateName' | 'otherPlates'>): ProjectExtra {
+function projectExtraOf(
+  st: Pick<AppState, 'activePlateId' | 'activePlateName' | 'otherPlates' | 'sketch' | 'cadOp' | 'joints' | 'configurations'>,
+): ProjectExtra {
   return {
     activePlate: { id: st.activePlateId, name: st.activePlateName.trim() || 'Plate' },
     otherPlates: st.otherPlates.map((p) => ({ id: p.id, name: p.name, settings: p.settings, objects: p.objects })),
+    sketch: st.sketch,
+    cadOp: st.cadOp,
+    joints: st.joints,
+    configurations: st.configurations,
   };
 }
 
 export function serializeCurrentProject(
-  st: Pick<AppState, 'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates'>,
+  st: Pick<AppState, 'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates' | 'sketch' | 'cadOp' | 'joints' | 'configurations'>,
 ): string {
   return serializeProject(st.objects, st.settings, projectExtraOf(st));
 }
@@ -110,6 +116,10 @@ export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS): () 
       s.otherPlates !== prev.otherPlates ||
       s.activePlateId !== prev.activePlateId ||
       s.activePlateName !== prev.activePlateName ||
+      s.sketch !== prev.sketch ||
+      s.cadOp !== prev.cadOp ||
+      s.joints !== prev.joints ||
+      s.configurations !== prev.configurations ||
       s.projectName !== prev.projectName;
     if (!changed) return;
     if (s.dirty) scheduleRecoverySave(delayMs);

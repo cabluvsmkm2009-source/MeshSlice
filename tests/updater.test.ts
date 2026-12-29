@@ -319,10 +319,13 @@ describe('update download', () => {
 describe('install update', () => {
   let dir = '';
   let file = '';
+  let dmg = '';
   beforeAll(async () => {
     dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-install-test-'));
     file = path.join(dir, 'MeshSlice-0.3.0-win-x64-setup.exe');
     await fsp.writeFile(file, 'installer');
+    dmg = path.join(dir, 'MeshSlice-0.3.0-mac-arm64.dmg');
+    await fsp.writeFile(dmg, 'dmg');
   });
   afterAll(async () => await fsp.rm(dir, { recursive: true, force: true }));
 
@@ -388,6 +391,40 @@ describe('install update', () => {
     expect(direct).toContain("path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MeshSlice', 'MeshSlice.exe')");
   });
 
+  test('packaged macOS starts a helper that mounts the dmg, replaces the app and starts it again', () => {
+    const calls: { cmd: string; args: string[]; options: Record<string, unknown> }[] = [];
+    let quit = 0;
+    const bundle = '/Applications/MeshSlice Studio.app';
+    const res = installUpdate(dmg, {
+      updatesDir: dir,
+      packaged: true,
+      platform: 'darwin',
+      execPath: `${bundle}/Contents/MacOS/MeshSlice Studio`,
+      appBundle: bundle,
+      pid: 4343,
+      spawnImpl: fakeSpawn(calls),
+      quit: () => {
+        quit++;
+      },
+    });
+    expect(res).toEqual({ ok: true });
+    expect(quit).toBe(1);
+    expect(calls.length).toBe(1);
+    expect(calls[0].cmd).toBe(`${bundle}/Contents/MacOS/MeshSlice Studio`);
+    expect(calls[0].args[0]).toBe('-e');
+    const script = calls[0].args[1];
+    expect(script).toContain('const pid = 4343;');
+    expect(script).toContain(JSON.stringify(dmg));
+    expect(script).toContain('platform = "darwin"');
+    expect(script).toContain(JSON.stringify(bundle));
+    expect(script).toContain("if (platform === 'darwin') { installMac(() => process.exit(0)); return; }");
+    expect(script).toContain("run('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', file])");
+    expect(script).toContain("run('ditto', [staged, target])");
+    expect(script).toContain("spawn('open', [relaunch]");
+    expect(calls[0].options.detached).toBe(true);
+    expect((calls[0].options.env as Record<string, string>).ELECTRON_RUN_AS_NODE).toBe('1');
+  });
+
   test('a packaged install accepts only the installer type for the system', async () => {
     const zip = path.join(dir, 'MeshSlice-0.3.0-win-x64.zip');
     const run = path.join(dir, 'MeshSlice-0.3.0-linux-x64.run');
@@ -400,6 +437,9 @@ describe('install update', () => {
     expect(installerExtensionError(zip, 'win32')).toContain('Windows installer (.exe)');
     expect(installerExtensionError(run, 'linux')).toBeNull();
     expect(installerExtensionError(file, 'linux')).toContain('Linux installer (.run)');
+    expect(installerExtensionError(dmg, 'darwin')).toBeNull();
+    expect(installerExtensionError(file, 'darwin')).toContain('macOS installer (.dmg)');
+    expect(installerExtensionError(zip, 'darwin')).toContain('macOS installer (.dmg)');
 
     const calls: { cmd: string; args: string[]; options: Record<string, unknown> }[] = [];
     let quit = 0;
@@ -420,6 +460,9 @@ describe('install update', () => {
     const linuxExe = installUpdate(file, { ...opts, platform: 'linux' });
     expect(linuxExe.ok).toBe(false);
     expect(linuxExe.error).toContain('Linux installer (.run)');
+    const macZip = installUpdate(zip, { ...opts, platform: 'darwin' });
+    expect(macZip.ok).toBe(false);
+    expect(macZip.error).toContain('macOS installer (.dmg)');
     expect(calls.length).toBe(0);
     expect(quit).toBe(0);
   });
@@ -527,7 +570,61 @@ describe('install update', () => {
     }
   }, 20000);
 
-  test('a dev copy, macOS and bad paths do not start anything', () => {
+  test('the macOS helper mounts the dmg, replaces the app bundle and opens the new app', async () => {
+    if (process.platform === 'win32') return;
+    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-mac-helper-'));
+    try {
+      const updates = path.join(home, 'updates');
+      await fsp.mkdir(updates, { recursive: true });
+      const dmgFile = path.join(updates, 'MeshSlice-0.3.0-mac-arm64.dmg');
+      await fsp.writeFile(dmgFile, 'dmg');
+      const target = path.join(home, 'Applications', 'MeshSlice Studio.app');
+      await fsp.mkdir(path.join(target, 'Contents', 'MacOS'), { recursive: true });
+      await fsp.writeFile(path.join(target, 'Contents', 'MacOS', 'version.txt'), 'old');
+      const mount = path.join(home, 'fake-mount');
+      const newApp = path.join(mount, 'MeshSlice Studio.app');
+      await fsp.mkdir(path.join(newApp, 'Contents', 'MacOS'), { recursive: true });
+      await fsp.writeFile(path.join(newApp, 'Contents', 'MacOS', 'version.txt'), 'new');
+      const bin = path.join(home, 'bin');
+      await fsp.mkdir(bin, { recursive: true });
+      const fake = async (name: string, body: string) => {
+        const p = path.join(bin, name);
+        await fsp.writeFile(p, `#!/bin/sh\n${body}\n`);
+        await fsp.chmod(p, 0o755);
+      };
+      await fake('hdiutil', 'if [ "$1" = "attach" ]; then printf \'/dev/disk9s1\\tApple_HFS\\t%s\\n\' "$FAKE_MOUNT"; exit 0; fi\nexit 0');
+      await fake('ditto', 'rm -rf "$2"\ncp -R "$1" "$2"');
+      await fake('open', 'printf \'%s\' "$1" > "$HOME/opened.txt"');
+      await fake('osascript', 'exit 0');
+      const script = updateLauncherScript(999999, dmgFile, 'darwin', target);
+      const helper = path.join(home, 'helper.cjs');
+      await fsp.writeFile(helper, script);
+      const { spawnSync } = await import('node:child_process');
+      spawnSync(process.execPath, [helper], {
+        env: {
+          ...process.env,
+          HOME: home,
+          FAKE_MOUNT: mount,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          ELECTRON_RUN_AS_NODE: '1',
+        },
+        timeout: 15000,
+      });
+      let opened = '';
+      for (let i = 0; i < 60 && !opened; i++) {
+        opened = await fsp.readFile(path.join(home, 'opened.txt'), 'utf8').catch(() => '');
+        if (!opened) await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(opened.trim()).toBe(target);
+      expect(await fsp.readFile(path.join(target, 'Contents', 'MacOS', 'version.txt'), 'utf8')).toBe('new');
+      expect(await fsp.stat(dmgFile).then(() => true, () => false)).toBe(false);
+      expect(await fsp.stat(`${target}.update-backup`).then(() => true, () => false)).toBe(false);
+    } finally {
+      await fsp.rm(home, { recursive: true, force: true });
+    }
+  }, 20000);
+
+  test('a dev copy, macOS on a disk image and bad paths do not start anything', () => {
     let spawned = 0;
     let quit = 0;
     const spawnImpl = (() => {
@@ -542,9 +639,19 @@ describe('install update', () => {
     expect(dev.error).toContain('only in a packaged build');
     expect(dev.error).toContain(file);
 
-    const mac = installUpdate(file, { updatesDir: dir, packaged: true, platform: 'darwin', spawnImpl, quit: quitFn });
-    expect(mac.error).toContain('macOS');
-    expect(mac.error).toContain(file);
+    const macExe = installUpdate(file, { updatesDir: dir, packaged: true, platform: 'darwin', spawnImpl, quit: quitFn });
+    expect(macExe.ok).toBe(false);
+    expect(macExe.error).toContain('macOS installer (.dmg)');
+    const macVolume = installUpdate(dmg, {
+      updatesDir: dir,
+      packaged: true,
+      platform: 'darwin',
+      execPath: '/Volumes/MeshSlice Studio/MeshSlice Studio.app/Contents/MacOS/MeshSlice Studio',
+      spawnImpl,
+      quit: quitFn,
+    });
+    expect(macVolume.ok).toBe(false);
+    expect(macVolume.error).toContain('Move MeshSlice Studio to Applications');
 
     const elsewhere = installUpdate(file, { updatesDir: path.join(dir, 'other'), packaged: true, platform: 'win32', spawnImpl, quit: quitFn });
     expect(elsewhere.error).toContain('was not found');

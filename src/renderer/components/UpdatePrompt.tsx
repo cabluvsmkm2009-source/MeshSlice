@@ -65,8 +65,8 @@ export function UpdatePrompt() {
             </>
           ) : asset ? (
             <p className="muted small">
-              MeshSlice Studio downloads {fileName}, checks it, then starts the installer. On macOS, MeshSlice Studio shows the
-              downloaded file for you to open.
+              MeshSlice Studio downloads {fileName}, checks it, then installs the new version. On macOS, MeshSlice Studio
+              replaces the app with the new version and starts it again.
             </p>
           ) : (
             <p className="muted small">

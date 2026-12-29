@@ -1,5 +1,7 @@
 // Store actions for slicing and preview controls.
 import { slice, type SliceStats } from '../core/slicer';
+import { compareSlices } from '../core/compare';
+import type { PrintSettings } from '../core/types';
 import { parseGcode, type ParsedGcode } from '../core/parseGcode';
 import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
 import { manifoldPositions, manifoldsToBinarySTL } from '../core/stl';
@@ -28,6 +30,7 @@ const meshReportCache = new WeakMap<Manifold, MeshReport>();
 export function createSliceActions(c: StoreApi): Pick<
   AppState,
   | 'sliceNow'
+  | 'runSliceCompare'
   | 'setPreviewLayer'
   | 'toggleFeature'
   | 'setShowGhost'
@@ -41,6 +44,40 @@ export function createSliceActions(c: StoreApi): Pick<
 > {
   const { set, get } = c;
   return {
+    runSliceCompare: async (patch: Partial<PrintSettings>, label = 'Alternate') => {
+      const st = get();
+      if (st.busy) return;
+      set({ busy: true, busyText: 'Comparing slices…', notice: null });
+      await new Promise((r) => setTimeout(r, 40));
+      try {
+        const visible = get().objects.filter((o) => o.visible);
+        const modelObjects = visible.filter((o) => !o.blocker);
+        const objs = modelObjects.map((o) => ({
+          id: o.id,
+          name: o.name,
+          manifold: worldManifold(o),
+          settings: o.settings,
+          heightRanges: o.heightRanges,
+          color: o.color,
+          paint: worldPaint(o),
+          supportPaint: worldSupportPaint(o),
+        }));
+        const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
+        if (objs.length === 0) throw new Error('The plate is empty. Add or import a model first.');
+        const settings = get().settings;
+        const issues = checkPlate(objs, settings.bedX, settings.bedY, settings.bedZ);
+        if (issues.length) throw new Error(issues.map((i) => i.text).join(' '));
+        const result = compareSlices(objs, blockers, settings, patch, label);
+        set({ sliceCompare: result, busy: false, busyText: '' });
+      } catch (err) {
+        set({
+          busy: false,
+          busyText: '',
+          notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) },
+        });
+      }
+    },
+
     sliceNow: async () => {
       const st = get();
       if (st.busy) return;
@@ -160,6 +197,18 @@ export function createSliceActions(c: StoreApi): Pick<
           notes.push(
             'Variable layer height and height range modifiers work with the Built-in engine only. OrcaSlicer and PrusaSlicer print the plate layer height.',
           );
+        }
+        if (settings.engine !== 'builtin') {
+          const lost: string[] = [];
+          if (settings.primeTower) lost.push('prime tower');
+          if (settings.ironing) lost.push('ironing');
+          if (settings.monotonicTop) lost.push('monotonic top fill');
+          if (settings.support && settings.supportStyle === 'tree') lost.push('tree support style');
+          if (lost.length) {
+            notes.push(
+              `${lost.join(', ')} work${lost.length === 1 ? 's' : ''} with the Built-in engine only and did not transfer to ${source}. Check ${lost.length === 1 ? 'it' : 'them'} in ${source} if you need ${lost.length === 1 ? 'it' : 'them'}.`,
+            );
+          }
         }
         // Thin-wall warning: never blocks the slice.
         notes.push(...thinWallWarnings(objs, settings));

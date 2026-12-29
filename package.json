@@ -1,8 +1,8 @@
 {
   "name": "meshslice",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
-  "description": "MeshSlice Studio - 3D modeling and slicing in one desktop app",
+  "description": "MeshSlice Studio - repair, reshape, slice, and print from one local app, with no account",
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "bun run scripts/dev.ts",

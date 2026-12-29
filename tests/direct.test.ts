@@ -650,11 +650,13 @@ describe('store face and edge tool', () => {
     if (sel?.kind !== 'face') return;
     expect(near(sel.area, 60 * 30, 0.1)).toBe(true);
     useStore.getState().applyDirectEdit('extrude', 5);
-    expect(near(useStore.getState().objects[0].manifold.volume(), 60 * 30 * 35, 0.1)).toBe(true);
-    // replaceWorld gives the object a clean transform and keeps it on the bed.
+    // The solid is stored in the local frame, so the local face grows by the same 5 mm.
+    expect(near(useStore.getState().objects[0].manifold.volume(), 30 * 30 * 35, 0.1)).toBe(true);
+    // The edit is in the local frame: the scale stays and the feature list stays editable.
     const after = useStore.getState().objects[0];
-    expect(after.scale).toEqual([1, 1, 1]);
-    expect(near(after.position[2], 0, 1e-6)).toBe(true);
+    expect(after.scale).toEqual([2, 1, 1]);
+    expect(after.position).toEqual([0, 0, 15]);
+    expect(after.features?.length).toBe(1);
   });
 
   test('a direct edit drops paint and rounds the edit amount for geometry and message', () => {
@@ -769,7 +771,7 @@ describe('store face and edge tool', () => {
     expect(back.position).toEqual([0, 0, 15]);
   });
 
-  test('two features replay in order; moving keeps the list, rotation clears it', () => {
+  test('two features replay in order; moving, turning and scaling keep the list', () => {
     const s = () => useStore.getState();
     s().pickDirect('box-1', topTriangle().idx, [0, 0, 30], false);
     s().applyDirectEdit('extrude', 5);
@@ -787,13 +789,21 @@ describe('store face and edge tool', () => {
 
     s().updateTransform('box-1', { position: [25, 10, 0] });
     expect(s().objects[0].features?.length).toBe(1);
-    expect(s().objects[0].featureOrigin).toEqual([25, 10, 15]);
+    expect(s().objects[0].base).toBeDefined();
+    expect(s().objects[0].position).toEqual([25, 10, 0]);
     s().updateDirectFeature('box-1', f1.id, 10);
     expect(s().objects[0].manifold.volume()).toBeCloseTo(30 * 30 * 40, 0);
 
+    // Turn and scale keep the feature list because picks live in the local frame.
     s().updateTransform('box-1', { rotation: [0, 0, 30] });
-    expect(s().objects[0].features).toBeUndefined();
-    expect(s().objects[0].base).toBeUndefined();
+    expect(s().objects[0].features?.length).toBe(1);
+    expect(s().objects[0].base).toBeDefined();
+    s().updateDirectFeature('box-1', f1.id, 5);
+    expect(s().objects[0].manifold.volume()).toBeCloseTo(30 * 30 * 35, 0);
+    s().updateTransform('box-1', { rotation: [0, 0, 0], scale: [2, 1, 1] });
+    expect(s().objects[0].features?.length).toBe(1);
+    s().updateDirectFeature('box-1', f1.id, 10);
+    expect(s().objects[0].manifold.volume()).toBeCloseTo(30 * 30 * 40, 0);
   });
 
   test('a cut can keep one half only; the default keeps both', () => {
@@ -859,5 +869,94 @@ describe('store face and edge tool', () => {
     s().updateDirectFeature('box-1', f2.id, 10);
     expect(s().notice?.text).toBe('Updated the feature.');
     expect(s().objects[0].manifold.volume()).toBeCloseTo(30 * 30 * 45, 0);
+  });
+
+  test('Select tool selects a group of objects and Shift toggles them', () => {
+    const s = () => useStore.getState();
+    const other: SceneObject = { ...obj, id: 'box-2', name: 'Box 2', position: [40, 0, 15] };
+    useStore.setState({ objects: [obj, other] });
+    s().startTool({ kind: 'select', mode: 'objects' });
+    expect(s().tool).toEqual({ kind: 'select', mode: 'objects' });
+    s().selectMany(['box-1', 'box-2']);
+    expect(s().selectedIds).toEqual(['box-1', 'box-2']);
+    expect(s().selectedId).toBe('box-2');
+    s().selectMany(['box-2'], true);
+    expect(s().selectedIds).toEqual(['box-1']);
+    s().selectMany([], false);
+    expect(s().selectedIds).toEqual([]);
+    expect(s().selectedId).toBeNull();
+  });
+
+  test('Select Faces picks multiple flat faces and extrudes them in one undo step', () => {
+    const s = () => useStore.getState();
+    s().startTool({ kind: 'select', mode: 'faces' });
+    const tris = worldTrianglePositions(obj);
+    const top = triangleIndexWithNormal(tris, [0, 0, 1], 30);
+    const side = triangleIndexWithNormal(tris, [1, 0, 0], 15);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(side).toBeGreaterThanOrEqual(0);
+    s().selectFaces('box-1', [top, side]);
+    let sel = s().directSelection;
+    expect(sel?.kind).toBe('face');
+    if (sel?.kind !== 'face') return;
+    expect(sel.faces?.length).toBe(2);
+    expect(sel.area).toBeCloseTo(1800, 0);
+    // Shift-drag adds more faces to the same object; the same face does not count twice.
+    s().selectFaces('box-1', [top], true);
+    sel = s().directSelection;
+    expect(sel?.kind).toBe('face');
+    if (sel?.kind !== 'face') return;
+    expect(sel.faces?.length).toBe(2);
+
+    s().applyDirectEdit('extrude', 5);
+    const st = s();
+    expect(st.notice).toEqual({ kind: 'info', text: 'Extruded 2 faces by 5 mm.' });
+    // The top and side prisms meet along an edge only, so the added material is 4500 + 4500 mm³.
+    expect(st.objects[0].manifold.volume()).toBeCloseTo(27000 + 9000, 0);
+    expect(st.objects[0].features?.length).toBe(2);
+    expect(st.directSelection).toBeNull();
+    expect(st.tool?.kind).toBe('select');
+  });
+
+  test('Select Edges picks sharp edges and chamfers them; switching mode clears the pick', () => {
+    const s = () => useStore.getState();
+    s().startTool({ kind: 'select', mode: 'edges' });
+    const all = sharpEdgesForObject(obj, 36).filter((e) => e.convex);
+    const onTop = (y: number) =>
+      all.find(
+        (e) =>
+          near(e.a[2], 30, 0.01) &&
+          near(e.b[2], 30, 0.01) &&
+          near(e.a[1], y, 0.01) &&
+          near(e.b[1], y, 0.01),
+      )!;
+    const front = onTop(-15);
+    const back = onTop(15);
+    expect(front).toBeDefined();
+    expect(back).toBeDefined();
+    s().selectEdges('box-1', [front, back]);
+    let sel = s().directSelection;
+    expect(sel?.kind).toBe('edge');
+    if (sel?.kind !== 'edge') return;
+    expect(sel.edges.length).toBe(2);
+    // Shift-drag adds an edge, and the same edge does not count twice.
+    const third = all.find((e) => e !== front && e !== back)!;
+    s().selectEdges('box-1', [front, third], true);
+    sel = s().directSelection;
+    expect(sel?.kind).toBe('edge');
+    if (sel?.kind !== 'edge') return;
+    expect(sel.edges.length).toBe(3);
+    s().setSelectMode('objects');
+    expect(s().directSelection).toBeNull();
+    expect(s().tool).toEqual({ kind: 'select', mode: 'objects' });
+
+    // Pick the two top edges again and chamfer them from the Select tool.
+    s().setSelectMode('edges');
+    s().selectEdges('box-1', [front, back]);
+    s().applyDirectEdit('chamfer', 2);
+    const st = s();
+    expect(st.notice).toEqual({ kind: 'info', text: 'Chamfered 2 edges by 2 mm.' });
+    expect(st.objects[0].manifold.volume()).toBeLessThan(27000 - 100);
+    expect(st.tool?.kind).toBe('select');
   });
 });

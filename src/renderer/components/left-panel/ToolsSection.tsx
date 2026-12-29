@@ -29,6 +29,20 @@ export function ToolsSection({ active }: { active: boolean }) {
   const setDirectSegments = useStore((s) => s.setDirectSegments);
   const directAngle = useStore((s) => s.directAngle);
   const setDirectAngle = useStore((s) => s.setDirectAngle);
+  const faceTiltX = useStore((s) => s.faceTiltX);
+  const setFaceTiltX = useStore((s) => s.setFaceTiltX);
+  const faceTiltY = useStore((s) => s.faceTiltY);
+  const setFaceTiltY = useStore((s) => s.setFaceTiltY);
+  const holeDiameter = useStore((s) => s.holeDiameter);
+  const setHoleDiameter = useStore((s) => s.setHoleDiameter);
+  const holeDepth = useStore((s) => s.holeDepth);
+  const setHoleDepth = useStore((s) => s.setHoleDepth);
+  const holeThrough = useStore((s) => s.holeThrough);
+  const setHoleThrough = useStore((s) => s.setHoleThrough);
+  const varRadiusStart = useStore((s) => s.varRadiusStart);
+  const setVarRadiusStart = useStore((s) => s.setVarRadiusStart);
+  const varRadiusEnd = useStore((s) => s.varRadiusEnd);
+  const setVarRadiusEnd = useStore((s) => s.setVarRadiusEnd);
   const measurePoints = useStore((s) => s.measurePoints);
   const clearPaint = useStore((s) => s.clearPaint);
   const sculptBrush = useStore((s) => s.sculptBrush);
@@ -40,10 +54,25 @@ export function ToolsSection({ active }: { active: boolean }) {
   const sculptVoxel = useStore((s) => s.sculptVoxel);
   const setSculptVoxel = useStore((s) => s.setSculptVoxel);
   const remeshSculpt = useStore((s) => s.remeshSculpt);
+  const sculptSymmetry = useStore((s) => s.sculptSymmetry);
+  const setSculptSymmetry = useStore((s) => s.setSculptSymmetry);
+  const sculptDynamic = useStore((s) => s.sculptDynamic);
+  const setSculptDynamic = useStore((s) => s.setSculptDynamic);
+  const sculptLayers = useStore((s) => s.sculptLayers);
+  const sculptMasked = useStore((s) => s.sculptMasked);
+  const captureSculptLayer = useStore((s) => s.captureSculptLayer);
+  const setSculptLayerVisible = useStore((s) => s.setSculptLayerVisible);
+  const setSculptLayerOpacity = useStore((s) => s.setSculptLayerOpacity);
+  const removeSculptLayer = useStore((s) => s.removeSculptLayer);
+  const clearSculptMask = useStore((s) => s.clearSculptMask);
+  const invertSculptMask = useStore((s) => s.invertSculptMask);
+  const setBoxUv = useStore((s) => s.setBoxUv);
+  const selectMode = useStore((s) => s.selectMode);
+  const setSelectMode = useStore((s) => s.setSelectMode);
 
   // The tool that runs now, when it is one of the tools in the Tools section.
   const activeToolKind: ToolKind | null =
-    tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct' || tool?.kind === 'sculpt'
+    tool?.kind === 'select' || tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct' || tool?.kind === 'sculpt'
       ? tool.kind
       : null;
   const toolDef = activeToolKind ? RAIL_TOOLS.find((t) => t.id === activeToolKind) ?? null : null;
@@ -52,7 +81,13 @@ export function ToolsSection({ active }: { active: boolean }) {
   const pickRailTool = (t: (typeof RAIL_TOOLS)[number]) => {
     if (activeToolKind === t.id) cancelTool();
     else if (!t.needsModel || hasVisibleModel) {
-      startTool(t.tool.kind === 'paint' ? { kind: 'paint', erase: paintErase, support: paintSupport } : t.tool);
+      startTool(
+        t.tool.kind === 'paint'
+          ? { kind: 'paint', erase: paintErase, support: paintSupport }
+          : t.tool.kind === 'select'
+            ? { kind: 'select', mode: selectMode }
+            : t.tool,
+      );
     }
   };
   const measureHelp = measureText(measurePoints, 'Click two points on a model or on the bed to measure the distance.');
@@ -106,6 +141,31 @@ export function ToolsSection({ active }: { active: boolean }) {
             <span className="tool-settings-title">{toolDef.label}</span>
             <span className="tool-running">On</span>
           </div>
+          {activeToolKind === 'select' && (
+            <>
+              <div className="field-label">Pick</div>
+              <div className="seg compact tool-seg">
+                {(['objects', 'faces', 'edges'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`seg-btn ${selectMode === m ? 'active' : ''}`}
+                    aria-pressed={selectMode === m}
+                    onClick={() => setSelectMode(m)}
+                  >
+                    {m === 'objects' ? 'Objects' : m === 'faces' ? 'Faces' : 'Edges'}
+                  </button>
+                ))}
+              </div>
+              <p className="muted small tool-help">
+                {selectMode === 'objects'
+                  ? 'Drag a box over the plate to select objects. Shift-drag adds or removes objects. Click an object to select it, or click empty space to clear. Right-drag turns the view and middle-drag pans while Select is on.'
+                  : selectMode === 'faces'
+                    ? 'Drag a box over one model to select flat faces. Shift-drag adds faces. Click a face to pick it. Extrude the picked faces from the bar at the bottom of the view.'
+                    : 'Drag a box over one model to select sharp edges. Shift-drag adds edges. Click an edge to pick its edge chain. Chamfer or fillet the picked edges from the bar at the bottom of the view.'}
+              </p>
+            </>
+          )}
           {activeToolKind === 'layflat' && (
             <p className="muted small tool-help">
               Click a face on a model to lay it flat on the bed. The clicked face goes down.
@@ -227,10 +287,10 @@ export function ToolsSection({ active }: { active: boolean }) {
           {activeToolKind === 'direct' && (
             <>
               <NumField
-                label="Extrude distance (mm)"
+                label="Extrude / offset (mm)"
                 value={directDist}
                 step={1}
-                title="Distance to push or pull a face along its normal. Positive goes out, negative goes in."
+                title="Distance to push or pull a face along its normal, or to move the new replacement face. Positive goes out, negative goes in."
                 onChange={setDirectDist}
               />
               <NumField
@@ -259,8 +319,83 @@ export function ToolsSection({ active }: { active: boolean }) {
                 title="Edges whose faces meet at a sharper angle than this count as sharp edges. A lower value picks more creases."
                 onChange={setDirectAngle}
               />
+              <div className="field-label">Replace face tilt</div>
+              <NumField
+                label="Tilt X (°)"
+                value={faceTiltX}
+                min={-75}
+                max={75}
+                step={1}
+                title="Tilt the replacement face around its X axis in degrees"
+                onChange={setFaceTiltX}
+              />
+              <NumField
+                label="Tilt Y (°)"
+                value={faceTiltY}
+                min={-75}
+                max={75}
+                step={1}
+                title="Tilt the replacement face around its Y axis in degrees"
+                onChange={setFaceTiltY}
+              />
+              <div className="field-label">Hole</div>
+              <NumField
+                label="Diameter (mm)"
+                value={holeDiameter}
+                min={0.5}
+                max={500}
+                step={0.5}
+                title="Diameter of a new hole in a picked face"
+                onChange={setHoleDiameter}
+              />
+              <NumField
+                label="Depth (mm)"
+                value={holeDepth}
+                min={0.1}
+                max={1000}
+                step={1}
+                title="Depth of a blind hole in mm"
+                onChange={setHoleDepth}
+              />
+              <div className="seg compact tool-seg">
+                <button
+                  type="button"
+                  className={`seg-btn ${holeThrough ? 'active' : ''}`}
+                  aria-pressed={holeThrough}
+                  onClick={() => setHoleThrough(true)}
+                >
+                  Through
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${!holeThrough ? 'active' : ''}`}
+                  aria-pressed={!holeThrough}
+                  onClick={() => setHoleThrough(false)}
+                >
+                  Blind
+                </button>
+              </div>
+              <div className="field-label">Variable fillet (mm)</div>
+              <NumField
+                label="Start radius"
+                value={varRadiusStart}
+                min={0.1}
+                max={200}
+                step={0.5}
+                title="Radius at the start of a picked edge chain"
+                onChange={setVarRadiusStart}
+              />
+              <NumField
+                label="End radius"
+                value={varRadiusEnd}
+                min={0.1}
+                max={200}
+                step={0.5}
+                title="Radius at the end of a picked edge chain"
+                onChange={setVarRadiusEnd}
+              />
               <p className="muted small tool-help">
-                Click a flat face to extrude it, or an edge to chamfer or fillet it. Curved rims and linked edges pick the whole edge chain. Shift-click more edges to add them, or Shift-click a picked edge to remove it. The angle limit sets which creases count as edges.
+                Click a flat face to extrude it, replace it, or cut a hole. Click an edge to chamfer, round or variable-round it. Curved rims and linked edges pick the whole edge chain. Shift-click more edges to add them, or Shift-click a picked edge to remove it. The angle limit sets which creases count as edges. Move, turn, size and pattern tools keep the feature list.
               </p>
             </>
           )}
@@ -310,8 +445,73 @@ export function ToolsSection({ active }: { active: boolean }) {
               <button type="button" className="btn wide" onClick={remeshSculpt}>
                 Voxel remesh
               </button>
+              <div className="field-label">Symmetry</div>
+              <div className="seg compact tool-seg">
+                {(['off', 'x', 'y', 'z'] as const).map((axis) => (
+                  <button
+                    key={axis}
+                    type="button"
+                    className={`seg-btn ${sculptSymmetry === axis ? 'active' : ''}`}
+                    aria-pressed={sculptSymmetry === axis}
+                    onClick={() => setSculptSymmetry(axis)}
+                    title={axis === 'off' ? 'No symmetry' : `Mirror every brush dab across the ${axis.toUpperCase()} axis`}
+                  >
+                    {axis === 'off' ? 'Off' : axis.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <label className="check-row" title="At the end of a stroke, remesh finer when the brush is smaller than the voxel size">
+                <input type="checkbox" checked={sculptDynamic} onChange={(e) => setSculptDynamic(e.target.checked)} />
+                <span>Dynamic topology</span>
+              </label>
+              <div className="field-label">Mask {sculptMasked > 0 ? `(${sculptMasked} cells)` : '(paint with the Mask brush)'}</div>
+              <div className="row-actions">
+                <button type="button" className="btn" onClick={invertSculptMask} title="Invert the sculpt mask">
+                  Invert mask
+                </button>
+                <button type="button" className="btn" onClick={clearSculptMask} title="Clear the sculpt mask">
+                  Clear mask
+                </button>
+              </div>
+              <div className="field-label">Detail layers</div>
+              <button type="button" className="btn wide" onClick={captureSculptLayer} title="Save the sculpted detail since the last layer as a layer you can hide or fade">
+                Save detail layer
+              </button>
+              {sculptLayers.map((layer) => (
+                <div className="inline-op" key={layer.id}>
+                  <button
+                    type="button"
+                    className="btn"
+                    title={layer.visible ? 'Hide this layer' : 'Show this layer'}
+                    onClick={() => setSculptLayerVisible(layer.id, !layer.visible)}
+                  >
+                    {layer.visible ? 'On' : 'Off'}
+                  </button>
+                  <span className="row-label">{layer.name}</span>
+                  <NumField
+                    value={layer.opacity}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    title="Layer strength from 0 to 1"
+                    onChange={(v) => setSculptLayerOpacity(layer.id, v)}
+                  />
+                  <button type="button" className="btn" onClick={() => removeSculptLayer(layer.id)} title="Remove this detail layer">
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn wide subtle"
+                disabled={!hasSelection}
+                onClick={() => setBoxUv(selected?.uv !== 'box')}
+                title="Store box-projected UV coordinates for the selected model on OBJ export"
+              >
+                {selected?.uv === 'box' ? 'Remove box UV' : 'Box UV for OBJ'}
+              </button>
               <p className="muted small tool-help">
-                Drag on the model to sculpt it. Grab pulls the surface with your drag (Strength 1 follows the pointer). Inflate pushes it out (negative strength pushes in). Flatten presses it to the plane under the cursor. Smooth softens bumps. Pinch pulls the surface toward the brush centre. A ring shows the brush radius on the model. Right-drag turns the view, middle-drag pans and the wheel zooms while sculpt is on. Each dab rebuilds the solid from the voxel grid. One Undo removes the last stroke only and sculpt stays on. After the last stroke, the next Undo brings back the model from before sculpt started. Click Sculpt again to stop.
+                Drag on the model to sculpt it. Brushes: Grab, Inflate, Draw, Clay, Flatten, Smooth, Pinch, Crease, Scrape, Twist, Texture and Mask. Inflate and Draw push out; negative strength pushes in. Masked cells do not move. Symmetry mirrors each dab. Dynamic topology refines the voxel grid at the end of a stroke. The grid limit is 1,500,000 cells. One Undo removes the last stroke only and sculpt stays on. Click Sculpt again to stop.
               </p>
             </>
           )}

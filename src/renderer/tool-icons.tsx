@@ -10,6 +10,7 @@ export type ToolIconName =
   | 'measure'
   | 'sketch'
   | 'paint'
+  | 'select'
   | 'direct'
   | 'smooth'
   | 'simplify'
@@ -86,6 +87,13 @@ const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
     <>
       <path d="M9.06 11.9l8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08" />
       <path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z" />
+    </>
+  ),
+  // Dashed selection box with a pointer inside.
+  select: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="1.6" strokeDasharray="3 2.4" />
+      <path d="M8.5 9l6.6 2.8-2.7 1.2 2 2.7-1.3.9-2-2.7-1.7 2.2z" />
     </>
   ),
   // Cube with an arrow up from its top face: pull a face out, or work an edge.

@@ -105,6 +105,28 @@ export interface SlicerDownloadResult {
 
 export type PrinterKind = 'octoprint' | 'moonraker';
 
+/** Printer tokens kept encrypted by the operating system keychain, not in page storage. */
+export interface PrinterSecrets {
+  apiKey?: string;
+  obicoToken?: string;
+}
+
+export interface SecretSaveResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** Short printer state shown in the top bar and the system tray. */
+export interface TrayStatus {
+  /** The printer name, or empty when no printer is set up. */
+  printerName: string;
+  /** Short text for the tray tooltip and the top bar. */
+  text: string;
+  /** True while the app watches the printer in the background. */
+  watching: boolean;
+  tone: 'ok' | 'busy' | 'warn' | 'off';
+}
+
 export interface PrinterConfig {
   id: string;
   name: string;
@@ -323,6 +345,7 @@ export type MenuAction =
   | 'export-stl'
   | 'export-3mf'
   | 'export-obj'
+  | 'export-step'
   | 'export-selected'
   | 'export-gcode';
 
@@ -338,6 +361,43 @@ export interface UpdateInstallResult {
   error?: string;
   /** True when the user said no in the install dialog. */
   canceled?: boolean;
+}
+
+/** One saved print outcome: what was printed, with the exact G-code and settings. */
+export interface PrintOutcome {
+  id: string;
+  printerName: string;
+  fileName: string;
+  savedAt: number;
+  state: 'failed' | 'cancelled' | 'completed';
+  /** Height above the bed where the print failed, in mm. */
+  failureHeight: number | null;
+  /** Layer number reported by OctoPrint or Moonraker, when known. */
+  failureLayer: number | null;
+  totalLayers: number | null;
+  /** The exact G-code that was sent to the printer. */
+  gcode: string;
+  settings: PrintSettings | null;
+  /** Spoolman spool that was linked when the job was sent. */
+  spoolId: string;
+  /** Webcam snapshot (data URL), when one was saved. */
+  webcamFrame: string | null;
+  /** True when Obico raised a failure alert for this print. */
+  obicoAlert: boolean;
+  notes: string;
+}
+
+export type PrintOutcomeInput = Partial<PrintOutcome> & Pick<PrintOutcome, 'state'>;
+
+export interface PrintOutcomeListResult {
+  outcomes: PrintOutcome[];
+  error?: string;
+}
+
+export interface PrintOutcomeSaveResult {
+  ok: boolean;
+  outcome?: PrintOutcome;
+  error?: string;
 }
 
 /** A font the user added for the Text tool. The file is copied into the app data folder. */
@@ -365,7 +425,7 @@ export interface MeshSliceApi {
   saveBinary(
     defaultName: string,
     data: Uint8Array | string,
-    kind: 'stl' | 'obj',
+    kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc',
   ): Promise<string | null>;
   /** Save the plate as a 3MF file (PrusaSlicer-compatible settings, world-space meshes). */
   save3mf(defaultName: string, req: Export3mfRequest): Promise<string | null>;
@@ -417,6 +477,20 @@ export interface MeshSliceApi {
   spoolmanSpools(url: string): Promise<SpoolmanListResult>;
   /** Subtract the filament used (grams) from a Spoolman spool. */
   spoolmanUse(url: string, spoolId: string, grams: number): Promise<SpoolmanUseResult>;
+  /** Read the printer tokens kept encrypted by the operating system keychain. */
+  secretsLoad(): Promise<Record<string, PrinterSecrets>>;
+  /** Encrypt and save the tokens of one printer in the operating system keychain. */
+  secretsSave(id: string, secrets: PrinterSecrets): Promise<SecretSaveResult>;
+  /** Delete the saved tokens of one printer. */
+  secretsDelete(id: string): Promise<void>;
+  /** Tell the main process what the tray indicator should show. */
+  trayStatus(status: TrayStatus): void;
+  /** Saved print outcomes for "Fix this print", newest first. */
+  outcomesList(): Promise<PrintOutcomeListResult>;
+  /** Save a print outcome, including exact G-code, settings and webcam frame, in the app data folder. */
+  outcomesSave(outcome: PrintOutcomeInput): Promise<PrintOutcomeSaveResult>;
+  /** Delete one saved print outcome. */
+  outcomesDelete(id: string): Promise<void>;
   /** App version from package.json, for example 0.2.2. */
   appVersion(): Promise<string>;
   /** Read the update feed address kept by the main process. */

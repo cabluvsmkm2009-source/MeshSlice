@@ -37,7 +37,7 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
       runExport(
         false,
         async (list, chosen) => {
-          const text = manifoldsToObj(list.map((o) => ({ name: o.name, manifold: worldManifold(o) })));
+          const text = manifoldsToObj(list.map((o) => ({ name: o.name, manifold: worldManifold(o), ...(o.uv ? { uv: o.uv } : {}) })));
           const saved = await window.api.saveBinary(exportName(chosen, 'obj'), text, 'obj');
           return saved ? `Saved ${saved}` : null;
         },

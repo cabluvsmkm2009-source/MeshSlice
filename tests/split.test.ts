@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import Module from 'manifold-3d';
 import { setKernel, getKernel } from '../src/core/kernel';
-import { splitToFitBed } from '../src/core/split';
+import { JOINT_STYLES, splitToFitBed } from '../src/core/split';
 import { analyzeMesh } from '../src/core/repair';
 import { trianglesOfManifold } from '../src/core/direct';
 
@@ -181,5 +181,42 @@ describe('split to fit bed', () => {
     for (const p of pinned.pieces) {
       expect(analyzeMesh(trianglesOfManifold(p)).ok).toBe(true);
     }
+  });
+
+  test('plug, dowel and snap connectors split into valid parts', () => {
+    const part = cube([100, 40, 20]);
+    const cell = 50 * 40 * 20;
+    const plug = splitToFitBed(part, { bedX: 80, bedY: 80, bedZ: 80, joint: 'plug', gap: 0.25 });
+    expect(plug.pieces.length).toBe(2);
+    expect(plug.joints).toBeGreaterThan(0);
+    const plugVols = plug.pieces.map((p) => p.volume()).sort((a, b) => a - b);
+    expect(plugVols[0]).toBeLessThan(cell);
+    expect(plugVols[1]).toBeGreaterThan(cell);
+    expect(JOINT_STYLES.find((j) => j.id === 'plug')!.label).toBe('Plug');
+    // The plug collar sits in a counterbore in the high part, so that part loses more material than with a plain pin.
+    const byX = (r: { pieces: import('manifold-3d').Manifold[] }) =>
+      [...r.pieces].sort((a, b) => a.boundingBox().min[0] - b.boundingBox().min[0]);
+    const pins = splitToFitBed(part, { bedX: 80, bedY: 80, bedZ: 80, joint: 'pins', gap: 0.25 });
+    const plugHigh = byX(plug)[1].volume();
+    const pinHigh = byX(pins)[1].volume();
+    expect(pinHigh - plugHigh).toBeGreaterThan(2);
+    // The low part keeps its collar: it holds more material than the plain pin part.
+    expect(byX(plug)[0].volume()).toBeGreaterThan(byX(pins)[0].volume());
+
+    const dowel = splitToFitBed(part, { bedX: 80, bedY: 80, bedZ: 80, joint: 'dowel', gap: 0.25 });
+    expect(dowel.joints).toBeGreaterThan(0);
+    // Two cut parts plus one loose dowel per joint.
+    expect(dowel.pieces.length).toBe(2 + dowel.joints);
+    const dowelVols = dowel.pieces.map((p) => p.volume()).sort((a, b) => a - b);
+    expect(dowelVols[0]).toBeGreaterThan(0);
+    for (const p of dowel.pieces) expect(analyzeMesh(trianglesOfManifold(p)).ok).toBe(true);
+
+    const snap = splitToFitBed(part, { bedX: 80, bedY: 80, bedZ: 80, joint: 'snap', gap: 0.25 });
+    expect(snap.pieces.length).toBe(2);
+    expect(snap.joints).toBeGreaterThan(0);
+    const snapVols = snap.pieces.map((p) => p.volume()).sort((a, b) => a - b);
+    expect(snapVols[0]).toBeLessThan(cell);
+    expect(snapVols[1]).toBeGreaterThan(cell);
+    for (const p of snap.pieces) expect(analyzeMesh(trianglesOfManifold(p)).ok).toBe(true);
   });
 });

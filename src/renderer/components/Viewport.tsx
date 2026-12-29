@@ -24,6 +24,7 @@ function snapshot(st: AppState): ViewportState {
     simTime: st.simTime,
     simTotal: st.simTotal,
     measurePoints: st.measurePoints,
+    preflightMarkers: st.preflightMarkers,
     sketchPoints: st.sketchPoints,
     paintColor: st.paintColor,
     paintSupport: st.paintSupport,
@@ -42,6 +43,9 @@ export function Viewport() {
     if (!el) return;
     const vp = new Viewport3D(el, {
       onSelect: (id, additive) => useStore.getState().select(id, additive),
+      onSelectMany: (ids, additive) => useStore.getState().selectMany(ids, additive),
+      onSelectFaces: (objectId, faceIndices, additive) => useStore.getState().selectFaces(objectId, faceIndices, additive),
+      onSelectEdges: (objectId, edges, additive) => useStore.getState().selectEdges(objectId, edges, additive),
       onObjectChange: (id, xf) => useStore.getState().updateTransform(id, xf),
       onTransformsChange: (updates) => useStore.getState().updateTransforms(updates),
       onPendingChange: (xf) => useStore.getState().setPending(xf),

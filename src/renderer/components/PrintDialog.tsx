@@ -61,7 +61,6 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const sendPrint = useStore((s) => s.sendPrint);
   const refreshPrinterStatus = useStore((s) => s.refreshPrinterStatus);
   const startPrintWatch = useStore((s) => s.startPrintWatch);
-  const stopPrintWatch = useStore((s) => s.stopPrintWatch);
   const printerAction = useStore((s) => s.printerAction);
   const obicoPrinters = useStore((s) => s.obicoPrinters);
   const obicoAction = useStore((s) => s.obicoAction);
@@ -94,10 +93,10 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const webcamBusy = useRef(false);
   const webcamSeq = useRef(0);
 
+  // Watching runs at app level and continues after this dialog closes.
   useEffect(() => {
     startPrintWatch();
-    return () => stopPrintWatch();
-  }, [startPrintWatch, stopPrintWatch]);
+  }, [startPrintWatch]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -128,8 +127,11 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     try {
       const res = await window.api.printerWebcam(p);
       if (!current()) return;
-      if (res.ok && res.dataUrl) setWebcam({ dataUrl: res.dataUrl, error: null });
-      else setWebcam((w) => ({ dataUrl: w.dataUrl, error: res.error ?? 'The webcam did not answer.' }));
+      if (res.ok && res.dataUrl) {
+        setWebcam({ dataUrl: res.dataUrl, error: null });
+        // Keep the latest frame in memory so a failed print outcome can save it.
+        useStore.setState({ printWebcamFrame: res.dataUrl });
+      } else setWebcam((w) => ({ dataUrl: w.dataUrl, error: res.error ?? 'The webcam did not answer.' }));
     } catch {
       if (current()) setWebcam((w) => ({ dataUrl: w.dataUrl, error: 'Could not read the webcam picture.' }));
     } finally {

@@ -483,7 +483,7 @@ export interface MeshSliceApi {
   saveBinary(
     defaultName: string,
     data: Uint8Array | string,
-    kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc' | 'zip',
+    kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip',
   ): Promise<string | null>;
   /** Save the plate as a 3MF file (PrusaSlicer-compatible settings, world-space meshes). */
   save3mf(defaultName: string, req: Export3mfRequest): Promise<string | null>;

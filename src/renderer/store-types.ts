@@ -13,7 +13,6 @@ import type { ResinManifest, ResinStats } from '../core/resin';
 import type { CadOperation } from '../core/cad';
 import type {
   AssemblyJoint,
-  CamOptions,
   Configuration,
   GenerativeOptions,
   JointKind,
@@ -690,8 +689,6 @@ export interface AppState {
   exportModelStep: () => Promise<void>;
   /** Export a three-view drawing with overall dimensions as SVG. */
   exportDrawingSvg: () => Promise<void>;
-  /** Export a 2.5D contour CAM toolpath as G-code. */
-  exportCamGcode: (opts: CamOptions) => Promise<void>;
   /** Add an assembly joint and solve the assembly. */
   addJoint: (kind: JointKind, a: string, b: string, value: number) => void;
   removeJoint: (id: string) => void;

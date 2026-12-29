@@ -101,12 +101,12 @@ export const MENU_GROUPS: { id: MenuGroupId; label: string; title: string; items
   {
     id: 'cad',
     label: 'CAD',
-    title: 'Sketches, solids, joints, drawings, simulation and CAM',
+    title: 'Sketches, solids, joints, drawings and simulation',
     items: [
       { id: 'cad', label: 'Sketch', title: 'Constrained sketch with dimensions, arcs and splines; extrude, revolve, sweep and loft' },
       { id: 'assembly', label: 'Joints', title: 'Fixed, distance and angle assembly joints' },
       { id: 'configs', label: 'Configs', title: 'Save and apply model configurations' },
-      { id: 'drawing', label: 'Drawing', title: 'Export a drawing SVG, STEP and CAM G-code' },
+      { id: 'drawing', label: 'Drawing', title: 'Export a drawing SVG and STEP' },
       { id: 'simulation', label: 'Simulation', title: 'Beam stress, sag and safety factor check' },
       { id: 'generative', label: 'Generative', title: 'Make a shelled, lightened concept' },
     ],

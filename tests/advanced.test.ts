@@ -28,11 +28,9 @@ import { manifoldsToStep } from '../src/core/step-export';
 import {
   applyConfiguration,
   beamAnalysis,
-  camGcode,
   captureConfiguration,
   drawingSvg,
   generativeLighten,
-  sliceContoursAtZ,
   solveAssemblyJoints,
 } from '../src/core/engineering';
 import { manifoldsToObj } from '../src/core/exporters';
@@ -383,7 +381,7 @@ describe('sculpt additions', () => {
   });
 });
 
-describe('STEP, drawing, CAM, joints, configurations, simulation and generative', () => {
+describe('STEP, drawing, joints, configurations, simulation and generative', () => {
   test('STEP export is a valid AP214 faceted B-rep solid', () => {
     const c = cube(20);
     const text = manifoldsToStep([{ name: 'Box', manifold: c }]);
@@ -465,19 +463,6 @@ describe('STEP, drawing, CAM, joints, configurations, simulation and generative'
     expect(light.isEmpty()).toBe(false);
     expect(light.volume()).toBeGreaterThan(0);
     expect(light.volume()).toBeLessThan(shellOnly.volume());
-  });
-
-  test('CAM slices contours and writes 2.5D G-code', () => {
-    const tris = trianglesOfManifold(cube(30).translate([0, 0, 15]));
-    const loops = sliceContoursAtZ(tris, 15);
-    expect(loops.length).toBe(1);
-    expect(loops[0].length).toBeGreaterThan(3);
-    const g = camGcode(tris, { toolDiameter: 3, stepdown: 2, feed: 600, plunge: 180, safeZ: 10 });
-    expect(g).toContain('G21');
-    expect(g).toContain('G90');
-    expect(g).toContain('G1 X');
-    expect(g).toContain('(pass 1');
-    expect(g).toContain('M2');
   });
 
   test('project save keeps feature history, CAD data, UV, joints and configurations', () => {

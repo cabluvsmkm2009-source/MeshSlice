@@ -26,7 +26,7 @@ export default defineConfig({
     // Note: not "assets" — cloud-synced folders (OneDrive) can rename that folder mid-sync.
     assetsDir: 'static',
     emptyOutDir: true,
-    target: 'chrome120',
+    target: 'chrome156',
     chunkSizeWarningLimit: 4000,
   },
   // Classic worker bundle so the built app can start it from a file:// page.

@@ -74,6 +74,28 @@ describe('printer secrets in the OS keychain store', () => {
     await expect(fs.readFile(file, 'utf8')).rejects.toThrow();
   });
 
+  test('an async keychain works for save and load, and a failed decrypt skips only that entry', async () => {
+    const file = await tempSecretFile();
+    const base = fakeCodec();
+    const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 1));
+    const codec: SecretCodec = {
+      available: () => later(true),
+      encrypt: (text) => later(base.encrypt(text) as string),
+      decrypt: (data) => later(base.decrypt(data) as string | null),
+    };
+    expect((await savePrinterSecret(file, codec, 'p1', { apiKey: 'one' })).ok).toBe(true);
+    const data = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ bad: { data: 'nope' }, ...data }));
+    expect(await loadSecrets(file, codec)).toEqual({ p1: { apiKey: 'one' } });
+    const off: SecretCodec = { ...codec, available: () => later(false) };
+    expect((await savePrinterSecret(file, off, 'p2', { apiKey: 'two' })).ok).toBe(false);
+    expect(await loadSecrets(file, off)).toEqual({});
+    const broken: SecretCodec = { ...codec, encrypt: () => Promise.reject(new Error('locked')) };
+    const failed = await savePrinterSecret(file, broken, 'p3', { apiKey: 'three' });
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toContain('locked');
+  });
+
   test('a damaged file or bad entry is ignored without a crash', async () => {
     const file = await tempSecretFile();
     await fs.writeFile(file, 'not json');

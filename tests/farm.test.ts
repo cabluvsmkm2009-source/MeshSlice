@@ -17,7 +17,7 @@ import { WebSocketServer } from 'ws';
 import { migratePrinterSecrets } from '../src/renderer/printer-secrets';
 import { trayStatusOf } from '../src/renderer/print-status';
 import { controlGcode } from '../src/core/printerControls';
-import { busyPrinterIds, pickNextQueueJob } from '../src/core/farmQueue';
+import { BED_CLEAR_MAX_GAP_MS, busyPrinterIds, keepBedClear, pickNextQueueJob } from '../src/core/farmQueue';
 import { printJobStats } from '../src/core/printStats';
 import { evaluateWatchdog, newWatchdogState, STALL_MS, HEATER_LOW_MS } from '../src/core/printWatchdog';
 import { decodeProjectFile, encodeProjectFile, isGzipFile } from '../src/shared/projectCodec';
@@ -65,28 +65,48 @@ describe('queue scheduling', () => {
     fileId: `file_${id}`,
   });
 
+  /** Pick with every bed confirmed, so these tests look at the other rules only. */
+  const pick = (q: QueueJob[], p: PrinterConfig[], s: Record<string, PrinterStatus>, busy: string[] = []) =>
+    pickNextQueueJob(q, p, s, busy, p.map((x) => x.id));
+
+  test('a printer whose bed is not confirmed clear is never picked', () => {
+    const idle = { p1: status('idle'), p2: status('idle') };
+    expect(pickNextQueueJob([job('a')], printers, idle, [], [])).toBeNull();
+    expect(pickNextQueueJob([job('a')], printers, idle, [], ['p2'])?.printer.id).toBe('p2');
+    expect(pickNextQueueJob([job('a', 'p1')], printers, idle, [], ['p2'])).toBeNull();
+  });
+
+  test('a bed confirmation lasts only while the printer is seen idle without a long gap', () => {
+    const t = 1_000_000;
+    const all = { p1: t, p2: t };
+    expect(keepBedClear(all, { p1: status('idle'), p2: status('printing') }, t + 4000)).toEqual({ p1: t + 4000 });
+    expect(keepBedClear(all, { p1: status('offline'), p2: status('error') }, t + 4000)).toEqual({});
+    expect(keepBedClear(all, { p1: { ...status('idle'), busy: true } }, t + 4000)).toEqual({});
+    expect(keepBedClear(all, { p1: status('idle'), p2: status('idle') }, t + BED_CLEAR_MAX_GAP_MS + 1)).toEqual({});
+  });
+
   test('any-printer job takes the first idle printer and skips busy ones', () => {
     const queue = [job('a')];
-    const pick = pickNextQueueJob(queue, printers, { p1: status('printing'), p2: status('idle') });
-    expect(pick?.job.id).toBe('a');
-    expect(pick?.printer.id).toBe('p2');
-    expect(pickNextQueueJob(queue, printers, { p1: status('offline'), p2: status('paused') })).toBeNull();
+    const picked = pick(queue, printers, { p1: status('printing'), p2: status('idle') });
+    expect(picked?.job.id).toBe('a');
+    expect(picked?.printer.id).toBe('p2');
+    expect(pick(queue, printers, { p1: status('offline'), p2: status('paused') })).toBeNull();
   });
 
   test('a busy printer (PrusaLink BUSY) is not schedulable', () => {
     const busy = { ...status('idle'), busy: true };
-    expect(pickNextQueueJob([job('a')], printers, { p1: busy, p2: status('offline') })).toBeNull();
-    expect(pickNextQueueJob([job('b', 'p1')], printers, { p1: busy, p2: status('idle') })).toBeNull();
+    expect(pick([job('a')], printers, { p1: busy, p2: status('offline') })).toBeNull();
+    expect(pick([job('b', 'p1')], printers, { p1: busy, p2: status('idle') })).toBeNull();
     const printer: PrinterConfig = { id: 'p1', name: 'Prusa', kind: 'prusalink', url: 'http://p', apiKey: '' };
     expect(trayStatusOf(printer, busy, true)).toMatchObject({ text: 'Busy', tone: 'busy' });
   });
 
   test('a targeted job waits for its own printer and failed jobs are skipped', () => {
     const queue: QueueJob[] = [{ ...job('bad', ''), error: 'upload failed' }, job('target', 'p2'), job('any')];
-    const pick = pickNextQueueJob(queue, printers, { p1: status('idle'), p2: status('printing') });
-    expect(pick?.job.id).toBe('any');
-    expect(pick?.printer.id).toBe('p1');
-    const pick2 = pickNextQueueJob(queue, printers, { p1: status('idle'), p2: status('idle') });
+    const picked = pick(queue, printers, { p1: status('idle'), p2: status('printing') });
+    expect(picked?.job.id).toBe('any');
+    expect(picked?.printer.id).toBe('p1');
+    const pick2 = pick(queue, printers, { p1: status('idle'), p2: status('idle') });
     expect(pick2?.job.id).toBe('target');
     expect(pick2?.printer.id).toBe('p2');
   });
@@ -95,8 +115,8 @@ describe('queue scheduling', () => {
     const queue = [job('a')];
     const history = [{ state: 'printing', printerId: 'p1', printerName: 'One' }];
     expect(busyPrinterIds(history, printers)).toEqual(['p1']);
-    const pick = pickNextQueueJob(queue, printers, { p1: status('idle'), p2: status('offline') }, busyPrinterIds(history, printers));
-    expect(pick).toBeNull();
+    const picked = pick(queue, printers, { p1: status('idle'), p2: status('offline') }, busyPrinterIds(history, printers));
+    expect(picked).toBeNull();
   });
 });
 

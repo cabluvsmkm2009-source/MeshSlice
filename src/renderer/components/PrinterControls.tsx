@@ -194,7 +194,7 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
         <button
           className="btn small danger"
           onClick={() => {
-            if (!window.confirm(`EMERGENCY STOP on ${printer.name}? This sends M112 and stops the printer now.`)) return;
+            if (!window.confirm(`EMERGENCY STOP on ${printer.name}? This stops the printer now.`)) return;
             void printerControl({ type: 'emergency-stop' }, printer.id);
           }}
         >

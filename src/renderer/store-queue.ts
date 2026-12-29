@@ -1,8 +1,9 @@
 // Store actions for the print queue and its scheduler.
 import { printFileName, type QueueJob } from '../shared/print';
 import type { PrinterConfig, PrinterStatus } from '../shared/api';
+import { startPrintTimer } from './store-print-runtime';
 import { filamentGrams, jobCost } from '../core/printInfo';
-import { busyPrinterIds, pickNextQueueJob } from '../core/farmQueue';
+import { busyPrinterIds, confirmedBedIds, pickNextQueueJob, type QueuePick } from '../core/farmQueue';
 import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { jobUid, type PrintHelpers } from './store-print-shared';
@@ -10,57 +11,85 @@ import { jobUid, type PrintHelpers } from './store-print-shared';
 /** True while a queued job is being sent, so two dispatches cannot start at once. */
 let dispatching = false;
 
+type QueueTargetState = Pick<
+  AppState,
+  'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear'
+>;
+
+/** Printer that Start now would use for a job, or the reason why it cannot start. */
+export function queueStartTarget(
+  st: QueueTargetState,
+  job: QueueJob,
+): { printer: PrinterConfig; error?: undefined } | { printer: null; error: string } {
+  const busy = new Set(busyPrinterIds(st.printHistory, st.printers));
+  if (job.printerId) {
+    const printer = st.printers.find((p) => p.id === job.printerId);
+    if (!printer) {
+      return { printer: null, error: 'The printer for this queued job was removed. Pick another printer or remove the job.' };
+    }
+    const status = st.printerStatuses[printer.id];
+    if (status && (status.state !== 'idle' || status.busy)) {
+      return { printer: null, error: `${printer.name} is not idle. The queued job was not started.` };
+    }
+    if (busy.has(printer.id)) {
+      return { printer: null, error: `${printer.name} still has an open job. The queued job was not started.` };
+    }
+    return { printer };
+  }
+  const free = st.printers.filter((p) => !busy.has(p.id));
+  const idle = free.filter((p) => st.printerStatuses[p.id]?.state === 'idle' && !st.printerStatuses[p.id].busy);
+  const clear = new Set(confirmedBedIds(st.bedClear, Date.now()));
+  // Prefer a confirmed bed, then any idle printer, then a printer with no status yet.
+  const unknown = free.filter((p) => !st.printerStatuses[p.id]);
+  const printer =
+    idle.find((p) => clear.has(p.id)) ?? idle[0] ?? unknown.find((p) => p.id === st.activePrinterId) ?? unknown[0];
+  if (!printer) {
+    return { printer: null, error: 'No idle printer is available. Check the printer status or pick another printer.' };
+  }
+  return { printer };
+}
+
 export function createQueueActions(
   c: StoreApi,
   print: PrintHelpers,
-): Pick<AppState, 'enqueueCurrent' | 'removeQueueJob' | 'clearQueue' | 'dispatchQueueJob' | 'setAutoDispatch'> {
+): Pick<AppState, 'enqueueCurrent' | 'removeQueueJob' | 'clearQueue' | 'dispatchQueueJob' | 'setAutoDispatch' | 'setBedClear'> {
   const { set, get } = c;
   const { saveToLibrary, readGcode, deliver } = print;
 
-  /** Start one queued job now, or pick the next job that fits an idle printer. */
-  async function startQueuedJob(jobId?: string): Promise<void> {
+  /**
+   * Start one queued job now, or pick the next job that fits an idle printer.
+   * No job starts on a printer whose bed is not confirmed clear. bedClearOn is the
+   * printer whose bed the person confirmed for this one start.
+   */
+  async function startQueuedJob(jobId?: string, bedClearOn?: string): Promise<void> {
     if (dispatching) return;
     const st = get();
     if (st.printQueue.length === 0) return;
-    let pick: { job: QueueJob; printer: PrinterConfig } | null = null;
+    let pick: QueuePick | null = null;
     if (jobId) {
       const job = st.printQueue.find((j) => j.id === jobId);
       if (!job) return;
-      if (job.printerId) {
-        const printer = st.printers.find((p) => p.id === job.printerId);
-        if (!printer) {
-          set({ notice: { kind: 'error', text: 'The printer for this queued job was removed. Pick another printer or remove the job.' } });
-          return;
-        }
-        const status = st.printerStatuses[printer.id];
-        if (status && (status.state !== 'idle' || status.busy)) {
-          set({ notice: { kind: 'error', text: `${printer.name} is not idle. The queued job was not started.` } });
-          return;
-        }
-        const busy = busyPrinterIds(st.printHistory, st.printers);
-        if (busy.includes(printer.id)) {
-          set({ notice: { kind: 'error', text: `${printer.name} still has an open job. The queued job was not started.` } });
-          return;
-        }
-        pick = { job, printer };
-      } else {
-        pick = pickNextQueueJob([job], st.printers, st.printerStatuses, busyPrinterIds(st.printHistory, st.printers));
-        if (!pick) {
-          // Manual start: use a printer with no open job that is idle or has no status yet.
-          const busy = new Set(busyPrinterIds(st.printHistory, st.printers));
-          const usable = st.printers.filter(
-            (p) => !busy.has(p.id) && (!st.printerStatuses[p.id] || (st.printerStatuses[p.id].state === 'idle' && !st.printerStatuses[p.id].busy)),
-          );
-          const printer = usable.find((p) => p.id === st.activePrinterId) ?? usable[0];
-          if (!printer) {
-            set({ notice: { kind: 'error', text: 'No idle printer is available. Check the printer status or pick another printer.' } });
-            return;
-          }
-          pick = { job, printer };
-        }
+      const target = queueStartTarget(st, job);
+      if (!target.printer) {
+        set({ notice: { kind: 'error', text: target.error } });
+        return;
       }
+      const { printer } = target;
+      if (bedClearOn !== printer.id && !confirmedBedIds(st.bedClear, Date.now()).includes(printer.id)) {
+        set({
+          notice: { kind: 'error', text: `Check that the bed of ${printer.name} is clear first. The queued job was not started.` },
+        });
+        return;
+      }
+      pick = { job, printer };
     } else {
-      pick = pickNextQueueJob(st.printQueue, st.printers, st.printerStatuses, busyPrinterIds(st.printHistory, st.printers));
+      pick = pickNextQueueJob(
+        st.printQueue,
+        st.printers,
+        st.printerStatuses,
+        busyPrinterIds(st.printHistory, st.printers),
+        confirmedBedIds(st.bedClear, Date.now()),
+      );
     }
     if (!pick) return;
 
@@ -166,13 +195,38 @@ export function createQueueActions(
 
     clearQueue: () => set({ printQueue: [] }),
 
-    dispatchQueueJob: async (jobId?: string) => {
-      await startQueuedJob(jobId);
+    dispatchQueueJob: async (jobId?: string, bedClearOn?: string) => {
+      await startQueuedJob(jobId, bedClearOn);
+    },
+
+    setBedClear: (printerId, clear) => {
+      const st = get();
+      const bedClear = { ...st.bedClear };
+      delete bedClear[printerId];
+      if (!clear) {
+        set({ bedClear });
+        return;
+      }
+      const printer = st.printers.find((p) => p.id === printerId);
+      if (!printer) return;
+      const status = st.printerStatuses[printerId];
+      if (!status || status.state !== 'idle' || status.busy || busyPrinterIds(st.printHistory, st.printers).includes(printerId)) {
+        set({ notice: { kind: 'error', text: `${printer.name} is not idle. Confirm the bed after the print has ended.` } });
+        return;
+      }
+      set({ bedClear: { ...bedClear, [printerId]: Date.now() } });
+      // Keep watching the printer, so a print started elsewhere drops the confirmation.
+      if (st.autoDispatch) {
+        startPrintTimer();
+        void get().refreshPrinterStatus();
+      }
     },
 
     setAutoDispatch: (on) => {
       set({ autoDispatch: on === true });
-      if (on) void get().refreshPrinterStatus();
+      if (!on) return;
+      if (Object.keys(get().bedClear).length > 0) startPrintTimer();
+      void get().refreshPrinterStatus();
     },
   };
 }

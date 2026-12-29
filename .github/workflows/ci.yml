@@ -109,7 +109,7 @@ jobs:
       - name: Install on Linux
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb libopengl0
+          sudo apt-get update && sudo apt-get install -y xvfb libopengl0 libwebkit2gtk-4.1-0
           sh "$(find packages -name '*.run' | head -1)"
           echo "MESHSLICE_APP=$HOME/.local/share/MeshSlice/meshslice" >> "$GITHUB_ENV"
           echo "SCREEN=xvfb-run -a" >> "$GITHUB_ENV"

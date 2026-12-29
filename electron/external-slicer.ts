@@ -329,6 +329,22 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   return lines.join('\n') + '\n';
 }
 
+const ORCA_FLAVOR: Record<PrintSettings['flavor'], string> = { marlin: 'marlin', klipper: 'klipper', reprap: 'reprapfirmware' };
+
+/** Build plate type for Orca. Without one Orca assumes a cool plate and its low bed temperature. */
+export const ORCA_PLATE = 'High Temp Plate';
+
+/** The same bed temperature on every plate type, for the first and the other layers. */
+function plateTemps(bedTemp: number): Record<string, string[]> {
+  const v = [String(Math.round(bedTemp))];
+  const out: Record<string, string[]> = {};
+  for (const plate of ['cool', 'eng', 'hot', 'textured', 'supertack', 'textured_cool']) {
+    out[`${plate}_plate_temp`] = v;
+    out[`${plate}_plate_temp_initial_layer`] = v;
+  }
+  return out;
+}
+
 /** One-line ini value with escaped newlines (PrusaSlicer format). */
 function iniMultiline(text: string): string {
   return text.replace(/\r?\n/g, '\\n');
@@ -361,7 +377,17 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     instantiation: '1',
     printer_model: '',
     printable_area: ['0x0', `${s.bedX}x0`, `${s.bedX}x${s.bedY}`, `0x${s.bedY}`],
-    max_print_height: String(s.bedZ),
+    printable_height: String(s.bedZ),
+    gcode_flavor: ORCA_FLAVOR[s.flavor],
+    // The printer keeps its own limits: Orca plans with this acceleration but does not write limits.
+    emit_machine_limits_to_gcode: '0',
+    ...Object.fromEntries(['extruding', 'travel', 'x', 'y'].map((k) => [`machine_max_acceleration_${k}`, [String(s.acceleration), String(s.acceleration)]])),
+    retraction_length: Array.from({ length: nFil }, (_, i) => retractAt(i)),
+    retraction_speed: [String(s.retractSpeed)],
+    retraction_minimum_travel: [String(s.retract ? s.retractMinTravel : 0)],
+    z_hop: [String(s.retract ? s.zHop : 0)],
+    wipe: [s.retract && s.wipeOnRetract ? '1' : '0'],
+    wipe_distance: [String(s.wipeDistance)],
     nozzle_diameter: Array.from({ length: nFil }, () => String(s.nozzle)),
     min_layer_height: [String(s.adaptiveLayers ? s.minLayerHeight : 0.04)],
     max_layer_height: [String(s.layerHeight)],
@@ -381,13 +407,12 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     filament_flow_ratio: Array.from({ length: nFil }, (_, i) => flowAt(i)),
     nozzle_temperature: Array.from({ length: nFil }, (_, i) => tempAt(i)),
     nozzle_temperature_initial_layer: Array.from({ length: nFil }, (_, i) => tempAt(i)),
-    hot_plate_temp: [String(Math.round(s.bedTemp))],
-    hot_plate_temp_initial_layer: [String(Math.round(s.bedTemp))],
+    ...plateTemps(s.bedTemp),
     fan_max_speed: [String(Math.round(s.fanPercent))],
-    retraction_length: Array.from({ length: nFil }, (_, i) => retractAt(i)),
-    retraction_speed: [String(s.retractSpeed)],
-    retraction_minimum_travel: [String(s.retract ? s.retractMinTravel : 0)],
-    z_hop: [String(s.retract ? s.zHop : 0)],
+    fan_min_speed: [String(Math.round(s.fanPercent))],
+    close_fan_the_first_x_layers: [String(Math.round(s.fanFromLayer))],
+    enable_pressure_advance: [s.pressureAdvance > 0 ? '1' : '0'],
+    pressure_advance: [String(s.pressureAdvance)],
     filament_colour: [colors?.[0] ?? '#ffffff'],
   };
   const process: Record<string, unknown> = {
@@ -399,8 +424,8 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     initial_layer_print_height: String(s.firstLayerHeight),
     line_width: String(s.lineWidth),
     wall_loops: String(Math.round(s.perimeters)),
-    wall_infill_order:
-      s.wallOrder === 'outer-first' ? 'outer wall/inner wall/infill' : 'inner wall/outer wall/infill',
+    wall_sequence: s.wallOrder === 'outer-first' ? 'outer wall/inner wall' : 'inner wall/outer wall',
+    curr_bed_type: ORCA_PLATE,
     top_shell_layers: String(Math.round(s.topLayers)),
     bottom_shell_layers: String(Math.round(s.bottomLayers)),
     sparse_infill_density: `${Math.round(s.infillDensity)}%`,
@@ -411,7 +436,7 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     seam_slope_type: s.scarfSeam ? 'external' : 'none',
     ...(s.scarfSeam ? { seam_slope_min_length: String(s.scarfLength) } : {}),
     gap_fill_target: s.gapFill ? 'everywhere' : 'nowhere',
-    gap_infill_speed: String(s.solidSpeed),
+    gap_infill_speed: String(s.gapFillSpeed),
     enable_support: s.support ? '1' : '0',
     support_type: isTreeSupport(s) ? 'tree(auto)' : 'normal(auto)',
     support_style: orcaSupportStyle(s),
@@ -422,6 +447,8 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     support_object_xy_distance: String(s.supportGap),
     support_line_width: String(s.lineWidth),
     support_speed: String(s.supportSpeed),
+    support_interface_speed: String(s.supportInterfaceSpeed),
+    support_base_pattern_spacing: String(Math.round((s.lineWidth / Math.max(0.05, s.supportDensity / 100)) * 100) / 100),
     raft_layers: String(s.raft ? Math.round(s.raftLayers) : 0),
     raft_first_layer_expansion: String(s.raft ? s.raftExpansion : 0),
     print_sequence: orcaPrintSequence(s),
@@ -436,10 +463,23 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     inner_wall_speed: String(s.wallSpeed),
     sparse_infill_speed: String(s.infillSpeed),
     internal_solid_infill_speed: String(s.solidSpeed),
-    top_solid_infill_speed: String(s.solidSpeed),
+    top_surface_speed: String(s.solidSpeed),
+    bridge_speed: String(s.bridgeSpeed),
+    enable_overhang_speed: '1',
+    overhang_3_4_speed: String(s.overhangSpeed),
+    overhang_4_4_speed: String(s.overhangSpeed),
+    skirt_speed: String(s.skirtSpeed),
     initial_layer_speed: String(s.firstLayerSpeed),
+    initial_layer_infill_speed: String(s.firstLayerSpeed),
     travel_speed: String(s.travelSpeed),
-    close_fan_the_first_x_layers: String(Math.round(s.fanFromLayer)),
+    ironing_type: s.ironing ? 'top' : 'no ironing',
+    ironing_flow: `${s.ironingFlow}%`,
+    ironing_speed: String(s.ironingSpeed),
+    ironing_spacing: String(s.ironingSpacing),
+    top_surface_pattern: s.monotonicTop ? 'monotonic' : 'monotonicline',
+    fuzzy_skin: s.fuzzySkin ? 'external' : 'none',
+    fuzzy_skin_thickness: String(s.fuzzySkinThickness),
+    fuzzy_skin_point_distance: String(s.fuzzySkinPointDist),
     default_acceleration: String(s.acceleration),
     outer_wall_acceleration: String(s.acceleration),
     inner_wall_acceleration: String(s.acceleration),
@@ -458,7 +498,7 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
           nozzle_temperature: [tempAt(i)],
           nozzle_temperature_initial_layer: [tempAt(i)],
           filament_flow_ratio: [flowAt(i)],
-          retraction_length: [retractAt(i)],
+          filament_retraction_length: [retractAt(i)],
         }))
       : [filament];
   return { machine, process, filament, filaments };

@@ -8,12 +8,12 @@ Built with Electron, React, Three.js and the open-source [Manifold](https://gith
 
 ## Download
 
-Test builds for version 0.7.0 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.7.0) page.
+Test builds for version 0.7.1 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.7.1) page.
 
-- **Windows (x64):** [MeshSlice-0.7.0-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-win-x64-setup.exe)
-- **Linux (x64):** [MeshSlice-0.7.0-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-linux-x64.run)
-- **macOS (Apple Silicon):** [MeshSlice-0.7.0-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-mac-arm64.dmg)
-- **macOS (Intel):** [MeshSlice-0.7.0-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-mac-x64.dmg)
+- **Windows (x64):** [MeshSlice-0.7.1-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-win-x64-setup.exe)
+- **Linux (x64):** [MeshSlice-0.7.1-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-linux-x64.run)
+- **macOS (Apple Silicon):** [MeshSlice-0.7.1-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-mac-arm64.dmg)
+- **macOS (Intel):** [MeshSlice-0.7.1-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-mac-x64.dmg)
 
 **Mac users: install 0.6.1 once by hand** (open the dmg and drag MeshSlice Studio to Applications). The public 0.6.0 Mac app has the old update path and cannot update itself; 0.6.0 also lacks the Select tool fix. Install 0.6.1 or newer once by hand. The built-in Mac update path is fixed from 0.6.1 on, so later updates can install in the app.
 
@@ -102,6 +102,19 @@ Run this with each printer on your network. A mock server is not a real printer.
 - [ ] **Keychain:** save a printer with its API key, restart the app and confirm it still connects. If the app shows a keychain error, unlock the keychain and click **Save** again.
 
 ## What it does
+
+**New in 0.7.1**
+
+- **OrcaSlicer slices by default**, with its own printer, process and filament profiles. A setup window downloads or finds it on the first start. PrusaSlicer is the second choice, and the built-in engine stays for quick previews.
+- **Real CAD with editable history:** sketches with sizes and rules, holes, rounded and beveled edges, and hollow parts. Changing an early size updates every later step. STEP files keep true curves, in and out.
+- **Bambu Lab printers on the local network** (experimental): status, AMS slots, camera, pause, resume and stop. Prints start through Bambu Connect, or directly when Developer Mode is on.
+- **Filament spools, failed print check and phone view:** used filament is taken off the spool, camera pictures can be checked on this computer for failed prints, and a local web page shows and stops prints. The failed print check downloads its model only when you ask for it.
+- **Safer print queue:** a job starts only on a printer whose bed you confirmed clear, or that clears its own bed. A file made for one printer model is refused on another.
+- **Safer after a crash or on a full disk:** the queue, the history and the running print are kept, and a failed save no longer damages the earlier file.
+- **Better repair, auto-orient and cutting** for difficult models, solid skin on ledges, and a limit on plastic flow with better time estimates.
+- **Works without a graphics card:** the 3D view is drawn in software when needed.
+- **Electron 45** with no known security warnings in the packages it uses.
+- **Removed:** the CNC export, because it ignored tool size.
 
 **New in 0.6.1**
 
@@ -285,13 +298,13 @@ Run this with each printer on your network. A mock server is not a real printer.
 
 - **No vendor cloud or closed LAN links:** Elegoo Link, Prusa Connect and other vendor links are not implemented. PrusaLink local and Bambu Lab on the local network are the added vendor links, and both are experimental. MeshSlice G-code may be refused by printers that need vendor-specific files, start code or licensing (for example Bambu, MakerBot and UltiMaker).
 - **Signing:** builds are unsigned. Windows SmartScreen and macOS Gatekeeper warn on first start. The build can sign and notarize when certificates are set up (see Code signing above); none ships with the project.
-- **Windows and Linux:** the project builds and packages Windows and Linux targets on macOS/Linux, and CI runs checks and packaging on Linux, but the project has not started the Windows or Linux apps on real desktops or tested them on real hardware.
+- **Windows and Linux:** the project builds and packages Windows and Linux targets on macOS/Linux. CI runs the live checks on Windows and Linux, also on the installed app. The apps were not used by hand on real Windows or Linux desktops, and not with real printers there.
 - **Keychain:** printer API keys and Obico tokens are encrypted with the OS keychain (Electron safeStorage) in the app data folder and are stripped from page storage. Old page-storage tokens are moved to the keychain once when found. A keychain token wins over an old page copy; if the keychain save fails, the page copy stays in place with an error message so no token is lost. After a good migration the page copy is rewritten without tokens. On Linux the plain-text `basic_text` backend is refused; saving a token fails with a message if no real keyring is available.
 - **Localization:** the interface is English only. There are no translated strings or language picker.
 - **Plugins and scripting:** there is no in-app plugin API. Scripting options are the headless `bun run batch` CLI and the `--post` external G-code file hook (JS/TS, Python, shell or any executable). It is a file hook, not a Python plugin system inside the app.
 - **3D mouse:** 3Dconnexion/SpaceMouse and similar 3D mice are not supported.
 - **Large projects:** project files are compressed with gzip when smaller, but they remain JSON with base64 meshes. Loading decodes everything into memory, so very large meshes still use much more memory than the STL files and can make saves slow. Use `bun run batch` or external slicers for large production jobs.
-- **Release 0.6.0 upgrade:** the public 0.6.0 Mac app has the old updater and cannot update itself. Install 0.6.1 or newer by hand once; later updates can use the built-in updater. Public 0.6.0 also lacks the Select tool fix. The changes in 0.7.0 are in the public release and update feed.
+- **Release 0.6.0 upgrade:** the public 0.6.0 Mac app has the old updater and cannot update itself. Install 0.6.1 or newer by hand once; later updates can use the built-in updater. Public 0.6.0 also lacks the Select tool fix. The changes in 0.7.1 are in the public release and update feed.
 
 **Updates**
 

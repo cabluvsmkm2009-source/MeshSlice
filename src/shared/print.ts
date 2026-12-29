@@ -15,6 +15,10 @@ export interface PrintJob {
   spoolDeducted?: boolean;
   /** Id of the saved G-code in the local print library, when kept. */
   fileId?: string;
+  /** MeshSlice spool in the printer when the job was sent. */
+  localSpoolId?: string;
+  /** Filament subtracted from the spool, in grams. An estimate for a stopped print. */
+  usedGrams?: number;
 }
 
 /** One job waiting in the print queue. The G-code itself is kept in the print library. */
@@ -28,6 +32,8 @@ export interface QueueJob {
   cost: number | null;
   /** Id of the G-code file in the local print library. */
   fileId: string;
+  /** Printer model the G-code was sliced for. Empty when the file does not say. */
+  madeFor?: string;
   /** Last dispatch error, when sending failed. The job stays in the queue for a retry. */
   error?: string;
 }

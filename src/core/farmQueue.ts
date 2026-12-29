@@ -1,6 +1,8 @@
 // Queue scheduling for a print farm. Pure functions, so the rules can be tested.
 import type { PrinterConfig, PrinterStatus } from '../shared/api';
 import type { QueueJob } from '../shared/print';
+import { machineProblem } from './machineMatch';
+import { spoolProblem } from './spools';
 
 export interface QueuePick {
   job: QueueJob;
@@ -31,11 +33,31 @@ export function keepBedClear(bedClear: BedClearMap, statuses: Record<string, Pri
   return out;
 }
 
+/** Filament left on the spool in a printer, in grams. null when it is not tracked. */
+export type GramsLeft = (printer: PrinterConfig) => number | null;
+
+/** Reason why auto-start must not send a job to a printer, or ''. */
+export function autoStartProblem(job: QueueJob, printer: PrinterConfig, left: number | null): string {
+  if (printer.kind === 'bambu' && printer.bambuMode !== 'developer') {
+    return `${printer.name} starts prints from Bambu Connect, so a person has to start this job.`;
+  }
+  return machineProblem(job.madeFor, printer, !job.printerId) || spoolProblem(printer, left, job.grams);
+}
+
+/** Why a queued job cannot start by itself on any printer it may use, or '' when it only waits for its turn. */
+export function queueWaitReason(job: QueueJob, printers: PrinterConfig[], gramsLeft: GramsLeft): string {
+  const usable = job.printerId ? printers.filter((p) => p.id === job.printerId) : printers;
+  const reasons = usable.map((p) => autoStartProblem(job, p, gramsLeft(p)));
+  if (reasons.length === 0 || reasons.includes('')) return '';
+  return reasons.length === 1 || !job.madeFor ? reasons[0] : `No printer can start this by itself. ${reasons[0]}`;
+}
+
 /**
  * Pick the first queued job that can start now.
  * A job with printerId '' can use any idle printer. A job with a printer id
  * waits until that printer is idle. A printer with an open job is never picked,
- * and neither is a printer whose bed is not confirmed clear.
+ * and neither is a printer whose bed is not confirmed clear, a printer of another model
+ * than the file was sliced for, or one with too little filament.
  */
 export function pickNextQueueJob(
   queue: QueueJob[],
@@ -43,6 +65,7 @@ export function pickNextQueueJob(
   statuses: Record<string, PrinterStatus>,
   busyPrinterIds: Iterable<string>,
   clearBedIds: Iterable<string>,
+  gramsLeft: GramsLeft = () => null,
 ): QueuePick | null {
   const busy = new Set(busyPrinterIds);
   const clear = new Set(clearBedIds);
@@ -54,7 +77,7 @@ export function pickNextQueueJob(
   if (idle.length === 0) return null;
   for (const job of queue) {
     if (job.error && job.error.trim()) continue;
-    const target = job.printerId ? idle.find((p) => p.id === job.printerId) : idle[0];
+    const target = idle.find((p) => (!job.printerId || p.id === job.printerId) && !autoStartProblem(job, p, gramsLeft(p)));
     if (target) return { job, printer: target };
   }
   return null;

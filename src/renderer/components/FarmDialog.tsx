@@ -3,16 +3,15 @@ import { useStore } from '../store';
 import { PrinterControls } from './PrinterControls';
 import { printJobStats } from '../../core/printStats';
 import { formatDuration } from '../../core/printInfo';
-import type { PrinterKind } from '../../shared/api';
+import { KIND_LABEL } from './PrinterExtras';
+import { FailureNoteBox } from './FailureNoteBox';
+import { PhonePanel } from './PhonePanel';
+import { gramsLeft } from '../../core/spools';
 import type { QueueJob } from '../../shared/print';
-import { confirmedBedIds } from '../../core/farmQueue';
+import type { PrinterConfig } from '../../shared/api';
+import { confirmedBedIds, queueWaitReason } from '../../core/farmQueue';
 import { queueStartTarget } from '../store-queue';
 
-const KIND_LABEL: Record<PrinterKind, string> = {
-  octoprint: 'OctoPrint',
-  moonraker: 'Klipper (Moonraker)',
-  prusalink: 'PrusaLink',
-};
 const STATE_LABEL: Record<string, string> = {
   idle: 'Idle',
   printing: 'Printing',
@@ -46,6 +45,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
   const setAutoDispatch = useStore((s) => s.setAutoDispatch);
   const bedClear = useStore((s) => s.bedClear);
   const setBedClear = useStore((s) => s.setBedClear);
+  const clearing = useStore((s) => s.clearing);
+  const spools = useStore((s) => s.spools);
   const loadLibrary = useStore((s) => s.loadLibrary);
   const sendLibraryFile = useStore((s) => s.sendLibraryFile);
   const deleteLibraryFile = useStore((s) => s.deleteLibraryFile);
@@ -65,6 +66,11 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
     if (window.confirm(`Is the bed of ${printer.name} clear? "${job.fileName}" starts there now.`)) {
       void dispatchQueueJob(job.id, printer.id);
     }
+  };
+  const leftIn = (p: PrinterConfig) => gramsLeft(p, spools, statuses[p.id]);
+  const spoolLine = (p: PrinterConfig) => {
+    const left = leftIn(p);
+    return left === null ? '' : `Filament: ${left.toFixed(0)} g left`;
   };
   const queuedFileIds = new Set(queue.map((q) => q.fileId));
 
@@ -135,6 +141,13 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                     )}
                     {st?.state === 'offline' && st.error && <div className="print-result err">{st.error}</div>}
                     {alert && <div className="print-result err">Built-in check: {alert}</div>}
+                    <FailureNoteBox printerId={p.id} />
+                    {clearing[p.id] && (
+                      <div className="muted small">
+                        {clearing[p.id].phase === 'cooling' ? 'Waiting for the bed to cool down before it clears itself.' : 'Clearing the bed.'}
+                      </div>
+                    )}
+                    {spoolLine(p) && <div className="muted small">{spoolLine(p)}</div>}
                     <div className="print-actions">
                       {p.id !== activePrinterId && (
                         <button className="btn small" onClick={() => setActivePrinter(p.id)}>
@@ -198,8 +211,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
             </div>
             <p className="muted small">
               Queue jobs wait in the local print library. Auto-start sends a job only when its target printer (or any
-              printer, when no target is picked) is idle and you clicked Bed is clear on that printer. Each click allows
-              one job.
+              printer of the right model, when no target is picked) is idle and you clicked Bed is clear on that printer.
+              Each click allows one job. A printer with automatic bed clearing confirms its own bed after a finished print.
             </p>
             <div className="print-actions">
               <select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -225,7 +238,7 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                 {queue.map((q, i) => (
                   <div key={q.id} className="history-row queue-row">
                     <span className="muted small">{i + 1}</span>
-                    <span className="history-name" title={q.fileName}>
+                    <span className="history-name" title={q.madeFor ? `${q.fileName}, sliced for ${q.madeFor}` : q.fileName}>
                       {q.fileName}
                     </span>
                     <span className="muted small">
@@ -241,11 +254,16 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                     <button className="btn small" onClick={() => removeQueueJob(q.id)}>
                       Remove
                     </button>
+                    {queueWaitReason(q, printers, leftIn) && (
+                      <span className="small queue-reason">{queueWaitReason(q, printers, leftIn)}</span>
+                    )}
                   </div>
                 ))}
               </div>
             )}
           </div>
+
+          <PhonePanel />
 
           <div className="print-section">
             <div className="print-section-head">

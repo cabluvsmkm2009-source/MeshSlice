@@ -76,6 +76,7 @@ export function evaluateWatchdog(prev: WatchdogState, input: WatchdogInput, now:
     fresh.heaterLowSince = null;
     fresh.progress = input.progress;
     fresh.layer = input.layer;
+    if (input.state === 'paused' && input.error) alert = input.error;
     if (input.state === 'error') alert = input.error ? `The printer reported an error: ${input.error}` : 'The printer reported an error.';
   }
 

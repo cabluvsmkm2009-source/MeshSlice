@@ -6,14 +6,16 @@ import { filamentGrams, jobCost } from '../core/printInfo';
 import { busyPrinterIds, confirmedBedIds, pickNextQueueJob, type QueuePick } from '../core/farmQueue';
 import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
-import { jobUid, type PrintHelpers } from './store-print-shared';
+import { gcodeMachine, machineProblem } from '../core/machineMatch';
+import { gramsLeft } from '../core/spools';
+import { jobUid, labelMachine, type PrintHelpers } from './store-print-shared';
 
 /** True while a queued job is being sent, so two dispatches cannot start at once. */
 let dispatching = false;
 
 type QueueTargetState = Pick<
   AppState,
-  'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear'
+  'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear' | 'clearing'
 >;
 
 /** Printer that Start now would use for a job, or the reason why it cannot start. */
@@ -31,12 +33,20 @@ export function queueStartTarget(
     if (status && (status.state !== 'idle' || status.busy)) {
       return { printer: null, error: `${printer.name} is not idle. The queued job was not started.` };
     }
+    if (st.clearing[printer.id] && st.clearing[printer.id].phase !== 'cooling') {
+      return { printer: null, error: `${printer.name} is clearing its bed. The queued job was not started.` };
+    }
+    const wrong = machineProblem(job.madeFor, printer);
+    if (wrong) return { printer: null, error: wrong };
     if (busy.has(printer.id)) {
       return { printer: null, error: `${printer.name} still has an open job. The queued job was not started.` };
     }
     return { printer };
   }
-  const free = st.printers.filter((p) => !busy.has(p.id));
+  const open = st.printers.filter((p) => !busy.has(p.id) && (st.clearing[p.id]?.phase ?? 'cooling') === 'cooling');
+  const free = open.filter((p) => !machineProblem(job.madeFor, p, true));
+  // Every free printer is the wrong one: say why instead of asking to look for an idle printer.
+  if (open.length > 0 && free.length === 0) return { printer: null, error: machineProblem(job.madeFor, open[0], true) };
   const idle = free.filter((p) => st.printerStatuses[p.id]?.state === 'idle' && !st.printerStatuses[p.id].busy);
   const clear = new Set(confirmedBedIds(st.bedClear, Date.now()));
   // Prefer a confirmed bed, then any idle printer, then a printer with no status yet.
@@ -89,6 +99,7 @@ export function createQueueActions(
         st.printerStatuses,
         busyPrinterIds(st.printHistory, st.printers),
         confirmedBedIds(st.bedClear, Date.now()),
+        (p) => gramsLeft(p, st.spools, st.printerStatuses[p.id]),
       );
     }
     if (!pick) return;
@@ -122,6 +133,10 @@ export function createQueueActions(
         });
         return;
       }
+      if (res.handedOff) {
+        set({ notice: { kind: 'info', text: `Opened "${job.fileName}" in Bambu Connect. Start the print there.` } });
+        return;
+      }
       const status = get().printerStatuses[printer.id];
       const nextStatus: PrinterStatus | null = status
         ? { ...status, state: 'printing', stateText: 'printing', fileName: job.fileName, progress: 0, error: undefined }
@@ -147,14 +162,21 @@ export function createQueueActions(
   return {
     enqueueCurrent: async (printerId = '') => {
       const st = get();
-      const gcode = st.gcode;
+      const gcode = st.gcode && labelMachine(st, st.gcode);
       if (!gcode) {
         set({ notice: { kind: 'error', text: 'Slice the plate first. Then add the G-code to the print queue.' } });
         return;
       }
       const target = printerId.trim();
-      if (target && !st.printers.some((p) => p.id === target)) {
+      const targetPrinter = st.printers.find((p) => p.id === target);
+      if (target && !targetPrinter) {
         set({ notice: { kind: 'error', text: 'The selected printer was not found.' } });
+        return;
+      }
+      const madeFor = gcodeMachine(gcode);
+      const wrong = targetPrinter ? machineProblem(madeFor, targetPrinter) : '';
+      if (wrong) {
+        set({ notice: { kind: 'error', text: wrong } });
         return;
       }
       if (typeof window === 'undefined' || typeof window.api?.librarySave !== 'function') {
@@ -178,6 +200,7 @@ export function createQueueActions(
         grams,
         cost,
         fileId: saved.fileId,
+        ...(madeFor ? { madeFor } : {}),
       };
       set((cur) => ({
         printQueue: [...cur.printQueue, job].slice(-100),
@@ -204,7 +227,10 @@ export function createQueueActions(
       const bedClear = { ...st.bedClear };
       delete bedClear[printerId];
       if (!clear) {
-        set({ bedClear });
+        // Taking it back also ends the automatic clearing.
+        const clearing = { ...st.clearing };
+        delete clearing[printerId];
+        set({ bedClear, clearing });
         return;
       }
       const printer = st.printers.find((p) => p.id === printerId);
@@ -214,7 +240,13 @@ export function createQueueActions(
         set({ notice: { kind: 'error', text: `${printer.name} is not idle. Confirm the bed after the print has ended.` } });
         return;
       }
-      set({ bedClear: { ...bedClear, [printerId]: Date.now() } });
+      const clearing = { ...st.clearing };
+      if (clearing[printerId] && clearing[printerId].phase !== 'cooling') {
+        set({ notice: { kind: 'error', text: `${printer.name} is clearing its bed. Wait until it is done.` } });
+        return;
+      }
+      delete clearing[printerId];
+      set({ bedClear: { ...bedClear, [printerId]: Date.now() }, clearing });
       // Keep watching the printer, so a print started elsewhere drops the confirmation.
       if (st.autoDispatch) {
         startPrintTimer();

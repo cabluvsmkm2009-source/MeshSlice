@@ -29,6 +29,9 @@ import { createLibraryActions } from './store-library';
 import { createRetryActions } from './store-retry';
 import { createFarmControlActions } from './store-farm-controls';
 import { createOutcomeActions } from './store-outcomes';
+import { createSpoolActions } from './store-spools';
+import { createFailureActions } from './store-failure';
+import { createPhoneActions, sendPhoneState } from './store-phone';
 import { createCadActions } from './store-cad';
 import { defaultCadOperation } from '../core/cad';
 import { rectangleSketch } from '../core/sketch';
@@ -116,6 +119,12 @@ export const useStore = create<AppState>((set, get) => {
     printQueue: stored.printQueue ?? [],
     autoDispatch: stored.autoDispatch ?? false,
     bedClear: {},
+    clearing: {},
+    spools: stored.spools ?? [],
+    failureNotes: {},
+    failureModel: null,
+    failureModelPart: null,
+    phone: null,
     printLibrary: [],
     printAlerts: {},
     printStatus: null,
@@ -196,6 +205,9 @@ export const useStore = create<AppState>((set, get) => {
     ...createRetryActions(core, print),
     ...createFarmControlActions(core),
     ...createOutcomeActions(core),
+    ...createSpoolActions(core),
+    ...createFailureActions(core),
+    ...createPhoneActions(core),
     ...createCadActions(core),
   };
 });
@@ -251,6 +263,7 @@ function scrubPageTokens(): void {
     filamentPricePerKg: s.filamentPricePerKg,
     printHistory: s.printHistory,
     printQueue: s.printQueue,
+    spools: s.spools,
     autoDispatch: s.autoDispatch,
     openScadPath: s.openScadPath,
     openScadParams: s.openScadParams,
@@ -314,6 +327,20 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.secretsLoad
 
 if (typeof window !== 'undefined' && window.api) {
   void useStore.getState().loadLibrary();
+  void useStore.getState().loadPhone();
+  void useStore.getState().loadFailureModel();
+  // The phone view shows what the window knows. Every status check makes a new statuses object.
+  useStore.subscribe((s, prev) => {
+    if (
+      s.printerStatuses !== prev.printerStatuses ||
+      s.printers !== prev.printers ||
+      s.printAlerts !== prev.printAlerts ||
+      s.failureNotes !== prev.failureNotes ||
+      s.printQueue !== prev.printQueue
+    ) {
+      sendPhoneState(s);
+    }
+  });
   if (typeof window.api.onPrinterPush === 'function') {
     let pushTimer: ReturnType<typeof setTimeout> | null = null;
     window.api.onPrinterPush(() => {
@@ -373,6 +400,7 @@ if (typeof localStorage !== 'undefined') {
       s.filamentPricePerKg !== prev.filamentPricePerKg ||
       s.printHistory !== prev.printHistory ||
       s.printQueue !== prev.printQueue ||
+      s.spools !== prev.spools ||
       s.autoDispatch !== prev.autoDispatch
     ) {
       saveStoredState({
@@ -390,6 +418,7 @@ if (typeof localStorage !== 'undefined') {
         filamentPricePerKg: s.filamentPricePerKg,
         printHistory: s.printHistory,
         printQueue: s.printQueue,
+        spools: s.spools,
         autoDispatch: s.autoDispatch,
         openScadPath: s.openScadPath,
         openScadParams: s.openScadParams,

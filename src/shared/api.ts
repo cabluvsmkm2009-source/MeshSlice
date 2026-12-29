@@ -123,7 +123,7 @@ export interface SlicerDownloadResult {
   error?: string;
 }
 
-export type PrinterKind = 'octoprint' | 'moonraker' | 'prusalink';
+export type PrinterKind = 'octoprint' | 'moonraker' | 'prusalink' | 'bambu';
 
 /** Printer tokens kept encrypted by the operating system keychain, not in page storage. */
 export interface PrinterSecrets {
@@ -175,6 +175,28 @@ export interface PrinterConfig {
   spoolmanUrl?: string;
   /** Id of the Spoolman spool loaded in the printer. Empty when the printer is not linked to Spoolman. */
   spoolmanSpoolId?: string;
+  /** Id of the MeshSlice spool loaded in the printer. Not used while a Spoolman spool is linked. */
+  spoolId?: string;
+  /** Printer profile name, for example "Bambu Lab A1 0.4 nozzle". Files for another model are refused. */
+  model?: string;
+  /** Bambu Lab: serial number of the printer. The LAN access code is kept as apiKey. */
+  serial?: string;
+  /**
+   * Bambu Lab: how prints start. 'connect' hands the file to the Bambu Connect app, where a person
+   * starts it. 'developer' starts it directly and needs Developer Mode on the printer.
+   */
+  bambuMode?: 'connect' | 'developer';
+  /** Bambu Lab: filament source for a direct start: the external spool, or AMS slot 0 to 3. */
+  bambuTray?: 'external' | '0' | '1' | '2' | '3';
+  /** Check the camera for a failed print and pause it. */
+  failureWatch?: boolean;
+  /** The printer has hardware that removes the finished print: by the end G-code of the file, or by clearGcode. */
+  autoClear?: 'file' | 'gcode';
+  clearGcode?: string;
+  /** Bed temperature at or below which clearGcode is sent, in degrees C. */
+  clearBedTemp?: number;
+  /** Seconds to wait after clearGcode before the bed counts as clear. */
+  clearWaitSec?: number;
 }
 
 /** One spool from a Spoolman server, as shown in the spool list. */
@@ -263,6 +285,17 @@ export interface PrinterTestResult {
 
 export type PrinterJobState = 'idle' | 'printing' | 'paused' | 'error' | 'offline';
 
+/** One AMS slot as the Bambu Lab printer reports it. */
+export interface BambuSlot {
+  /** 0 to 15: four per AMS. */
+  slot: number;
+  material: string;
+  /** Six hex digits, or ''. */
+  colorHex: string;
+  /** Filament left in percent. null when the printer does not know: it only knows Bambu Lab spools. */
+  leftPercent: number | null;
+}
+
 export interface PrinterStatus {
   state: PrinterJobState;
   /** State text from the printer, for display. */
@@ -286,12 +319,47 @@ export interface PrinterStatus {
   obico?: PrinterObicoInfo;
   /** Present when the printer is linked to a Spoolman spool. */
   spoolman?: PrinterSpoolmanInfo;
+  /** Bambu Lab: loaded AMS slots. */
+  slots?: BambuSlot[];
 }
 
 export type PrinterAction = 'pause' | 'resume' | 'cancel';
 
 export interface PrinterActionResult {
   ok: boolean;
+  error?: string;
+  /** The file went to another app (Bambu Connect), where a person still has to start the print. */
+  handedOff?: boolean;
+}
+
+/** Answer of one camera check for a failed print. */
+export interface FailureCheckResult {
+  ok: boolean;
+  /** 0 (looks fine) to 1 (surely failed). */
+  score?: number;
+  /** The picture that was checked, as a data URL. */
+  dataUrl?: string;
+  error?: string;
+}
+
+/** State of the failure detection model on this computer. */
+export interface FailureModelInfo {
+  installed: boolean;
+  sizeBytes: number;
+}
+
+/** What the phone view shows. Sent by the window after every status check. */
+export interface PhoneSync {
+  printers: PrinterConfig[];
+  statuses: Record<string, PrinterStatus>;
+  alerts: Record<string, string>;
+  queued: number;
+}
+
+export interface PhoneInfo {
+  on: boolean;
+  /** Private links, one per network address of this computer. Anyone with a link can control the printers. */
+  links: string[];
   error?: string;
 }
 
@@ -551,6 +619,22 @@ export interface MeshSliceApi {
   printerAction(cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult>;
   /** Send one direct control (temperature, fan, speed, jog, calibration, firmware). */
   printerControl(cfg: PrinterConfig, control: PrinterControl): Promise<PrinterActionResult>;
+  /** Send the bed clearing G-code of a printer. Answers when the printer took it. */
+  printerClearBed(cfg: PrinterConfig): Promise<PrinterActionResult>;
+  /** Take one camera picture and look for a failed print. */
+  failureCheck(cfg: PrinterConfig): Promise<FailureCheckResult>;
+  failureModel(): Promise<FailureModelInfo>;
+  /** Download the failure detection model. */
+  failureModelDownload(): Promise<PrinterActionResult>;
+  failureModelDelete(): Promise<void>;
+  /** Share of the running model download, 0 to 1. Returns a function that stops listening. */
+  onFailureModelProgress(cb: (part: number) => void): () => void;
+  phoneInfo(): Promise<PhoneInfo>;
+  /** Turn the phone view on or off. */
+  phoneSet(on: boolean): Promise<PhoneInfo>;
+  /** Make a new private link. Phones with the old one lose access. */
+  phoneNewLink(): Promise<PhoneInfo>;
+  phoneSync(state: PhoneSync): void;
   /** Keep WebSocket push updates open for these Moonraker printers. */
   printerPushWatch(printers: PrinterConfig[]): void;
   /** One push event from a watched Moonraker printer. Returns a function that stops listening. */

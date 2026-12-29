@@ -30,6 +30,15 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
     );
   }
 
+  if (printer.kind === 'bambu') {
+    return (
+      <p className="muted small">
+        MeshSlice Studio can pause, resume and cancel prints on a Bambu Lab printer. Use the printer screen or Bambu
+        Studio for temperatures, moves and calibration.
+      </p>
+    );
+  }
+
   // Moving, homing, calibration and firmware commands are blocked while a job runs or is paused.
   const jobActive = !!status && (status.state === 'printing' || status.state === 'paused');
   const nozzleValue = parseNum(nozzle);

@@ -50,8 +50,10 @@ export function printJobStats(jobs: PrintJob[]): PrintStats {
 
     const ended = job.state !== 'printing';
     if (ended) {
-      if (typeof job.grams === 'number' && Number.isFinite(job.grams)) {
-        out.grams = (out.grams ?? 0) + job.grams;
+      // A stopped print used less than planned. usedGrams is known for tracked spools.
+      const grams = job.usedGrams ?? job.grams;
+      if (typeof grams === 'number' && Number.isFinite(grams)) {
+        out.grams = (out.grams ?? 0) + grams;
       }
       if (typeof job.cost === 'number' && Number.isFinite(job.cost)) {
         out.cost = (out.cost ?? 0) + job.cost;

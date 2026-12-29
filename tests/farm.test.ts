@@ -17,7 +17,7 @@ import { WebSocketServer } from 'ws';
 import { migratePrinterSecrets } from '../src/renderer/printer-secrets';
 import { trayStatusOf } from '../src/renderer/print-status';
 import { controlGcode } from '../src/core/printerControls';
-import { BED_CLEAR_MAX_GAP_MS, busyPrinterIds, keepBedClear, pickNextQueueJob } from '../src/core/farmQueue';
+import { BED_CLEAR_MAX_GAP_MS, busyPrinterIds, keepBedClear, pickNextQueueJob, queueWaitReason } from '../src/core/farmQueue';
 import { printJobStats } from '../src/core/printStats';
 import { evaluateWatchdog, newWatchdogState, STALL_MS, HEATER_LOW_MS } from '../src/core/printWatchdog';
 import { decodeProjectFile, encodeProjectFile, isGzipFile } from '../src/shared/projectCodec';
@@ -38,8 +38,8 @@ afterEach(async () => {
 
 describe('queue scheduling', () => {
   const printers: PrinterConfig[] = [
-    { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: '' },
-    { id: 'p2', name: 'Two', kind: 'moonraker', url: 'http://two', apiKey: '' },
+    { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: '', model: 'Ender 3' },
+    { id: 'p2', name: 'Two', kind: 'moonraker', url: 'http://two', apiKey: '', model: 'Ender 3' },
   ];
   const status = (state: PrinterStatus['state']): PrinterStatus => ({
     state,
@@ -63,6 +63,7 @@ describe('queue scheduling', () => {
     grams: 10,
     cost: 0.2,
     fileId: `file_${id}`,
+    madeFor: 'Ender 3',
   });
 
   /** Pick with every bed confirmed, so these tests look at the other rules only. */
@@ -91,6 +92,33 @@ describe('queue scheduling', () => {
     expect(picked?.job.id).toBe('a');
     expect(picked?.printer.id).toBe('p2');
     expect(pick(queue, printers, { p1: status('offline'), p2: status('paused') })).toBeNull();
+  });
+
+  test('a job only starts on a printer it was sliced for', () => {
+    const s = { p1: status('idle'), p2: status('idle') };
+    const [one, two] = printers;
+    const mixed = [{ ...one, model: 'Prusa MK4' }, two];
+    expect(pick([job('a')], mixed, s)?.printer.id).toBe('p2');
+    expect(pick([job('a', 'p1')], mixed, s)).toBeNull();
+    // Nobody checked the match of an any-printer job, so both sides must be known.
+    expect(pick([job('a')], [{ ...one, model: '' }], s)).toBeNull();
+    expect(pick([{ ...job('a'), madeFor: '' }], printers, s)).toBeNull();
+    expect(pick([job('a', 'p1')], [{ ...one, model: '' }], s)?.printer.id).toBe('p1');
+    // A job that cannot start does not hold up the next one.
+    expect(pick([{ ...job('a'), madeFor: 'Voron' }, job('b')], printers, s)?.job.id).toBe('b');
+  });
+
+  test('auto-start skips a short spool and a printer that uses Bambu Connect', () => {
+    const s = { p1: status('idle'), p2: status('idle') };
+    const beds = ['p1', 'p2'];
+    expect(pickNextQueueJob([job('a')], printers, s, [], beds, (p) => (p.id === 'p1' ? 9 : 10))?.printer.id).toBe('p2');
+    expect(pickNextQueueJob([job('a')], printers, s, [], beds, () => 9)).toBeNull();
+    expect(queueWaitReason(job('a'), printers, () => 9)).toContain('9 g of filament left');
+    expect(queueWaitReason(job('a'), printers, () => null)).toBe('');
+    const bambu: PrinterConfig = { ...printers[0], kind: 'bambu', bambuMode: 'connect' };
+    expect(pick([job('a', 'p1')], [bambu], s)).toBeNull();
+    expect(queueWaitReason(job('a', 'p1'), [bambu], () => null)).toContain('Bambu Connect');
+    expect(pick([job('a', 'p1')], [{ ...bambu, bambuMode: 'developer' }], s)?.printer.id).toBe('p1');
   });
 
   test('a busy printer (PrusaLink BUSY) is not schedulable', () => {

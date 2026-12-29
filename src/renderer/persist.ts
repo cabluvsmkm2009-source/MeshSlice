@@ -4,6 +4,7 @@ import { sanitizeSettings } from '../core/project';
 import type { FontFile, PrinterConfig } from '../shared/api';
 import { isFontExt, isFontId, MAX_FONT_NAME } from '../shared/fonts';
 import type { PrintJob, QueueJob } from '../shared/print';
+import { cleanSpools, type Spool } from '../core/spools';
 
 /** Settings, presets, printers and recent projects kept between app starts. */
 export interface StoredState {
@@ -24,6 +25,8 @@ export interface StoredState {
   printHistory: PrintJob[];
   /** Jobs waiting in the print queue. Their G-code lives in the local print library. */
   printQueue: QueueJob[];
+  /** Filament spools kept in MeshSlice. */
+  spools: Spool[];
   /** Start queued jobs by themselves when a printer becomes idle. */
   autoDispatch: boolean;
   /** Path of the OpenSCAD program ('' when not set). */
@@ -69,6 +72,34 @@ function cleanPresets<T extends { id: string; label: string; patch: Partial<Prin
   return out;
 }
 
+/** Printer fields for model, spool, camera checks, bed clearing and Bambu Lab. */
+function cleanPrinterExtras(p: Record<string, unknown>, kind: PrinterConfig['kind']): Partial<PrinterConfig> {
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const within = (v: unknown, min: number, max: number) => (typeof v === 'number' && v >= min && v <= max ? v : undefined);
+  const out: Partial<PrinterConfig> = {};
+  const model = text(p.model, 120);
+  const spoolId = text(p.spoolId, 80);
+  if (model) out.model = model;
+  if (spoolId) out.spoolId = spoolId;
+  if (p.failureWatch === true) out.failureWatch = true;
+  if (p.autoClear === 'file' || p.autoClear === 'gcode') {
+    out.autoClear = p.autoClear;
+    const clearGcode = typeof p.clearGcode === 'string' ? p.clearGcode.slice(0, 20_000) : '';
+    const temp = within(p.clearBedTemp, 0, 120);
+    const wait = within(p.clearWaitSec, 0, 3600);
+    if (clearGcode.trim()) out.clearGcode = clearGcode;
+    if (temp !== undefined) out.clearBedTemp = temp;
+    if (wait !== undefined) out.clearWaitSec = wait;
+  }
+  if (kind === 'bambu') {
+    out.serial = text(p.serial, 40);
+    out.bambuMode = p.bambuMode === 'developer' ? 'developer' : 'connect';
+    const tray = p.bambuTray;
+    out.bambuTray = tray === '0' || tray === '1' || tray === '2' || tray === '3' ? tray : 'external';
+  }
+  return out;
+}
+
 function cleanPrinters(raw: unknown): PrinterConfig[] {
   if (!Array.isArray(raw)) return [];
   const out: PrinterConfig[] = [];
@@ -76,7 +107,7 @@ function cleanPrinters(raw: unknown): PrinterConfig[] {
     if (!item || typeof item !== 'object') continue;
     const p = item as Record<string, unknown>;
     if (typeof p.id !== 'string' || !p.id || typeof p.url !== 'string' || !p.url.trim()) continue;
-    const kind = p.kind === 'moonraker' ? 'moonraker' : p.kind === 'prusalink' ? 'prusalink' : 'octoprint';
+    const kind = p.kind === 'moonraker' || p.kind === 'prusalink' || p.kind === 'bambu' ? p.kind : 'octoprint';
     const webcamStreamUrl = typeof p.webcamStreamUrl === 'string' ? p.webcamStreamUrl.trim() : '';
     const obicoUrl = typeof p.obicoUrl === 'string' ? p.obicoUrl.trim() : '';
     const obicoToken = typeof p.obicoToken === 'string' ? p.obicoToken.trim() : '';
@@ -96,6 +127,7 @@ function cleanPrinters(raw: unknown): PrinterConfig[] {
       ...(obicoPrinterId ? { obicoPrinterId } : {}),
       ...(spoolmanUrl ? { spoolmanUrl } : {}),
       ...(spoolmanSpoolId ? { spoolmanSpoolId } : {}),
+      ...cleanPrinterExtras(p, kind),
     });
   }
   return out;
@@ -141,6 +173,8 @@ function cleanHistory(raw: unknown): PrintJob[] {
       ...(typeof j.spoolId === 'string' && j.spoolId.trim() ? { spoolId: j.spoolId.trim() } : {}),
       ...(j.spoolDeducted === true ? { spoolDeducted: true } : {}),
       ...(typeof j.fileId === 'string' && j.fileId.trim() ? { fileId: j.fileId.trim() } : {}),
+      ...(typeof j.localSpoolId === 'string' && j.localSpoolId.trim() ? { localSpoolId: j.localSpoolId.trim() } : {}),
+      ...(typeof j.usedGrams === 'number' && Number.isFinite(j.usedGrams) ? { usedGrams: j.usedGrams } : {}),
     });
     if (out.length >= MAX_HISTORY) break;
   }
@@ -164,6 +198,7 @@ function cleanQueue(raw: unknown): QueueJob[] {
       grams: typeof q.grams === 'number' && Number.isFinite(q.grams) ? q.grams : null,
       cost: typeof q.cost === 'number' && Number.isFinite(q.cost) ? q.cost : null,
       fileId: q.fileId.trim(),
+      ...(typeof q.madeFor === 'string' && q.madeFor.trim() ? { madeFor: q.madeFor.trim().slice(0, 120) } : {}),
       ...(typeof q.error === 'string' && q.error.trim() ? { error: q.error.trim().slice(0, 300) } : {}),
     });
     if (out.length >= 100) break;
@@ -205,6 +240,7 @@ export function loadStoredState(): Partial<StoredState> {
     }
     out.printHistory = cleanHistory(raw.printHistory);
     out.printQueue = cleanQueue(raw.printQueue);
+    out.spools = cleanSpools(raw.spools);
     if (typeof raw.autoDispatch === 'boolean') out.autoDispatch = raw.autoDispatch;
     if (typeof raw.openScadPath === 'string') out.openScadPath = raw.openScadPath.trim();
     if (typeof raw.openScadParams === 'string') out.openScadParams = raw.openScadParams;

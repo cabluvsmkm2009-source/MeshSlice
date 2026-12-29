@@ -12,6 +12,7 @@ import {
   addSupportPaths,
   emptyBuckets,
   orderPaths,
+  pointInPolygons,
   type LayerPaint,
   type ToolPath,
 } from './toolpaths';
@@ -513,7 +514,9 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   const baseObjs = all.filter((o) => !o.negative && !o.modifier);
   // Apply negative volumes (cut away) and modifier parts (settings regions) to the models.
   const objs: SliceObject[] = [];
-  for (const base of baseObjs) {
+  // Model each part belongs to: a modifier cuts one model into parts that touch inside it.
+  const modelOf: number[] = [];
+  for (const [bi, base] of baseObjs.entries()) {
     let shape = base.manifold;
     let owned = false;
     for (const neg of negatives) {
@@ -548,6 +551,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
     if (!shape.isEmpty()) objs.push(owned ? { ...base, manifold: shape } : base);
     for (const r of regions) objs.push(r);
+    while (modelOf.length < objs.length) modelOf.push(bi);
   }
   if (objs.length === 0) throw new Error('Nothing to slice: the plate is empty.');
 
@@ -748,22 +752,28 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   // Solid top and bottom shells of each object, from its own first and last printed layer.
   // Shells keep their thickness in mm (layer count at the plate layer height), so a region
   // with thin adaptive layers gets more solid layers. Bit 1 = bottom, bit 2 = top.
-  const solidBands: number[][] = objs.map((o, oi) => {
+  const shells = objs.map((o) => {
+    const nBottom = Math.max(0, Math.round(o.settings?.bottomLayers ?? s.bottomLayers));
+    const nTop = Math.max(0, Math.round(o.settings?.topLayers ?? s.topLayers));
+    return {
+      /** Bottom shell thickness of a surface that starts on the first printed layer, or higher up. */
+      bed: nBottom > 0 ? nominalFirst + (nBottom - 1) * nominalLayer : 0,
+      bottom: nBottom * nominalLayer,
+      top: nTop * nominalLayer,
+    };
+  });
+  const solidBands: number[][] = objs.map((_, oi) => {
     const mask = new Array<number>(totalLayers).fill(0);
     const first = firstPrinted[oi];
     const last = lastPrinted[oi];
     if (first < 0 || last < 0) return mask;
-    const ov = o.settings ?? {};
-    const nBottom = Math.max(0, Math.round(ov.bottomLayers ?? s.bottomLayers));
-    const nTop = Math.max(0, Math.round(ov.topLayers ?? s.topLayers));
-    const bottomTarget = nBottom > 0 ? nominalFirst + (nBottom - 1) * nominalLayer : 0;
+    const { bed: bottomTarget, top: topTarget } = shells[oi];
     let cum = 0;
     for (let li = first; li <= last; li++) {
       cum += heights[li];
       if (cum > bottomTarget + 1e-6) break;
       mask[li] |= 1;
     }
-    const topTarget = nTop * nominalLayer;
     cum = 0;
     for (let li = last; li >= first; li--) {
       cum += heights[li];
@@ -772,6 +782,61 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
     return mask;
   });
+  // Section of the whole model a part belongs to, so faces between a model and its modifier
+  // parts do not count as open surfaces.
+  const partsOf = objs.map((_, oi) => objs.map((__, i) => i).filter((i) => modelOf[i] === modelOf[oi]));
+  const joined = new Map<string, CrossSection | null>();
+  const modelSection = (oi: number, li: number): CrossSection | null => {
+    if (li < 0 || li >= totalLayers) return null;
+    if (partsOf[oi].length === 1) return slices[oi][li];
+    const key = `${modelOf[oi]}:${li}`;
+    let cs = joined.get(key);
+    if (cs === undefined) {
+      cs = unionAll(partsOf[oi].map((i) => slices[i][li]));
+      joined.set(key, cs);
+    }
+    return cs;
+  };
+  /**
+   * Part of a layer that the given layers above or below leave open, as a new section.
+   * 'all' when one of them has no model at all, null when nothing is open.
+   */
+  const openPart = (cs: CrossSection, neighbors: (CrossSection | null)[]): CrossSection | 'all' | null => {
+    if (neighbors.length === 0) return null;
+    if (neighbors.some((n) => !n)) return 'all';
+    const covered = getKernel().CrossSection.intersection(neighbors as CrossSection[]);
+    const open = cs.subtract(covered);
+    covered.delete();
+    // Drop rounding slivers between equal outlines.
+    const clean = open.offset(-0.01, 'Miter', 2);
+    open.delete();
+    if (clean.isEmpty()) {
+      clean.delete();
+      return null;
+    }
+    return clean;
+  };
+  /** Top and bottom skin of one part on one layer: where a layer within the shell thickness is missing. */
+  const skinAt = (oi: number, li: number, cs: CrossSection) => {
+    const shell = shells[oi];
+    const above: (CrossSection | null)[] = [];
+    let cum = heights[li];
+    for (let k = li + 1; cum <= shell.top + 1e-6; k++) {
+      const n = modelSection(oi, k);
+      above.push(n);
+      if (!n) break;
+      cum += heights[k];
+    }
+    const below: (CrossSection | null)[] = [];
+    cum = heights[li];
+    for (let j = li; cum <= Math.max(shell.bed, shell.bottom) + 1e-6; j--) {
+      const n = modelSection(oi, j - 1);
+      if (cum <= (n ? shell.bottom : shell.bed) + 1e-6) below.push(n);
+      if (!n) break;
+      cum += heights[j - 1];
+    }
+    return { top: openPart(cs, above), bottom: openPart(cs, below) };
+  };
   // Sequential object printing: print all layers of one object before the next.
   // Supports, raft and prime tower need plate-wide layers, so those keep by-layer order.
   const seqRequested = s.printSequence === 'by-object' && objs.length > 1;
@@ -923,7 +988,17 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       const band = solidBands[oi][li];
       const bottomBand = (band & 1) !== 0;
       const topBand = (band & 2) !== 0;
-      const isSolid = band !== 0;
+      const open = band !== 0 ? { top: null, bottom: null } : skinAt(oi, li, cs);
+      const isSolid = band !== 0 || open.top === 'all' || open.bottom === 'all';
+      const topSkin = open.top === 'all' ? null : open.top;
+      const bottomSkin = open.bottom === 'all' ? null : open.bottom;
+      let skin: CrossSection | null = null;
+      if (!isSolid && (topSkin || bottomSkin)) {
+        // Reach one line under the walls and infill next to the surface, so the skin is anchored.
+        const both = unionAll([topSkin, bottomSkin]) as CrossSection;
+        skin = both.offset(lw, 'Miter', 2);
+        both.delete();
+      }
       // Bridges: the part of this layer that has no model below it (not on the first layer).
       let overAir: [number, number][][] | undefined;
       if (li > 0 && slices[oi][li - 1]) {
@@ -939,6 +1014,10 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       if (!surface.isEmpty || toolCount > 1) {
         const baseColor = normalizeHex(objs[oi].color);
         const segs = surface.sideSegments(sliceZ);
+        const topPolys = topSkin && !surface.isEmpty ? crossSectionPolygons(topSkin) : null;
+        const bottomPolys = bottomSkin && !surface.isEmpty ? crossSectionPolygons(bottomSkin) : null;
+        const upTo = sliceZ + shells[oi].top + nominalLayer;
+        const downTo = sliceZ - shells[oi].bottom - nominalLayer;
         // A thin object can sit in both bands: its lowest layer takes the bottom color.
         const face: 'top' | 'bottom' | null =
           topBand && bottomBand
@@ -954,7 +1033,16 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
           tool: (color) => toolFor(color ?? baseColor),
           side: (x1, y1, x2, y2) => segmentColor(segs, x1, y1, x2, y2, lw * 1.5),
           solid: (x, y) => {
-            if (!isSolid || !face) return null;
+            if (!face) {
+              // Ledges and overhang undersides take the color of the face they belong to.
+              if (open.top === 'all' || (topPolys && pointInPolygons(topPolys, x, y))) {
+                return surface.topColor(x, y, sliceZ, upTo);
+              }
+              if (open.bottom === 'all' || (bottomPolys && pointInPolygons(bottomPolys, x, y))) {
+                return surface.bottomColor(x, y, sliceZ, downTo);
+              }
+              return null;
+            }
             if (face === 'top') {
               // A part in both bands (one or two layers) falls back to the other face when this one is plain.
               return surface.topColor(x, y, sliceZ) ?? (bottomBand ? surface.bottomColor(x, y, sliceZ) : null);
@@ -971,6 +1059,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       addModelLayerPaths(buckets, cs, {
         lineIndex: li,
         isSolid,
+        skin: skin ?? undefined,
         lw,
         perimeters: oPerimeters,
         wallGenerator: s.wallGenerator,
@@ -1007,6 +1096,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
               }
             : undefined,
       });
+      for (const part of [skin, topSkin, bottomSkin]) part?.delete();
       }
     }
 
@@ -1140,6 +1230,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     if (supportRegions[li]) toFree.add(supportRegions[li] as CrossSection);
   }
   if (raftFoot) toFree.add(raftFoot);
+  for (const cs of joined.values()) if (cs) toFree.add(cs);
   for (const cs of toFree) cs.delete();
 
   return {

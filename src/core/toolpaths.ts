@@ -681,7 +681,10 @@ export function addRaftPaths(
 
 export interface ModelLayerContext {
   lineIndex: number;
+  /** The whole layer is a solid shell layer. */
   isSolid: boolean;
+  /** Part of the layer that is top or bottom skin (ledges, overhang undersides). The rest gets infill. */
+  skin?: CrossSection;
   lw: number;
   perimeters: number;
   wallGenerator?: WallGenerator;
@@ -727,6 +730,24 @@ export interface ModelLayerContext {
     /** Distance from the outer wall center line to probe for material. */
     probe?: number;
   };
+}
+
+/**
+ * Skin area inside the walls, as a new section. The skin reaches one line past the open surface,
+ * so on steep slopes a strip about one line wide has its whole surface under the walls. Strips up to
+ * 1.24 lines (at most a quarter line of surface) are dropped. Returns null when nothing is left.
+ */
+function skinInside(core: CrossSection, skin: CrossSection, lw: number): CrossSection | null {
+  const raw = core.intersect(skin);
+  const shrunk = raw.offset(-0.62 * lw, 'Miter', 2);
+  raw.delete();
+  const out = shrunk.offset(0.62 * lw, 'Miter', 2);
+  shrunk.delete();
+  if (out.isEmpty() || out.area() <= lw * lw) {
+    out.delete();
+    return null;
+  }
+  return out;
 }
 
 export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: ModelLayerContext): void {
@@ -819,7 +840,7 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
         const spacing = Math.min(lw, thinWidth);
         for (const [a, b] of scanlineSegments(thinPolys, spacing, angle)) {
           // Gap fill on a visible solid layer takes the top or bottom face color too.
-          const color = ctx.paint && ctx.isSolid ? ctx.paint.solid((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) : null;
+          const color = ctx.paint ? ctx.paint.solid((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) : null;
           buckets['Gap-Fill'].push({
             feature: 'Gap-Fill',
             points: [a, b],
@@ -834,10 +855,14 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
     }
     // With gap fill on, only the thick core takes solid or infill lines. Thin walls
     // were already filled above, so they must not be filled a second time.
-    const fill = ctx.gapFill ? thick : inner;
-    if (fill && fill.area() > 1e-3) {
-      const polys = crossSectionPolygons(fill);
-      if (ctx.isSolid) {
+    const core = ctx.gapFill ? thick : inner;
+    if (core && core.area() > 1e-3) {
+      // Solid lines fill the skin; the rest of the core takes the infill pattern.
+      const skin = !ctx.isSolid && ctx.skin ? skinInside(core, ctx.skin, lw) : null;
+      const solid = ctx.isSolid ? core : skin;
+      const fill = ctx.isSolid ? null : skin ? core.subtract(skin) : core;
+      if (solid) {
+        const polys = crossSectionPolygons(solid);
         const angle = ctx.lineIndex % 2 === 0 ? 45 : 135;
         for (const [a, b] of scanlineSegments(polys, lw, angle)) {
           const color = ctx.paint ? ctx.paint.solid((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) : null;
@@ -866,7 +891,9 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
             });
           }
         }
-      } else if (density > 0) {
+      }
+      if (fill && density > 0 && fill.area() > 1e-3) {
+        const polys = crossSectionPolygons(fill);
         const spacing = lw / density;
         const pushInfillSeg = (a: Pt, b: Pt) => {
           buckets.Infill.push({ feature: 'Infill', points: [a, b], closed: false, ...lineStyle(ctx.infillSpeed, a, b, ctx), ...baseStyle });
@@ -1033,6 +1060,10 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
             loop.delete();
           }
         }
+      }
+      if (skin) {
+        skin.delete();
+        fill?.delete();
       }
     }
     if (thick) thick.delete();

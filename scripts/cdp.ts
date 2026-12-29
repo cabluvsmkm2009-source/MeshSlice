@@ -27,13 +27,15 @@ export function freePort(): Promise<number> {
   });
 }
 
-/** Electron arguments for the built app. Headless Linux (CI with Xvfb) needs no sandbox and software WebGL. */
+/** Electron arguments for the built app. Headless Linux (CI with Xvfb) needs no sandbox and software WebGL. macOS uses a simulated keychain. */
 export function electronArgs(port: number, userData: string): string[] {
   const linuxFlags =
     process.platform === 'linux'
       ? ['--no-sandbox', '--disable-gpu', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']
       : [];
-  return [...linuxFlags, '.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  // Real macOS keychain access can stop on a permission window, for example after an Electron update.
+  const macFlags = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
+  return [...linuxFlags, ...macFlags, '.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
 }
 
 /** Stop the app process: SIGTERM first, SIGKILL after 5 seconds. */

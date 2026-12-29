@@ -11,9 +11,9 @@ export interface PrinterSecrets {
 
 export interface SecretCodec {
   /** True only when the operating system gives real encryption. */
-  available(): boolean;
-  encrypt(text: string): string;
-  decrypt(data: string): string | null;
+  available(): boolean | Promise<boolean>;
+  encrypt(text: string): string | Promise<string>;
+  decrypt(data: string): string | null | Promise<string | null>;
 }
 
 export interface SecretSaveResult {
@@ -69,9 +69,9 @@ async function writeFile(file: string, data: SecretFile): Promise<void> {
 export async function loadSecrets(file: string, codec: SecretCodec): Promise<Record<string, PrinterSecrets>> {
   const raw = await readFile(file);
   const out: Record<string, PrinterSecrets> = {};
-  if (!codec.available()) return out;
+  if (!Object.keys(raw).length || !(await codec.available())) return out;
   for (const [id, entry] of Object.entries(raw)) {
-    const text = codec.decrypt(entry.data);
+    const text = await codec.decrypt(entry.data);
     if (text === null) continue;
     try {
       const secrets = cleanSecrets(JSON.parse(text));
@@ -93,8 +93,8 @@ export async function savePrinterSecret(
   const key = String(id ?? '').trim();
   if (!key) return { ok: false, error: 'The printer has no id.' };
   const secrets = cleanSecrets(raw);
-  const data = await readFile(file);
   if (!secrets.apiKey && !secrets.obicoToken) {
+    const data = await readFile(file);
     if (data[key]) {
       delete data[key];
       try {
@@ -105,13 +105,15 @@ export async function savePrinterSecret(
     }
     return { ok: true };
   }
-  if (!codec.available()) return { ok: false, error: unavailableError() };
+  if (!(await codec.available())) return { ok: false, error: unavailableError() };
   let encrypted: string;
   try {
-    encrypted = codec.encrypt(JSON.stringify(secrets));
+    encrypted = await codec.encrypt(JSON.stringify(secrets));
   } catch (err) {
     return { ok: false, error: `The printer token could not be encrypted: ${err instanceof Error ? err.message : String(err)}` };
   }
+  // Read the file only after the keychain work, so a slow keychain cannot drop another printer's save.
+  const data = await readFile(file);
   data[key] = { data: encrypted };
   try {
     await writeFile(file, data);

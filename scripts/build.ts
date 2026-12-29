@@ -10,7 +10,7 @@ async function buildElectron(): Promise<void> {
   const common = {
     bundle: true,
     platform: 'node' as const,
-    target: 'node20',
+    target: 'node24',
     format: 'cjs' as const,
     external: ['electron'],
     sourcemap: false,

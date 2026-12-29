@@ -193,6 +193,7 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
   s.polyholeCompensation = Math.max(0, Math.min(1, s.polyholeCompensation));
   s.raftLayers = Math.max(2, Math.min(10, Math.round(s.raftLayers)));
   s.raftExpansion = Math.max(0, Math.min(20, s.raftExpansion));
+  s.maxVolumetricSpeed = Math.max(0, Math.min(200, s.maxVolumetricSpeed));
   s.purgeLength = Math.max(0, Math.min(100, s.purgeLength));
   s.resinLayerHeight = Math.max(0.01, Math.min(0.5, s.resinLayerHeight));
   s.resinExposure = Math.max(0.1, Math.min(120, s.resinExposure));

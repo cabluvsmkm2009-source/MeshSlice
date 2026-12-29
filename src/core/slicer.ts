@@ -19,7 +19,7 @@ import {
 import { normalizeHex, type PaintTriangles, type SupportPaintGroup } from './paint';
 import { PaintSurface, segmentColor } from './slicePaint';
 import type { Pt } from './infill';
-import { GcodeWriter, endGcodeLines, f3, f5, startGcodeLines, toolTemplateValues } from './gcode';
+import { GcodeWriter, endGcodeLines, f3, f5, printAcceleration, startGcodeLines, toolTemplateValues } from './gcode';
 import type { Feature, HeightRange, ObjectSettings, PrintSettings } from './types';
 
 export { crossSectionPolygons } from './crossSection';
@@ -852,7 +852,8 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   }
 
   const w = new GcodeWriter();
-  w.accel = Math.max(100, s.acceleration);
+  w.maxFlow = Math.max(0, s.maxVolumetricSpeed);
+  w.filamentArea = filamentArea;
   if (seqRequested && !seq) {
     const reasons: string[] = [];
     if (s.support) reasons.push('support');
@@ -897,7 +898,9 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   }
   // Tool values for multi-tool start/end templates (which tools the plate uses, temps and nozzles).
   const toolValues = toolTemplateValues(s, toolCount);
-  for (const line of startGcodeLines(s, toolValues)) w.cmd(line);
+  const startLines = startGcodeLines(s, toolValues);
+  for (const line of startLines) w.cmd(line);
+  w.accel = printAcceleration(startLines, s.acceleration);
   // The engine writes absolute XYZ, relative extrusion, in millimeters. These
   // lines come after the start G-code, so a custom template cannot change them.
   w.cmd('G21 ; millimeters');

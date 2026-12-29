@@ -203,8 +203,8 @@ export const CALIBRATION_TOOLS: CalibrationDef[] = [
     id: 'max-flow',
     label: 'Maximum flow tower',
     description:
-      'A tall 12 × 12 × 50 mm tower printed at 100% infill. Print it at your normal speed, then raise Infill speed in steps and print again. When the top surface shows gaps, under-extrusion or the extruder skips, you are past the maximum flow. Max volumetric flow (mm³/s) ≈ speed (mm/s) × Line width (mm) × Layer height (mm).',
-    recommended: { infillDensity: 100, infillPattern: 'grid', bottomLayers: 6, topLayers: 0, support: false, adhesion: 'none' },
+      'A tall 12 × 12 × 50 mm tower printed at 100% infill. The guided settings turn the Max flow limit off. Print it at your normal speed, then raise Infill speed in steps and print again. When the top surface shows gaps, under-extrusion or the extruder skips, you are past the maximum flow. Max volumetric flow (mm³/s) ≈ speed (mm/s) × Line width (mm) × Layer height (mm). Enter a value a little below that in Max flow.',
+    recommended: { maxVolumetricSpeed: 0, infillDensity: 100, infillPattern: 'grid', bottomLayers: 6, topLayers: 0, support: false, adhesion: 'none' },
     build: maxFlowTower,
   },
   {

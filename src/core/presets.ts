@@ -243,22 +243,22 @@ export const MATERIAL_PRESETS: MaterialPreset[] = [
   {
     id: 'pla',
     label: 'PLA',
-    patch: { nozzleTemp: 215, bedTemp: 60, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 35, zHop: 0.2, fanPercent: 100 },
+    patch: { nozzleTemp: 215, bedTemp: 60, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 35, zHop: 0.2, fanPercent: 100, maxVolumetricSpeed: 12 },
   },
   {
     id: 'petg',
     label: 'PETG',
-    patch: { nozzleTemp: 240, bedTemp: 80, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 30, zHop: 0.2, fanPercent: 50 },
+    patch: { nozzleTemp: 240, bedTemp: 80, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 30, zHop: 0.2, fanPercent: 50, maxVolumetricSpeed: 10 },
   },
   {
     id: 'abs',
     label: 'ABS',
-    patch: { nozzleTemp: 250, bedTemp: 100, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 35, zHop: 0.2, fanPercent: 20 },
+    patch: { nozzleTemp: 250, bedTemp: 100, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 35, zHop: 0.2, fanPercent: 20, maxVolumetricSpeed: 12 },
   },
   {
     id: 'tpu',
     label: 'TPU (flex)',
-    patch: { nozzleTemp: 225, bedTemp: 45, flow: 100, retract: true, retractLength: 0.4, retractSpeed: 20, zHop: 0, fanPercent: 40 },
+    patch: { nozzleTemp: 225, bedTemp: 45, flow: 100, retract: true, retractLength: 0.4, retractSpeed: 20, zHop: 0, fanPercent: 40, maxVolumetricSpeed: 3.2 },
   },
 ];
 
@@ -360,6 +360,7 @@ export function materialPatchFrom(s: PrintSettings): Partial<PrintSettings> {
     retractSpeed: s.retractSpeed,
     zHop: s.zHop,
     fanPercent: s.fanPercent,
+    maxVolumetricSpeed: s.maxVolumetricSpeed,
   };
 }
 

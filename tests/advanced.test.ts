@@ -14,7 +14,7 @@ import {
   sketchLoops,
   updateSketchPoint,
 } from '../src/core/sketch';
-import { buildFromSketch, defaultCadOperation, shellManifold, threadedPart } from '../src/core/cad';
+import { defaultCadOperation, shellManifold, threadedPart } from '../src/core/cad';
 import { findSharpEdges, trianglesOfManifold } from '../src/core/direct';
 import {
   applyBrushDab,
@@ -33,6 +33,7 @@ import {
   generativeLighten,
   solveAssemblyJoints,
 } from '../src/core/engineering';
+import type { CadPart } from '../src/core/cadPart';
 import { manifoldsToObj } from '../src/core/exporters';
 import { deserializeProject, serializeProject } from '../src/core/project';
 import { DEFAULT_SETTINGS } from '../src/core/types';
@@ -121,45 +122,6 @@ describe('constrained 2D sketches', () => {
 });
 
 describe('CAD operations', () => {
-  test('extrude with draft and twist builds different solids', () => {
-    const sketch = rectangleSketch(40, 30);
-    const plain = buildFromSketch(sketch, { kind: 'extrude', height: 10, twistDegrees: 0, draftAngle: 0 });
-    expect(near(plain.volume(), 40 * 30 * 10, 0.5)).toBe(true);
-    const draft = buildFromSketch(sketch, { kind: 'extrude', height: 10, twistDegrees: 0, draftAngle: 10 });
-    expect(draft.volume()).toBeLessThan(plain.volume());
-    expect(draft.volume()).toBeGreaterThan(0);
-    const twist = buildFromSketch(sketch, { kind: 'extrude', height: 10, twistDegrees: 45, draftAngle: 0 });
-    expect(twist.volume()).toBeGreaterThan(0);
-  });
-
-  test('revolve, sweep and loft build closed solids from the same profile', () => {
-    const offset = {
-      points: [
-        { id: 'a', x: 20, y: 0, fixed: true },
-        { id: 'b', x: 30, y: 0, fixed: true },
-        { id: 'c', x: 30, y: 10, fixed: true },
-        { id: 'd', x: 20, y: 10, fixed: true },
-      ],
-      entities: [
-        { id: 'e1', kind: 'line' as const, a: 'a', b: 'b' },
-        { id: 'e2', kind: 'line' as const, a: 'b', b: 'c' },
-        { id: 'e3', kind: 'line' as const, a: 'c', b: 'd' },
-        { id: 'e4', kind: 'line' as const, a: 'd', b: 'a' },
-      ],
-      constraints: [],
-    };
-    const rev = buildFromSketch(offset, { kind: 'revolve', angle: 270, segments: 32 });
-    expect(rev.volume()).toBeGreaterThan(1000);
-    expect(rev.volume()).toBeLessThan(Math.PI * 30 * 30 * 10);
-    const rect = rectangleSketch(10, 8);
-    const sweepLine = buildFromSketch(rect, { kind: 'sweep', path: 'line', length: 20, radius: 5, turns: 2, angle: 180 });
-    expect(sweepLine.volume()).toBeGreaterThan(0);
-    const sweepCircle = buildFromSketch(rectangleSketch(4, 4), { kind: 'sweep', path: 'circle', length: 20, radius: 12, turns: 1, angle: 180 });
-    expect(sweepCircle.volume()).toBeGreaterThan(0);
-    const loft = buildFromSketch(rect, { kind: 'loft', height: 20, midScale: 0.8, topScale: 0.5, twistDegrees: 0, sections: 3 });
-    expect(loft.volume()).toBeGreaterThan(0);
-  });
-
   test('shell and threads change the solid as expected', () => {
     const c = cube(30);
     const open = shellManifold(c, 2, true);
@@ -171,25 +133,6 @@ describe('CAD operations', () => {
     expect(rod.volume()).toBeGreaterThan(0);
     const nut = threadedPart({ diameter: 16, pitch: 2, length: 8, depth: 1.2, internal: true, wall: 10 });
     expect(nut.volume()).toBeGreaterThan(0);
-  });
-
-  test('store CAD build makes a CAD model and rebuilds it from the sketch', () => {
-    const s = () => useStore.getState();
-    s().setSketch(rectangleSketch(40, 20));
-    s().setCadKind('extrude');
-    s().setCadOp({ kind: 'extrude', height: 10, twistDegrees: 0, draftAngle: 0 });
-    s().buildCad(false);
-    expect(s().objects.length).toBe(1);
-    expect(s().objects[0].cad?.op.kind).toBe('extrude');
-    expect(near(worldManifold(s().objects[0]).volume(), 8000, 1)).toBe(true);
-    s().setSketch(rectangleSketch(20, 20));
-    s().updateTransform(s().selectedId!, { position: [120, 100, 0], rotation: [0, 0, 30], scale: [2, 1, 1] });
-    s().buildCad(true);
-    expect(s().objects.length).toBe(1);
-    expect(near(worldManifold(s().objects[0]).volume(), 4000 * 2, 2)).toBe(true);
-    expect(s().objects[0].position).toEqual([120, 100, 0]);
-    expect(s().objects[0].rotation).toEqual([0, 0, 30]);
-    expect(s().objects[0].scale).toEqual([2, 1, 1]);
   });
 });
 
@@ -486,7 +429,7 @@ describe('STEP, drawing, joints, configurations, simulation and generative', () 
     };
     const text = serializeProject([obj], { ...DEFAULT_SETTINGS }, {
       sketch: rectangleSketch(30, 30),
-      cadOp: { kind: 'revolve', angle: 180, segments: 32 },
+      cadOp: { kind: 'revolve', angle: 180 },
       joints: [{ id: 'j1', kind: 'distance', a: 'o1', b: 'o1', value: 5 }],
       configurations: [{ id: 'c1', name: 'One', objects: [{ id: 'o1', position: [0, 0, 15], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, color: '#6ea8fe' }] }],
     });
@@ -496,7 +439,9 @@ describe('STEP, drawing, joints, configurations, simulation and generative', () 
     expect(o.base).toBeDefined();
     expect(o.features?.length).toBe(1);
     expect((o.features![0] as { faceTriangles: unknown }).faceTriangles).toBeInstanceOf(Float32Array);
-    expect(o.cad).toBeDefined();
+    // A sketch and operation from an older file become a history with one step.
+    expect((o.cad as CadPart).features.map((f) => f.kind)).toEqual(['solid']);
+    expect(o.cadSolid).toBeUndefined();
     expect(loaded.sketch).toBeDefined();
     expect((loaded.cadOp as { kind: string }).kind).toBe('revolve');
     expect(loaded.joints?.length).toBe(1);

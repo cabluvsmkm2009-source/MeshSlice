@@ -67,7 +67,7 @@ afterAll(() => {
 /** Give the store a fake window.api, the way the renderer sees it. */
 function installApi(parseStep: (name: string, data: Uint8Array) => Promise<ParseStepResult>): void {
   Object.defineProperty(globalThis, 'window', {
-    value: { api: { parseStep } },
+    value: { api: { parseStep, importCad: async () => ({ ok: false }) } },
     configurable: true,
     writable: true,
   });

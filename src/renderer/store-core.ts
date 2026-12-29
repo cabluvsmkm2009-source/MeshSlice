@@ -124,6 +124,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     directSelection: null,
     sketchPoints: [],
     measurePoints: [],
+    cadDraft: null,
+    cadError: null,
     mode: 'model',
   });
 
@@ -192,6 +194,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       activePlateName,
       sketch: (loaded.sketch as Sketch) ?? rectangleSketch(),
       cadOp: (loaded.cadOp as CadOperation) ?? defaultCadOperation('extrude'),
+      cadDraft: null,
+      cadError: null,
       joints: (loaded.joints as AssemblyJoint[]) ?? [],
       configurations: (loaded.configurations as Configuration[]) ?? [],
       sketchPoints: [],

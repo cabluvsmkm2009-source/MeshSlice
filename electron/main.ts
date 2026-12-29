@@ -11,6 +11,7 @@ import type {
   ExternalSlicer,
   FontFile,
   ExternalSliceRequest,
+  CadExportItem,
   MenuAction,
   ExternalSliceResponse,
   OrcaReply,
@@ -60,6 +61,8 @@ import {
   testPrinter,
 } from './printer';
 import { setBambuHost, syncBambuPrinters } from './bambu';
+import type { CadFeature } from '../src/core/cadPart';
+import { CadEngine } from './cad-host';
 import { FailureDetector } from './failure-detect';
 import { PhoneServer } from './phone';
 import { PrinterPushHub } from './printer-push';
@@ -369,6 +372,17 @@ function registerIpc(): void {
 
   setStepWasmPath(path.join(__dirname, '..', 'dist', 'occt-import-js.wasm'));
   ipcMain.handle('step:parse', (_e, name: string, data: Uint8Array) => parseStepInMain(name, data));
+
+  // ---- CAD engine ----
+
+  const cad = new CadEngine({
+    worker: path.join(__dirname, 'cad-worker.cjs'),
+    wasm: path.join(__dirname, '..', 'dist', 'opencascade.wasm'),
+  });
+  ipcMain.handle('cad:build', (_e, features: CadFeature[]) => cad.build(features));
+  ipcMain.handle('cad:import', (_e, data: Uint8Array) => cad.import(data));
+  ipcMain.handle('cad:export', (_e, items: CadExportItem[]) => cad.export(items));
+  app.on('before-quit', () => cad.stop());
 
   // ---- OpenSCAD ----
 

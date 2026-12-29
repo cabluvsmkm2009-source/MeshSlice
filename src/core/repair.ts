@@ -1,4 +1,5 @@
 import type { Manifold } from 'manifold-3d';
+import { rebuildSolid } from './rebuild';
 import { manifoldFromTriangles } from './stl';
 
 export interface RepairInfo {
@@ -8,6 +9,8 @@ export interface RepairInfo {
   flippedTriangles: number;
   removedTriangles: number;
   selfIntersections: number;
+  /** Set when the surface had to be built again: details smaller than this many mm are lost. */
+  rebuiltDetail?: number;
 }
 
 interface RepairResult {
@@ -682,22 +685,24 @@ export function repairTriangleSoup(positions: Float32Array): RepairResult | null
   const holes: [number, number][][] = [];
   for (let i = 0; i < boundary.length; i++) {
     if (used[i]) continue;
-    const loop: [number, number][] = [];
-    let cur = i;
-    let guard = 0;
-    while (true) {
-      if (used[cur] || guard++ > boundary.length) return null;
+    // Walk along open edges. Coming back to a vertex of the walk closes one hole, so holes that touch in one
+    // corner are closed separately.
+    const walk: [number, number][] = [];
+    let cur: number | undefined = i;
+    while (cur !== undefined) {
       used[cur] = true;
-      loop.push(boundary[cur]);
-      const nextVertex = boundary[cur][1];
-      if (nextVertex === loop[0][0]) break;
-      const options = out.get(nextVertex);
-      const nxt = options?.find((j) => !used[j]);
-      if (nxt === undefined) return null;
-      cur = nxt;
+      walk.push(boundary[cur]);
+      const nextVertex: number = boundary[cur][1];
+      const start = walk.findIndex((e) => e[0] === nextVertex);
+      if (start >= 0) {
+        const loop = walk.splice(start);
+        if (loop.length < 3) return null;
+        holes.push(loop);
+        if (walk.length === 0) break;
+      }
+      cur = out.get(nextVertex)?.find((j) => !used[j]);
     }
-    if (loop.length < 3) return null;
-    holes.push(loop);
+    if (walk.length > 0) return null;
   }
 
   const fixed: [number, number, number][] = [...oriented];
@@ -952,10 +957,103 @@ function cleanupSelfIntersections(positions: Float32Array): CleanupResult | null
 }
 
 /**
- * Turn triangle soup into a closed solid. If the mesh is not closed, try to repair it first.
- * Returns null when repair is not possible.
+ * Join corners that almost meet and split sides that have a corner of a neighbor on them. Files from some
+ * programs have such fine cracks all over, and they look like hundreds of holes.
+ */
+export function weldSoup(positions: Float32Array, reach: number): Float32Array {
+  const cells = new Map<string, number[]>();
+  const verts: V3[] = [];
+  const cellOf = (v: number) => Math.floor(v / reach);
+  const nearby = (p: V3): number[] => {
+    const out: number[] = [];
+    const [x, y, z] = p.map(cellOf);
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (let k = -1; k <= 1; k++) out.push(...(cells.get(`${x + i},${y + j},${z + k}`) ?? []));
+    return out;
+  };
+  const distance = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const vertexOf = (p: V3): number => {
+    let best = -1;
+    let bestDistance = reach;
+    for (const id of nearby(p)) {
+      const d = distance(verts[id], p);
+      if (d <= bestDistance) [best, bestDistance] = [id, d];
+    }
+    if (best >= 0) return best;
+    const key = p.map(cellOf).join();
+    cells.set(key, [...(cells.get(key) ?? []), verts.length]);
+    return verts.push(p) - 1;
+  };
+  const tris: [number, number, number][] = [];
+  for (let o = 0; o < positions.length; o += 9) {
+    const [a, b, c] = [0, 3, 6].map((k) => vertexOf([positions[o + k], positions[o + k + 1], positions[o + k + 2]]));
+    if (a !== b && b !== c && c !== a) tris.push([a, b, c]);
+  }
+
+  const uses = new Map<string, number>();
+  const edge = (a: number, b: number) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+  for (const t of tris) for (let k = 0; k < 3; k++) uses.set(edge(t[k], t[(k + 1) % 3]), (uses.get(edge(t[k], t[(k + 1) % 3])) ?? 0) + 1);
+  const isOpen = (a: number, b: number) => uses.get(edge(a, b)) === 1;
+  const rim = new Set<number>();
+  for (const t of tris) for (let k = 0; k < 3; k++) if (isOpen(t[k], t[(k + 1) % 3])) rim.add(t[k]).add(t[(k + 1) % 3]);
+  // Sides are compared with every open corner. A mesh with more open corners than this is not just cracked.
+  const corners = rim.size <= 5000 ? [...rim] : [];
+  /** Open corner on the side from a to b, but not at its ends. */
+  const cornerOn = (a: number, b: number): number | undefined => {
+    const [p, q] = [verts[a], verts[b]];
+    const d = sub3(q, p);
+    const l2 = dot3(d, d);
+    return corners.find((id) => {
+      if (id === a || id === b) return false;
+      const t = dot3(sub3(verts[id], p), d) / l2;
+      return t > 0 && t < 1 && distance(verts[id], [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t]) <= reach;
+    });
+  };
+  const out: number[] = [];
+  const work = tris.map((t) => ({ t, open: [0, 1, 2].map((k) => isOpen(t[k], t[(k + 1) % 3])) }));
+  while (work.length) {
+    const { t, open } = work.pop()!;
+    let split = false;
+    for (let k = 0; k < 3 && !split; k++) {
+      if (!open[k]) continue;
+      const [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+      const m = cornerOn(a, b);
+      if (m === undefined || m === c) continue;
+      work.push({ t: [a, m, c], open: [true, false, open[(k + 2) % 3]] }, { t: [m, b, c], open: [true, open[(k + 1) % 3], false] });
+      split = true;
+    }
+    if (!split) for (const id of t) out.push(...verts[id]);
+  }
+  return new Float32Array(out);
+}
+
+/**
+ * Turn triangle soup into a closed solid. If the mesh is not closed, try to repair it, from the most exact way
+ * to the roughest: close holes, then join fine cracks first, then build a new surface.
+ * Returns null when the triangles do not enclose anything.
  */
 export function solidFromTriangles(positions: Float32Array): RepairInfo | null {
+  const direct = closeSolid(positions);
+  if (direct) return direct;
+  for (const reach of [0.01, 0.05]) {
+    const welded = closeSolid(weldSoup(positions, reach));
+    if (welded) return { ...welded, repaired: true };
+  }
+  const rebuilt = rebuildSolid(positions);
+  if (!rebuilt) return null;
+  return {
+    manifold: rebuilt.manifold,
+    repaired: true,
+    holesFilled: 0,
+    flippedTriangles: 0,
+    removedTriangles: 0,
+    selfIntersections: 0,
+    rebuiltDetail: rebuilt.detail,
+  };
+}
+
+function closeSolid(positions: Float32Array): RepairInfo | null {
   const triCount = Math.floor(positions.length / 9);
   const report = analyzeMesh(positions);
   if (report.triangles === 0) return null;

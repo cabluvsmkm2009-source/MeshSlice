@@ -1,6 +1,6 @@
 // Live smoke check: build, start the built app with a temporary data folder,
-// add a box, slice it, check the result, then close the app and remove temp files.
-// Run: bun run smoke
+// add a box, slice it, draw and change a CAD part, then close the app and remove temp files.
+// Run: bun run smoke            (set SMOKE_SHOTS to a folder to keep screenshots)
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectCdp, electronArgs, freePort, poll, sleep, stopElectron } from './cdp';
 import { resolveElectron } from './electron-path';
+import { checkCad } from './smoke-cad';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -153,6 +154,15 @@ async function run(): Promise<void> {
     'off-bed check',
     `G-code ${offBed.gcodeLen} bytes, notice: ${offBed.noticeText ?? 'none'}`,
   );
+
+  // 4. CAD: draw a bracket, change it and export it.
+  const shots = process.env.SMOKE_SHOTS;
+  const client = cdp;
+  await checkCad(client, report, async (name) => {
+    if (!shots) return;
+    const res = (await client.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
+    await fs.writeFile(path.join(shots, name), Buffer.from(res.data, 'base64'));
+  });
 }
 
 let threw = false;

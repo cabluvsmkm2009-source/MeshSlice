@@ -122,11 +122,11 @@ export function DrawingSection() {
         <button type="button" className="btn" onClick={() => void exportDrawingSvg()} title="Save a top, front and right view with overall dimensions as SVG">
           Export drawing SVG
         </button>
-        <button type="button" className="btn" onClick={() => void exportModelStep()} title="Save the chosen models as STEP AP214 faceted B-rep solids">
+        <button type="button" className="btn" onClick={() => void exportModelStep()} title="Save the chosen models as STEP solids for other CAD programs">
           Export STEP
         </button>
       </div>
-      <p className="muted small">The drawing has top, front and right views with overall width, depth and height. STEP writes one planar face per triangle in a valid AP214 B-rep solid.</p>
+      <p className="muted small">The drawing has top, front and right views with overall width, depth and height. STEP keeps the true curves of CAD parts. Other models are written with flat faces.</p>
     </section>
   );
 }

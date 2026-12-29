@@ -73,6 +73,7 @@ import {
   newFeatureId,
   splitAfterReplay,
 } from './store-helpers';
+import { cadIsCurrent } from './cad-objects';
 import type { StoreApi } from './store-core';
 
 /** One captured detail layer: the grid difference that the layer adds to the base shape. */
@@ -959,6 +960,15 @@ export function createToolsActions(c: StoreApi): Pick<
         set({ notice: { kind: 'error', text: amountError(op) } });
         return;
       }
+      // On a CAD part these edits become exact steps of its history.
+      if (cadIsCurrent(obj) && (op === 'chamfer' || op === 'round' || op === 'hole')) {
+        void st.addCadStep(
+          op === 'hole'
+            ? { kind: 'hole', diameter: num, depth: Math.max(0.1, st.holeDepth), through: st.holeThrough, head: 'plain', headDiameter: num * 2, headDepth: num }
+            : { kind: op === 'round' ? 'round' : 'bevel', size: num },
+        );
+        return;
+      }
       const segs = Math.round(st.directSegments);
       if ((op === 'round' || op === 'vround') && sel.kind === 'edge' && (!Number.isFinite(st.directSegments) || segs < 1 || segs > 32)) {
         set({ notice: { kind: 'error', text: 'Segments must be between 1 and 32.' } });
@@ -1080,7 +1090,7 @@ export function createToolsActions(c: StoreApi): Pick<
           directSelection: null,
           objects: cur.objects.map((o) => {
             if (o.id !== obj.id) return o;
-            const { cad: _cad, paint: _paint, supportPaint: _supportPaint, ...rest } = o;
+            const { paint: _paint, supportPaint: _supportPaint, ...rest } = o;
             return { ...rest, manifold: res, base: baseSolid, features, featureOrigin: [...o.position] as Vec3 };
           }),
           notice: { kind: 'info', text: done },
@@ -1190,8 +1200,7 @@ export function createToolsActions(c: StoreApi): Pick<
             directSelection: null,
             objects: s.objects.map((o) => {
               if (o.id !== objectId) return o;
-              const { cad: _cad, ...rest } = o;
-              return { ...stripFeatureFields(rest), manifold: baseSolid };
+              return { ...stripFeatureFields(o), manifold: baseSolid };
             }),
             notice: { kind: 'info', text: 'Removed the feature.' },
           }));

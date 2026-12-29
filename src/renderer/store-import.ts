@@ -29,6 +29,8 @@ import {
 } from './store-types';
 import { repairSummary, sceneObjectFrom3mf } from './store-helpers';
 import { clearRecoveryCopy } from './recovery';
+import { exactParts, linkPart } from './cad-objects';
+import type { CadPart } from '../core/cadPart';
 import type { StoreApi } from './store-core';
 
 
@@ -229,14 +231,16 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           const res = await window.api.parseStep(f.name, f.data);
           if (!res.ok || !res.parts) throw new Error(res.error || 'The STEP file could not be read.');
           const parts: StepPart[] = res.parts;
-          const solids: { name: string; manifold: Manifold; cx: number; cy: number }[] = [];
-          for (const part of parts) {
-            const solid = solidFromTriangles(part.positions);
+          // The CAD engine reads the same solids with their true curves, so they can get new steps.
+          const exact = await exactParts(parts, f.data, f.name);
+          const solids: { name: string; manifold: Manifold; cx: number; cy: number; cad?: CadPart }[] = [];
+          for (const [i, part] of parts.entries()) {
+            const solid = exact[i] ?? solidFromTriangles(part.positions);
             if (!solid) {
               errors.push(`${f.name}: ${part.name} is not a closed solid (the mesh has holes that could not be repaired)`);
               continue;
             }
-            const fix = repairSummary(solid);
+            const fix = 'repaired' in solid ? repairSummary(solid) : '';
             if (fix) repairedNotes.push(`${f.name} (${part.name}): ${fix}`);
             const bb = solid.manifold.boundingBox();
             const cfg = get().settings;
@@ -248,7 +252,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
               errors.push(`${f.name}: ${part.name} is larger than the build volume (${cfg.bedX} × ${cfg.bedY} × ${cfg.bedZ} mm)`);
               continue;
             }
-            solids.push({ name: part.name, manifold: solid.manifold, cx: (bb.min[0] + bb.max[0]) / 2, cy: (bb.min[1] + bb.max[1]) / 2 });
+            solids.push({ name: part.name, manifold: solid.manifold, cx: (bb.min[0] + bb.max[0]) / 2, cy: (bb.min[1] + bb.max[1]) / 2, cad: exact[i]?.cad });
           }
           if (solids.length === 0) continue;
           // Center the whole file on the bed and keep the layout between its parts.
@@ -283,6 +287,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           for (const s of solids) {
             const color = PALETTE[(cur.objects.length + added.length) % PALETTE.length];
             const obj: SceneObject = objectFromWorld(s.name, s.manifold, color, uid());
+            if (s.cad) linkPart(obj, s.cad, s.manifold);
             obj.position = [cur.settings.bedX / 2 + (s.cx - groupCx), cur.settings.bedY / 2 + (s.cy - groupCy), 0];
             added.push(obj);
           }

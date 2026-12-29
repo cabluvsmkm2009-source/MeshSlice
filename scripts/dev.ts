@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { buildCadWorker, copyCadEngine } from './cad-worker';
 import { resolveElectron } from './electron-path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,6 +19,8 @@ const common = {
 };
 await esbuild({ ...common, entryPoints: [path.join(root, 'electron/main.ts')], outfile: path.join(root, 'dist-electron/main.cjs') });
 await esbuild({ ...common, entryPoints: [path.join(root, 'electron/preload.ts')], outfile: path.join(root, 'dist-electron/preload.cjs') });
+await buildCadWorker(root, path.join(root, 'dist-electron/cad-worker.cjs'));
+await copyCadEngine(root);
 
 const server = await createServer({ root, server: { port: 5173, strictPort: true } });
 await server.listen();

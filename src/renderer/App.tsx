@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from './store';
+import { cadIsCurrent } from './cad-objects';
+import { SketchEditor } from './components/SketchEditor';
 import { Viewport } from './components/Viewport';
 import { LeftPanel } from './components/LeftPanel';
 import { TransformOverlay } from './components/TransformOverlay';
@@ -38,6 +40,11 @@ function ToolBar() {
   const undoSketchPoint = useStore((s) => s.undoSketchPoint);
   const clearMeasure = useStore((s) => s.clearMeasure);
   const directSelection = useStore((s) => s.directSelection);
+  /** The CAD engine can also round and bevel inner edges. */
+  const onCadPart = useStore((s) => {
+    const o = s.objects.find((x) => x.id === s.directSelection?.objectId);
+    return !!o && cadIsCurrent(o);
+  });
   const selectedIds = useStore((s) => s.selectedIds);
   const applyDirectEdit = useStore((s) => s.applyDirectEdit);
   const clearDirectSelection = useStore((s) => s.clearDirectSelection);
@@ -290,7 +297,7 @@ function ToolBar() {
                 }}
               />
             </label>
-            {(sel.edges ?? [sel.edge]).every((e) => e.convex) ? (
+            {onCadPart || (sel.edges ?? [sel.edge]).every((e) => e.convex) ? (
               <>
                 <button
                   className="btn primary"
@@ -431,7 +438,7 @@ function ToolBar() {
                 }}
               />
             </label>
-            {edges.every((e) => e.convex) ? (
+            {onCadPart || edges.every((e) => e.convex) ? (
               <>
                 <button
                   className="btn primary"
@@ -639,6 +646,7 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const checkRecovery = useStore((s) => s.checkRecovery);
+  const sketching = useStore((s) => !!s.cadDraft);
 
   useEffect(() => {
     void checkRecovery();
@@ -706,6 +714,8 @@ export default function App() {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
       const st = useStore.getState();
+      // The sketch editor has its own keys and its own undo.
+      if (st.cadDraft) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -758,10 +768,10 @@ export default function App() {
           MeshSlice Studio
         </div>
         <div className="topbar-group">
-          <button className="btn" onClick={undo} disabled={!canUndo} title="Undo the last change (Ctrl+Z)">
+          <button className="btn" onClick={undo} disabled={!canUndo || sketching} title="Undo the last change (Ctrl+Z)">
             Undo
           </button>
-          <button className="btn" onClick={redo} disabled={!canRedo} title="Redo the change (Ctrl+Shift+Z)">
+          <button className="btn" onClick={redo} disabled={!canRedo || sketching} title="Redo the change (Ctrl+Shift+Z)">
             Redo
           </button>
           {recentProjects.length > 0 && (
@@ -868,6 +878,7 @@ export default function App() {
           )}
         </main>
         <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
+        {sketching && <SketchEditor />}
       </div>
 
       {notice && (
@@ -888,13 +899,23 @@ export default function App() {
       {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
 
       <footer className="statusbar">
-        <span>Left-drag: orbit</span>
-        <span>Right-drag: pan</span>
-        <span>Scroll: zoom</span>
-        <span>Click: select</span>
-        <span>Shift-click: add to selection</span>
-        {mode === 'model' && selectedId && <span>Delete: remove</span>}
-        {mode === 'model' && selectedId && <span>F: focus selection</span>}
+        {sketching ? (
+          <>
+            <span>Drag the empty area: move the view</span>
+            <span>Scroll: zoom</span>
+            <span>Shift-click: pick more</span>
+          </>
+        ) : (
+          <>
+            <span>Left-drag: orbit</span>
+            <span>Right-drag: pan</span>
+            <span>Scroll: zoom</span>
+            <span>Click: select</span>
+            <span>Shift-click: add to selection</span>
+            {mode === 'model' && selectedId && <span>Delete: remove</span>}
+            {mode === 'model' && selectedId && <span>F: focus selection</span>}
+          </>
+        )}
         <span className="status-right">
           {selectedCount > 1 ? `${selectedCount} selected · ` : ''}
           {objects.length} object{objects.length === 1 ? '' : 's'} on the plate

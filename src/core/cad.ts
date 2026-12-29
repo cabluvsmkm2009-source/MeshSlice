@@ -1,93 +1,33 @@
-// CAD operations on sketches and solids: extrude, revolve, sweep, loft, shell, holes and threads.
-import type { CrossSection, Manifold } from 'manifold-3d';
+// Settings of the sketch operations (built by the CAD engine), and mesh tools: shell, holes and threads.
+import type { Manifold } from 'manifold-3d';
 import { getKernel } from './kernel';
 import { manifoldFromTriangles } from './stl';
-import { sketchRegions, type Pt2, type Sketch, type SketchRegion } from './sketch';
+import type { Pt2 } from './sketch';
 import type { Vec3 } from './types';
 import { hollowManifold, filletManifold, chamferManifold } from './shapeOps';
 
 export type CadOperation =
   | { kind: 'extrude'; height: number; twistDegrees: number; draftAngle: number }
-  | { kind: 'revolve'; angle: number; segments: number }
+  | { kind: 'revolve'; angle: number }
   | { kind: 'sweep'; path: 'line' | 'arc' | 'circle' | 'helix'; length: number; radius: number; turns: number; angle: number }
   | { kind: 'loft'; height: number; midScale: number; topScale: number; twistDegrees: number; sections: 2 | 3 };
 
 export const CAD_OPERATIONS: { id: CadOperation['kind']; label: string; hint: string }[] = [
-  { id: 'extrude', label: 'Extrude', hint: 'Pull the profile up along Z. Draft narrows or widens the top.' },
-  { id: 'revolve', label: 'Revolve', hint: 'Turn the profile around the Z axis. Put the profile on the +X side to make a ring.' },
+  { id: 'extrude', label: 'Extrude', hint: 'Pull the profile straight out of its plane. Draft narrows or widens the end.' },
+  { id: 'revolve', label: 'Revolve', hint: 'Turn the profile around the upright line through zero. Draw it on one side of that line.' },
   { id: 'sweep', label: 'Sweep', hint: 'Move the profile along a line, arc, circle or helix path.' },
-  { id: 'loft', label: 'Loft', hint: 'Blend two or three scaled copies of the profile from bottom to top.' },
+  { id: 'loft', label: 'Loft', hint: 'Blend two or three scaled copies of the profile.' },
 ];
 
 export function defaultCadOperation(kind: CadOperation['kind']): CadOperation {
   if (kind === 'extrude') return { kind, height: 20, twistDegrees: 0, draftAngle: 0 };
-  if (kind === 'revolve') return { kind, angle: 270, segments: 48 };
+  if (kind === 'revolve') return { kind, angle: 360 };
   if (kind === 'sweep') return { kind, path: 'line', length: 30, radius: 5, turns: 3, angle: 180 };
   return { kind: 'loft', height: 30, midScale: 0.75, topScale: 0.45, twistDegrees: 0, sections: 3 };
 }
 
-/** Build a cross-section from sketch regions. Outer loops run counter-clockwise; holes clockwise. */
-export function sketchCrossSection(sketch: Sketch): CrossSection {
-  const { CrossSection } = getKernel();
-  const regions = sketchRegions(sketch);
-  if (regions.length === 0) throw new Error('The sketch has no closed profile. Close the lines, arcs or splines first.');
-  const contours: Pt2[][] = [];
-  for (const r of regions) contours.push(r.outer, ...r.holes);
-  const cs = new CrossSection(contours, 'EvenOdd');
-  if (cs.isEmpty()) throw new Error('The sketch profile is empty. Check the outline.');
-  return cs;
-}
-
 function checkHeight(v: number, label = 'Height'): void {
   if (!Number.isFinite(v) || v <= 0) throw new Error(`${label} must be greater than zero.`);
-}
-
-function extrudeSketchProfile(sketch: Sketch, op: Extract<CadOperation, { kind: 'extrude' }>): Manifold {
-  checkHeight(op.height);
-  const cs = sketchCrossSection(sketch);
-  const bounds = cs.bounds();
-  const half = Math.max(0.1, (bounds.max[0] - bounds.min[0]) / 2, (bounds.max[1] - bounds.min[1]) / 2);
-  const draft = Number.isFinite(op.draftAngle) ? op.draftAngle : 0;
-  if (Math.abs(draft) >= 89) throw new Error('Use a draft angle under 89 degrees.');
-  const inset = op.height * Math.tan((draft * Math.PI) / 180);
-  const scale = Math.max(0.02, 1 - inset / half);
-  const twist = Number.isFinite(op.twistDegrees) ? op.twistDegrees : 0;
-  // A uniform top scale must be a two-number vector: the kernel reads a bare 1 as a bad scale.
-  const scaleTop: [number, number] | undefined = Math.abs(scale - 1) < 1e-9 ? undefined : [scale, scale];
-  const solid = cs.extrude(op.height, Math.max(1, Math.ceil(Math.abs(twist) / 30)), twist, scaleTop, false);
-  if (!solid || solid.isEmpty()) throw new Error('Extrude made an empty solid. Check the height, twist and draft.');
-  return solid;
-}
-
-function revolveSketchProfile(sketch: Sketch, op: Extract<CadOperation, { kind: 'revolve' }>): Manifold {
-  const angle = Number.isFinite(op.angle) && op.angle > 0 ? Math.min(360, op.angle) : 0;
-  if (angle <= 0) throw new Error('Enter a revolve angle from 0 to 360 degrees.');
-  const segments = Math.max(8, Math.min(256, Math.round(Number.isFinite(op.segments) ? op.segments : 48)));
-  // The kernel uses the +X side only. Move a profile that is centred on the axis to the +X side.
-  const regions = sketchRegions(sketch);
-  if (regions.length === 0) throw new Error('The sketch has no closed profile. Close the lines, arcs or splines first.');
-  let minX = Infinity;
-  let maxX = -Infinity;
-  for (const r of regions) {
-    for (const p of [...r.outer, ...r.holes.flat()]) {
-      minX = Math.min(minX, p[0]);
-      maxX = Math.max(maxX, p[0]);
-    }
-  }
-  const dx = minX < -1e-9 ? -minX + Math.max(0.05, (maxX - minX) * 0.001) : 0;
-  const contours: Pt2[][] = [];
-  for (const r of regions) {
-    contours.push(
-      r.outer.map(([x, y]) => [x + dx, y] as Pt2),
-      ...r.holes.map((h) => h.map(([x, y]) => [x + dx, y] as Pt2)),
-    );
-  }
-  const { CrossSection } = getKernel();
-  const cs = new CrossSection(contours, 'EvenOdd');
-  if (cs.isEmpty()) throw new Error('The revolve profile is empty.');
-  const solid = cs.revolve(segments, angle);
-  if (!solid || solid.isEmpty()) throw new Error('Revolve made an empty solid. Keep the profile off the axis.');
-  return solid;
 }
 
 interface MeshBuilder {
@@ -107,13 +47,6 @@ function builder(): MeshBuilder {
   };
 }
 
-/** Flatten sketch regions into contour point lists. Outer loops first, then holes. */
-function regionContours(regions: SketchRegion[]): Pt2[][] {
-  const out: Pt2[][] = [];
-  for (const r of regions) out.push(r.outer, ...r.holes);
-  return out;
-}
-
 /** Triangles of a 2D region set, as indices into the flattened contour points. */
 function capTriangles(contours: Pt2[][]): [number, number, number][] {
   const { triangulate } = getKernel();
@@ -130,23 +63,6 @@ function addCap(
   for (const [a, b, c] of caps) {
     if (reverse) mb.tri(ring[a], ring[c], ring[b]);
     else mb.tri(ring[a], ring[b], ring[c]);
-  }
-}
-
-function connectRings(mb: MeshBuilder, contours: Pt2[][], ringA: Vec3[], ringB: Vec3[]): void {
-  let offset = 0;
-  for (const contour of contours) {
-    const n = contour.length;
-    for (let j = 0; j < n; j++) {
-      const k = (j + 1) % n;
-      const a = ringA[offset + j];
-      const b = ringA[offset + k];
-      const c = ringB[offset + k];
-      const d = ringB[offset + j];
-      mb.tri(a, b, c);
-      mb.tri(a, c, d);
-    }
-    offset += n;
   }
 }
 
@@ -171,7 +87,7 @@ function solidFromMesh(mb: MeshBuilder, label: string): Manifold {
   throw new Error(`${label} could not build a closed solid. Check the profile and settings.`);
 }
 
-export interface Frame {
+interface Frame {
   pos: Vec3;
   side: Vec3;
   binormal: Vec3;
@@ -196,123 +112,17 @@ function ringAt(frame: Frame, flat: Pt2[]): Vec3[] {
   ]);
 }
 
-function sweepFrames(op: Extract<CadOperation, { kind: 'sweep' }>): { frames: Frame[]; closed: boolean; label: string } {
-  return sweepFramesFor(op.path, op.length, op.radius, op.turns, op.angle);
-}
-
-/** Frames for sweep paths, shared with thread ridges. */
-export function sweepFramesFor(
-  path: 'line' | 'arc' | 'circle' | 'helix',
-  length: number,
-  radius: number,
-  turns: number,
-  angle: number,
-): { frames: Frame[]; closed: boolean; label: string } {
-  const frames: Frame[] = [];
-  if (path === 'line') {
-    checkHeight(length, 'Path length');
-    const n = 1;
-    for (let i = 0; i <= n; i++) {
-      frames.push({ pos: [0, 0, (length * i) / n], side: [1, 0, 0], binormal: [0, 1, 0], tangent: [0, 0, 1] });
-    }
-    return { frames, closed: false, label: 'Sweep' };
-  }
-  if (path === 'helix') {
-    checkHeight(length, 'Path length');
-    if (!Number.isFinite(radius) || radius <= 0) throw new Error('Helix radius must be greater than zero.');
-    const t = Number.isFinite(turns) && turns > 0 ? Math.min(200, turns) : 1;
-    const count = Math.max(24, Math.ceil(t * 48));
-    const pitch = length / t;
-    for (let i = 0; i <= count; i++) {
-      const u = i / count;
-      const phi = u * t * Math.PI * 2;
-      const pos: Vec3 = [radius * Math.cos(phi), radius * Math.sin(phi), length * u];
-      const tangent = norm([-radius * Math.sin(phi), radius * Math.cos(phi), pitch / (Math.PI * 2)]);
-      const side = norm([Math.cos(phi), Math.sin(phi), 0]);
-      const binormal = norm(cross(tangent, side));
-      frames.push({ pos, side, binormal, tangent });
-    }
-    return { frames, closed: false, label: 'Helix sweep' };
-  }
-  // Arc and circle bend in the XZ plane around a centre at (radius, 0, 0).
-  if (!Number.isFinite(radius) || radius <= 0) throw new Error('Path radius must be greater than zero.');
-  const deg = path === 'circle' ? 360 : Number.isFinite(angle) && angle > 0 ? Math.min(360, angle) : 180;
-  if (deg < 1) throw new Error('Sweep angle must be greater than zero.');
-  const full = Math.abs(deg - 360) < 1e-6;
-  const count = Math.max(16, Math.ceil((deg / 360) * 72));
-  const n = full ? count : count + 1;
-  for (let i = 0; i < n; i++) {
-    const theta = ((deg * Math.PI) / 180) * (i / count);
-    const pos: Vec3 = [radius * (1 - Math.cos(theta)), 0, radius * Math.sin(theta)];
-    const tangent: Vec3 = [Math.sin(theta), 0, Math.cos(theta)];
-    const side: Vec3 = [Math.cos(theta), 0, -Math.sin(theta)];
-    const binormal: Vec3 = [0, 1, 0];
-    frames.push({ pos, side, binormal, tangent });
-  }
-  return { frames, closed: full, label: 'Sweep' };
-}
-
-function sweepSketchProfile(sketch: Sketch, op: Extract<CadOperation, { kind: 'sweep' }>): Manifold {
-  const regions = sketchRegions(sketch);
-  if (regions.length === 0) throw new Error('The sketch has no closed profile. Close the lines, arcs or splines first.');
-  const contours = regionContours(regions);
-  const flat: Pt2[] = contours.flat();
-  const caps = capTriangles(contours);
-  const { frames, closed, label } = sweepFrames(op);
-  const mb = builder();
-  const rings = frames.map((f) => ringAt(f, flat));
-  const links = closed ? rings.length : rings.length - 1;
-  for (let i = 0; i < links; i++) connectRings(mb, contours, rings[i], rings[(i + 1) % rings.length]);
-  if (!closed) {
-    addCap(mb, rings[0], caps, true);
-    addCap(mb, rings[rings.length - 1], caps, false);
-  }
-  return solidFromMesh(mb, label);
-}
-
-function loftSketchProfile(sketch: Sketch, op: Extract<CadOperation, { kind: 'loft' }>): Manifold {
-  checkHeight(op.height);
-  const regions = sketchRegions(sketch);
-  if (regions.length === 0) throw new Error('The sketch has no closed profile. Close the lines, arcs or splines first.');
-  const contours = regionContours(regions);
-  const mid = Number.isFinite(op.midScale) && op.midScale > 0 ? op.midScale : 1;
-  const top = Number.isFinite(op.topScale) && op.topScale > 0 ? op.topScale : 1;
-  const levels: { z: number; scale: number; twist: number }[] =
-    op.sections === 2
-      ? [
-          { z: 0, scale: 1, twist: 0 },
-          { z: op.height, scale: top, twist: op.twistDegrees ?? 0 },
-        ]
-      : [
-          { z: 0, scale: 1, twist: 0 },
-          { z: op.height / 2, scale: mid, twist: (op.twistDegrees ?? 0) / 2 },
-          { z: op.height, scale: top, twist: op.twistDegrees ?? 0 },
-        ];
-  const flat: Pt2[] = contours.flat();
-  const caps = capTriangles(contours);
-  const rings = levels.map((lv) => {
-    const a = ((lv.twist ?? 0) * Math.PI) / 180;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    return flat.map(([x, y]) => {
-      const sx = x * lv.scale;
-      const sy = y * lv.scale;
-      return [sx * c - sy * s, sx * s + sy * c, lv.z] as Vec3;
-    });
+/** Frames along a helix around the Z axis. */
+function helixFrames(length: number, radius: number, turns: number): Frame[] {
+  const count = Math.max(24, Math.ceil(turns * 48));
+  const pitch = length / turns;
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const u = i / count;
+    const phi = u * turns * Math.PI * 2;
+    const side: Vec3 = [Math.cos(phi), Math.sin(phi), 0];
+    const tangent = norm([-radius * Math.sin(phi), radius * Math.cos(phi), pitch / (Math.PI * 2)]);
+    return { pos: [radius * side[0], radius * side[1], length * u], side, binormal: norm(cross(tangent, side)), tangent };
   });
-  const mb = builder();
-  for (let i = 0; i < rings.length - 1; i++) connectRings(mb, contours, rings[i], rings[i + 1]);
-  addCap(mb, rings[0], caps, true);
-  addCap(mb, rings[rings.length - 1], caps, false);
-  return solidFromMesh(mb, 'Loft');
-}
-
-/** Build a solid from a solved sketch and one CAD operation. */
-export function buildFromSketch(sketch: Sketch, op: CadOperation): Manifold {
-  if (op.kind === 'extrude') return extrudeSketchProfile(sketch, op);
-  if (op.kind === 'revolve') return revolveSketchProfile(sketch, op);
-  if (op.kind === 'sweep') return sweepSketchProfile(sketch, op);
-  return loftSketchProfile(sketch, op);
 }
 
 /**
@@ -424,7 +234,7 @@ export function threadRidge(
   const turns = length / pitch;
   if (turns > 200) throw new Error('Too many thread turns. Use a larger pitch or a shorter thread.');
   const rh = majorDiameter / 2 + depth / 2;
-  const frames = sweepFramesFor('helix', length, rh, turns, 0).frames;
+  const frames = helixFrames(length, rh, turns);
   // Triangle profile in the radial (u) and side (v) plane of the helix.
   const profile: Pt2[] = [
     [-depth / 2, -pitch * 0.38],

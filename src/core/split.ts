@@ -38,6 +38,8 @@ export interface BedSplitOptions {
   jointSize?: number;
   /** Place of a single cut on an axis, from 0.2 to 0.8 of the length. Default 0.5 (middle). */
   cutPosition?: number;
+  /** Look for good places to cut instead of equal parts, and give loose bits their own part. Default false. */
+  smart?: boolean;
 }
 
 export interface BedSplitResult {
@@ -161,6 +163,74 @@ function sectionAt(solid: Manifold, axis: Axis, cut: number): Poly[] {
   return polys;
 }
 
+/** Shortest part a smart cut may leave, as a share of an equal part. */
+const SHORTEST = 0.25;
+
+/**
+ * Best cuts along one axis for n parts that are at most `cap` long. A good cut has one simple outline that is
+ * large enough to glue, and does not run along a flat face, where it would leave a paper-thin layer.
+ */
+function smartCuts(solid: Manifold, axis: Axis, from: number, size: number, n: number, cap: number, jointWidth: number): number[] {
+  const steps = Math.min(240, Math.max(n * 24, Math.ceil(size)));
+  const step = size / steps;
+  // Sections just beside each place show if the outline changes suddenly there.
+  const area = (polys: Poly[]) =>
+    Math.abs(polys.reduce((sum, p) => sum + p.reduce((s, a, i) => s + (a[0] * p[(i + 1) % p.length][1] - a[1] * p[(i + 1) % p.length][0]) / 2, 0), 0));
+  const sections = Array.from({ length: steps }, (_, i) => {
+    const polys = sectionAt(solid, axis, from + (i + 0.5) * step);
+    return { count: polys.length, area: area(polys) };
+  });
+  const largest = Math.max(...sections.map((s) => s.area), 1e-9);
+  const enough = Math.min(largest, jointWidth * jointWidth * 4);
+  const close = Math.ceil(4 / step);
+  /** Cost of a cut between section i-1 and section i. */
+  const cost = Array.from({ length: steps + 1 }, (_, i) => {
+    if (i === 0 || i === steps) return Infinity;
+    const [a, b] = [sections[i - 1], sections[i]];
+    const face = Math.min(a.area, b.area);
+    // Largest sudden change close to this place.
+    let jump = 0;
+    for (let j = Math.max(1, i - close); j <= Math.min(steps - 1, i + close); j++) jump = Math.max(jump, Math.abs(sections[j].area - sections[j - 1].area) / largest);
+    return (
+      Math.max(0, a.count - 1, b.count - 1) +
+      Math.max(0, jump - 0.3) * 3 +
+      Math.max(0, 1 - face / enough) * 2 +
+      // A small face shows less of a seam, once the joint has room.
+      (face / largest) * 0.3
+    );
+  });
+  const longest = Math.floor(cap / step + 1e-6);
+  const shortest = Math.max(1, Math.ceil((steps / n) * SHORTEST));
+  // Cheapest way to end part k at place i. Equal parts win when places are equally good.
+  let row = new Array<number>(steps + 1).fill(Infinity);
+  row[0] = 0;
+  const backs: Int32Array[] = [];
+  for (let k = 1; k <= n; k++) {
+    const next = new Array<number>(steps + 1).fill(Infinity);
+    const back = new Int32Array(steps + 1).fill(-1);
+    for (let i = 1; i <= steps; i++) {
+      if ((i === steps) !== (k === n)) continue;
+      for (let j = Math.max(0, i - longest); j <= i - shortest; j++) {
+        const uneven = ((i - j) / (steps / n) - 1) ** 2;
+        const c = row[j] + (i === steps ? 0 : cost[i]) + 0.4 * uneven;
+        if (c < next[i]) {
+          next[i] = c;
+          back[i] = j;
+        }
+      }
+    }
+    backs.push(back);
+    row = next;
+  }
+  if (!Number.isFinite(row[steps])) return Array.from({ length: n - 1 }, (_, i) => from + (size * (i + 1)) / n);
+  const cuts: number[] = [];
+  for (let k = n - 1, i = steps; k > 0; k--) {
+    i = backs[k][i];
+    cuts.unshift(from + i * step);
+  }
+  return cuts;
+}
+
 /** A cylinder along the given axis, centred at the origin. */
 function cylinderAlong(axis: Axis, height: number, radius: number): Manifold {
   const { Manifold } = getKernel();
@@ -168,6 +238,28 @@ function cylinderAlong(axis: Axis, height: number, radius: number): Manifold {
   if (axis === 0) return cyl.rotate([0, 90, 0]);
   if (axis === 1) return cyl.rotate([90, 0, 0]);
   return cyl;
+}
+
+/** Separate bodies of a solid. An empty space inside a body belongs to it. */
+function bodies(solid: Manifold): number {
+  const all = solid.decompose();
+  const count = all.filter((m) => m.volume() > 0).length;
+  for (const m of all) m.delete();
+  return count;
+}
+
+/** A cut can leave bits that no longer touch each other. One of them would hang in the air, so each gets its own part. */
+function apart(piece: Manifold): Manifold[] {
+  const all = piece.decompose();
+  if (all.length < 2 || all.some((m) => m.volume() <= 0)) {
+    for (const m of all) m.delete();
+    return [piece];
+  }
+  piece.delete();
+  // Dust from the cut is not worth printing.
+  const dust = all.filter((m) => m.volume() < 0.5);
+  for (const m of dust) m.delete();
+  return all.filter((m) => !dust.includes(m));
 }
 
 /**
@@ -233,7 +325,9 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   for (const a of AXES) {
     const n = dims[a];
     if (n === 1) continue;
-    if (n === 2) {
+    if (opts.smart) {
+      cuts[a].push(...smartCuts(solid, a, bb.min[a], size[a], n, capacity[a], joint === 'none' ? 3 : jointSize));
+    } else if (n === 2) {
       // One cut: the user can pick its place. Clamp it so both parts still fit the bed.
       const cap = capacity[a];
       const lo = Math.max(0.2, (size[a] - cap) / size[a]);
@@ -435,7 +529,8 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
     }
   }
 
-  const pieces = [...cells.filter((m): m is Manifold => m !== null), ...looseDowels];
+  const parts = cells.filter((m): m is Manifold => m !== null);
+  const pieces = [...(opts.smart && bodies(solid) === 1 ? parts.flatMap(apart) : parts), ...looseDowels];
   if (pieces.length === 0) throw new Error('The split left no parts. The model may be empty.');
   return { pieces, cuts: [cuts[0].length, cuts[1].length, cuts[2].length], joints, fits: false, size };
 }

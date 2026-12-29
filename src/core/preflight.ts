@@ -1,6 +1,8 @@
 // Pre-slice checks: thin walls, overhangs, sharp (knife-like) edges, self-intersections
 // and mesh defects. Each issue carries points in world space for the 3D view and one
 // suggested one-click fix.
+import { getKernel } from './kernel';
+import { trianglesOfManifold } from './direct';
 import { analyzeMesh, meshProblemParts } from './repair';
 import type { Vec3 } from './types';
 
@@ -401,83 +403,113 @@ export interface OrientChoice {
   height: number;
 }
 
+/** Flat places a model can stand on: the faces of its convex hull, largest first. */
+function restingFaces(pos: Float32Array, stride: number): { n: Vec3; area: number; tris: [Vec3, Vec3, Vec3][] }[] {
+  const points: Vec3[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i + 2 < pos.length; i += 3 * stride) {
+    const p: Vec3 = [pos[i], pos[i + 1], pos[i + 2]];
+    const key = p.map((v) => Math.round(v * 200)).join();
+    if (!seen.has(key)) points.push(p);
+    seen.add(key);
+  }
+  const hull = getKernel().Manifold.hull(points);
+  const faces: { n: Vec3; area: number; tris: [Vec3, Vec3, Vec3][] }[] = [];
+  if (!hull.isEmpty()) {
+    const hp = trianglesOfManifold(hull);
+    const tris = Array.from({ length: hp.length / 9 }, (_, i) => ({ t: triAt(hp, i), ...normalOf(triAt(hp, i)) }));
+    tris.sort((p, q) => q.area - p.area);
+    for (const { t, n, area } of tris) {
+      if (area <= 1e-9) continue;
+      const same = faces.find((f) => dot(f.n, n) > 0.99995);
+      if (same) {
+        same.area += area;
+        same.tris.push(t);
+      } else faces.push({ n, area, tris: [t] });
+    }
+  }
+  hull.delete();
+  return faces.sort((p, q) => q.area - p.area);
+}
+
 /**
- * Choose which face direction to put on the bed. It puts the largest flat faces down
- * first, then picks the one with the least overhang area above the bed, then the lowest height.
+ * Choose which face to put on the bed. A model can only stand on the outside faces of its hull, so those are
+ * compared by the support they need (overhang area and how high it is), a steady stand, how much
+ * touches the bed, and the print height. Places taller than `maxHeight` are used only when nothing else fits.
  */
-export function chooseOrientation(pos: Float32Array, overhangAngleDeg = 50): OrientChoice | null {
+export function chooseOrientation(pos: Float32Array, overhangAngleDeg = 50, maxHeight = Infinity): OrientChoice | null {
   const count = Math.floor(pos.length / 9);
   if (count === 0) return null;
-  const stride = Math.max(1, Math.floor(count / 1500));
+  const stride = Math.max(1, Math.floor(count / 6000));
   const limit = Math.sin((Math.max(5, Math.min(85, overhangAngleDeg)) * Math.PI) / 180);
   const down: Vec3 = [0, 0, -1];
-  // Candidate face normals, grouped by direction.
-  type Cand = { n: Vec3; area: number };
-  const candidates = new Map<string, Cand>();
-  let totalArea = 0;
-  for (let i = 0; i < count; i += stride) {
-    const { n, area } = normalOf(triAt(pos, i));
-    if (area <= 1e-9) continue;
-    totalArea += area;
-    const key = `${Math.round(n[0] * 500)},${Math.round(n[1] * 500)},${Math.round(n[2] * 500)}`;
-    const hit = candidates.get(key);
-    if (hit) hit.area += area;
-    else candidates.set(key, { n, area });
+  const faces: { n: Vec3; c: Vec3; area: number }[] = [];
+  let total = 0;
+  let volume = 0;
+  const heavy: Vec3 = [0, 0, 0];
+  for (let i = 0; i < count; i++) {
+    const t = triAt(pos, i);
+    const v = dot(t[0], cross(t[1], t[2])) / 6;
+    volume += v;
+    for (let k = 0; k < 3; k++) heavy[k] += (v * (t[0][k] + t[1][k] + t[2][k])) / 4;
+    const { n, area } = normalOf(t);
+    total += area;
+    // A sample is enough for small triangles; a large one always counts.
+    if (area <= 1e-9 || (i % stride && area * 2000 < total)) continue;
+    faces.push({ n, c: centroid(t), area });
   }
-  if (candidates.size === 0) return null;
-  const list = [...candidates.values()].sort((a, b) => b.area - a.area).slice(0, 18);
-  // Always try the six axis directions too: a flat face on any axis is a good base.
-  for (const n of [
-    [0, 0, -1],
-    [0, 0, 1],
-    [1, 0, 0],
-    [-1, 0, 0],
-    [0, 1, 0],
-    [0, -1, 0],
-  ] as Vec3[]) {
-    const key = `${Math.round(n[0] * 500)},${Math.round(n[1] * 500)},${Math.round(n[2] * 500)}`;
-    if (!candidates.has(key)) list.push({ n, area: totalArea * 0.001 });
+  if (faces.length === 0) return null;
+  const share = total / faces.reduce((sum, f) => sum + f.area, 0);
+  const centre = heavy.map((v) => v / (volume || 1)) as Vec3;
+  // Bases: resting faces, and the six axis directions for models with a round hull.
+  const bases = restingFaces(pos, Math.max(1, Math.floor(count / 50_000))).slice(0, 60);
+  for (const n of [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]] as Vec3[]) {
+    if (!bases.some((b) => dot(b.n, n) > 0.99995)) bases.push({ n, area: 0, tris: [] });
   }
-  let best: (OrientChoice & { contact: number }) | null = null;
-  for (const cand of list) {
-    const q = quatAlign(cand.n, down);
+
+  let best: (OrientChoice & { cost: number }) | null = null;
+  for (const base of bases) {
+    const q = quatAlign(base.n, down);
     let minZ = Infinity;
     let maxZ = -Infinity;
-    const rotated: { n: Vec3; c: Vec3; area: number; z: number }[] = [];
-    for (let i = 0; i < count; i += stride) {
-      const t = triAt(pos, i);
-      const { n, area } = normalOf(t);
-      if (area <= 1e-9) continue;
-      const rn = rotateVec(n, q);
-      const rc = rotateVec(centroid(t), q);
-      for (const v of t) {
-        const z = rotateVec(v, q)[2];
-        if (z < minZ) minZ = z;
-        if (z > maxZ) maxZ = z;
-      }
-      rotated.push({ n: rn, c: rc, area, z: rc[2] });
+    // Third row of the rotation: the height of any point after the turn.
+    const up: Vec3 = [rotateVec([1, 0, 0], q)[2], rotateVec([0, 1, 0], q)[2], rotateVec([0, 0, 1], q)[2]];
+    for (let i = 0; i + 2 < pos.length; i += 3) {
+      const z = up[0] * pos[i] + up[1] * pos[i + 1] + up[2] * pos[i + 2];
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
     }
-    if (!Number.isFinite(minZ)) continue;
+    const height = maxZ - minZ;
     let overhangArea = 0;
+    let support = 0;
     let contact = 0;
-    for (const r of rotated) {
-      const z = r.z - minZ;
-      if (r.n[2] < -limit && z > 0.06) overhangArea += r.area;
-      if (r.n[2] < -0.995 && z <= 0.06) contact += r.area;
+    for (const f of faces) {
+      const nz = dot(up, f.n);
+      if (nz > -limit) continue;
+      const z = dot(up, f.c) - minZ;
+      if (z > 0.06) {
+        overhangArea += f.area * share;
+        support += f.area * share * -nz * z;
+      } else if (nz < -0.995) contact += f.area * share;
     }
-    const choice = { normal: cand.n, overhangArea, height: maxZ - minZ, contact };
-    if (
-      !best ||
-      choice.overhangArea < best.overhangArea - 0.01 ||
-      (Math.abs(choice.overhangArea - best.overhangArea) <= 0.01 &&
-        (choice.height < best.height - 0.01 ||
-          (Math.abs(choice.height - best.height) <= 0.01 && choice.contact > best.contact)))
-    ) {
-      best = choice;
-    }
+    const at = rotateVec(centre, q);
+    const steady = base.tris.some((t) => {
+      const [a, b, c] = t.map((p) => rotateVec(p, q));
+      const side = (p: Vec3, r: Vec3) => (r[0] - p[0]) * (at[1] - p[1]) - (r[1] - p[1]) * (at[0] - p[0]);
+      const s = [side(a, b), side(b, c), side(c, a)];
+      return s.every((v) => v >= -1e-6) || s.every((v) => v <= 1e-6);
+    });
+    // Everything is measured against the size of the model, so one set of weights works for all sizes.
+    const cost =
+      (2 * overhangArea) / total +
+      support / (total * Math.cbrt(Math.abs(volume) || 1)) +
+      (0.15 * height) / Math.sqrt(total) +
+      0.3 * Math.max(0, 1 - contact / (0.05 * total)) +
+      (steady ? 0 : 1) +
+      (height > maxHeight + 0.01 ? 10 : 0);
+    if (!best || cost < best.cost - 1e-9) best = { normal: base.n, overhangArea, height, cost };
   }
-  if (!best) return null;
-  return { normal: best.normal, overhangArea: best.overhangArea, height: best.height };
+  return best && { normal: best.normal, overhangArea: best.overhangArea, height: best.height };
 }
 
 

@@ -17,6 +17,7 @@ import {
 import type { CadOperation } from '../src/core/cad';
 import { sampleEntity, signedArea, sketchProfiles, splineControls, type Pt2, type Sketch, type SketchLoop } from '../src/core/sketch';
 import type { Vec3 } from '../src/core/types';
+import type { CadExportItem } from '../src/shared/api';
 
 type Oc = ReturnType<typeof rc.getOC>;
 type Topo = rc.AnyShape['wrapped'];
@@ -609,17 +610,7 @@ export async function readStep(data: Uint8Array): Promise<string[]> {
   return solidsOf(shape).map((s) => s.serialize());
 }
 
-export interface StepItem {
-  name: string;
-  color: string;
-  /** Exact part, or a STEP text with flat triangles for a mesh model. */
-  features?: CadFeature[];
-  facets?: string;
-  /** Column-major 4x4 matrix from part to plate coordinates: a move, a turn and one even scale. */
-  matrix?: number[];
-}
-
-export async function writeStep(items: StepItem[]): Promise<string> {
+export async function writeStep(items: CadExportItem[]): Promise<string> {
   const shapes = [];
   for (const it of items) {
     let shape: rc.AnyShape;

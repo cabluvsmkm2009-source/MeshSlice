@@ -1,6 +1,7 @@
 import type { ExternalEngine, HeightRange, ObjectSettings, PrintSettings } from '../core/types';
 import type { OrcaPrinterEntry, OrcaPrinterOptions, OrcaProfileSet } from '../core/orcaCatalog';
 import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
+import type { CadFeature, PartMesh } from '../core/cadPart';
 import type { StepPart } from '../core/step';
 
 export interface OpenedFile {
@@ -48,6 +49,32 @@ export interface ParseStepResult {
   ok: boolean;
   /** One mesh per solid body of the STEP file. */
   parts?: StepPart[];
+  error?: string;
+}
+
+/** Result of building a feature history. featureId names the step that failed. */
+export type CadBuildResult = { ok: true; mesh: PartMesh } | { ok: false; error: string; featureId?: string };
+
+export interface CadImportResult {
+  ok: boolean;
+  /** One exact solid per body of the STEP file. */
+  parts?: { brep: string; mesh: PartMesh }[];
+  error?: string;
+}
+
+/** One model for a STEP file: a feature history with true curves, or STEP text with flat triangles. */
+export interface CadExportItem {
+  name: string;
+  color: string;
+  features?: CadFeature[];
+  facets?: string;
+  /** Column-major 4x4 matrix from part to plate coordinates: a move, a turn and one even scale. */
+  matrix?: number[];
+}
+
+export interface CadExportResult {
+  ok: boolean;
+  text?: string;
   error?: string;
 }
 
@@ -567,6 +594,12 @@ export interface MeshSliceApi {
   renderScad(req: OpenScadRenderRequest): Promise<OpenScadRenderResult>;
   /** Read a STEP file with the CAD reader (millimeters, one mesh per solid body). */
   parseStep(name: string, data: Uint8Array): Promise<ParseStepResult>;
+  /** Build a feature history with the CAD engine. */
+  buildCad(features: CadFeature[]): Promise<CadBuildResult>;
+  /** Read the solids of a STEP file with their true curves. */
+  importCad(data: Uint8Array): Promise<CadImportResult>;
+  /** Write models to STEP text. */
+  exportCad(items: CadExportItem[]): Promise<CadExportResult>;
   saveGcode(defaultName: string, content: string): Promise<string | null>;
   saveBinary(
     defaultName: string,

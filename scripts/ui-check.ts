@@ -325,6 +325,8 @@ async function run(): Promise<void> {
   // 1. Slice a default box.
   const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {
     const st = window.__store.getState();
+    // Jobs for any idle printer need to know which printer they were sliced for.
+    st.setSettings({ printerName: 'UI Check Printer' });
     st.addShape('box');
     await window.__store.getState().sliceNow();
     const s = window.__store.getState();
@@ -343,6 +345,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('Name', 'Octo One')`);
   await evaluate(`window.__t.fill('Address', ${JSON.stringify(base)})`);
   await evaluate(`window.__t.fill('API key', 'octo-key')`);
+  await evaluate(`window.__t.fill('Printer model', 'UI Check Printer')`);
   await evaluate(`window.__t.fill('Webcam URL', '/webcam/?action=snapshot')`);
   await evaluate(`window.__t.fill('Live stream URL', '/webcam/?action=stream')`);
   await sleep(100);
@@ -634,7 +637,11 @@ async function run(): Promise<void> {
   const broken = await poll(
     () =>
       evaluate<BrokenWebcam>(readBrokenWebcam).then((r) =>
-        /did not load/i.test(r.text) && !r.imgs.some((i: any) => i.alt.includes('live')) ? r : false,
+        /did not load/i.test(r.text) &&
+        !r.imgs.some((i: any) => i.alt.includes('live')) &&
+        r.imgs.some((i: any) => i.alt.includes('snapshot') && i.naturalW > 0)
+          ? r
+          : false,
       ),
     6000,
   );
@@ -835,6 +842,58 @@ async function run(): Promise<void> {
   );
   const afterAuto = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory[0]?.state || '', auto: s.autoDispatch }; })()`);
   check(afterAuto.queue === 0 && mock.octo.uploads.length === uploadsBeforeAuto + 1, 'auto-dispatch starts the queued job after the bed is confirmed clear', JSON.stringify({ afterAuto, uploads: mock.octo.uploads.length }));
+
+  // 15c. Phone view. The link is made up here: the real switch would open a network port on this computer.
+  check(await evaluate<boolean>(`!!window.__t.section('Phone view') && window.__store.getState().phone?.on === false`), 'phone view is off by default');
+  await evaluate(`window.__store.setState({ phone: { on: true, links: ['http://192.168.1.50:8787/#example-key-for-this-check'] } })`);
+  await sleep(200);
+  check(await evaluate<boolean>(`!!document.querySelector('.phone-panel svg path')?.getAttribute('d')`), 'phone view shows a code to scan');
+  await evaluate(`window.__t.scrollTo('Phone view')`);
+  await shot('20-farm-phone.png');
+  await evaluate(`window.__store.setState({ phone: { on: false, links: [] } })`);
+  await evaluate(`document.querySelector('[role="dialog"][aria-label="Print farm"] .modal-head .icon-btn').click()`);
+  await sleep(250);
+
+  // 15d. Bambu Lab form, camera check and bed clearing fields. Nothing is saved, so no printer is contacted.
+  await evaluate(`window.__t.click('Print…')`);
+  await sleep(250);
+  await evaluate(`window.__t.click('Add printer')`);
+  await sleep(100);
+  await evaluate(`window.__t.fill('Type', 'bambu')`);
+  await sleep(100);
+  await evaluate(`window.__t.fill('Start prints with', 'developer')`);
+  await evaluate(`window.__t.field('Failed print check').querySelector('input').click()`);
+  await evaluate(`window.__t.fill('Automatic bed clearing', 'gcode')`);
+  await sleep(400);
+  const bambuForm = await evaluate<any>(`(() => {
+    const f = document.querySelector('.print-form');
+    const labels = [...f.querySelectorAll('.field-label')].map((l) => l.textContent);
+    return { labels, clientW: f.clientWidth, scrollW: f.scrollWidth, model: f.textContent.includes('AGPL-3.0') };
+  })()`);
+  check(['LAN access code', 'Serial number', 'Filament from', 'Clearing G-code'].every((l) => bambuForm.labels.includes(l)), 'Bambu Lab form has its own fields', JSON.stringify(bambuForm.labels));
+  check(bambuForm.model, 'failure detection model shows its license');
+  check(bambuForm.scrollW <= bambuForm.clientW + 1, 'Bambu Lab form has no horizontal overflow', JSON.stringify(bambuForm));
+  await shot('21-bambu-form.png');
+  await evaluate(`window.__t.scrollTo('.print-form textarea')`);
+  await shot('22-bambu-form-end.png');
+  await evaluate(`window.__t.click('Cancel', window.__t.section('Printer'))`);
+  await sleep(150);
+
+  // 15e. Spools: add one and put it in the active printer.
+  await evaluate(`window.__t.click('Add spool')`);
+  await sleep(100);
+  await evaluate(`window.__t.fill('Spool name', 'Black')`);
+  await evaluate(`window.__t.fill('Filament left', '640')`);
+  await evaluate(`window.__t.click('Save spool')`);
+  await sleep(150);
+  await evaluate(`(() => { const sel = window.__t.section('Filament spools').querySelector('select'); window.__t.setValue(sel, sel.options[1].value); })()`);
+  await sleep(200);
+  const spool = await evaluate<any>(`(() => { const s = window.__store.getState(); return { left: s.spools[0]?.remainingGrams, linked: s.printers.find((p) => p.id === s.activePrinterId)?.spoolId === s.spools[0]?.id }; })()`);
+  check(spool.left === 640 && spool.linked, 'spool is saved and linked to the printer', JSON.stringify(spool));
+  const ownSpoolRows = await evaluate<any[]>(`window.__t.rows('Filament spools')`);
+  check(ownSpoolRows.length === 1 && sameLine(ownSpoolRows[0]) && ownSpoolRows[0].scrollW <= ownSpoolRows[0].clientW + 1, 'spool row stays on one line', JSON.stringify(ownSpoolRows));
+  await evaluate(`window.__t.scrollTo('Filament spools')`);
+  await shot('23-spools.png');
 
   // 16. Keychain storage check: tokens are not in localStorage, app shows no keychain error.
   const storage = await evaluate<any>(`(() => {

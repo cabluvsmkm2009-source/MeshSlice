@@ -29,6 +29,10 @@ import type {
   PrintOutcomeInput,
   PrintOutcomeListResult,
   PrintOutcomeSaveResult,
+  PhoneInfo,
+  PhoneSync,
+  FailureCheckResult,
+  FailureModelInfo,
   PrinterSecrets,
   PrinterStatus,
   PrinterTestResult,
@@ -46,7 +50,18 @@ import { downloadSlicer, slicerDownloadInfo } from './slicer-download';
 import { deleteFont, readFont, saveFont } from './fonts';
 import { parseStepInMain, setStepWasmPath } from './step';
 import { detectOpenScad, renderOpenScad } from './openscad';
-import { fetchPrinterStatus, fetchPrinterWebcam, printGcode, runPrinterAction, runPrinterControl, testPrinter } from './printer';
+import {
+  clearPrinterBed,
+  fetchPrinterStatus,
+  fetchPrinterWebcam,
+  printGcode,
+  runPrinterAction,
+  runPrinterControl,
+  testPrinter,
+} from './printer';
+import { setBambuHost, syncBambuPrinters } from './bambu';
+import { FailureDetector } from './failure-detect';
+import { PhoneServer } from './phone';
 import { PrinterPushHub } from './printer-push';
 import { deleteLibraryFile, listLibrary, readLibraryFile, saveLibraryFile } from './library';
 import { decodeProjectFile, encodeProjectFile } from '../src/shared/projectCodec';
@@ -191,6 +206,8 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The printer checks run in the page and must keep their pace while the window is hidden.
+      backgroundThrottling: false,
     },
   });
 
@@ -746,9 +763,72 @@ function registerIpc(): void {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('printer:push', event);
   });
   ipcMain.on('printer:pushWatch', (_e, printers: PrinterConfig[]) => {
-    pushHub.sync(Array.isArray(printers) ? printers : []);
+    const list = Array.isArray(printers) ? printers : [];
+    pushHub.sync(list);
+    syncBambuPrinters(list);
   });
-  app.on('before-quit', () => pushHub.stop());
+  app.on('before-quit', () => {
+    pushHub.stop();
+    syncBambuPrinters([]);
+  });
+  setBambuHost({
+    folder: path.join(app.getPath('userData'), 'bambu-connect'),
+    openExternal: (url) => shell.openExternal(url),
+  });
+  ipcMain.handle('printer:clearBed', async (_e, cfg: PrinterConfig): Promise<PrinterActionResult> => clearPrinterBed(cfg));
+
+  // ---- Failure detection from the camera ----
+
+  const failures = new FailureDetector({
+    folder: path.join(app.getPath('userData'), 'models'),
+    worker: path.join(__dirname, 'failure-worker.cjs'),
+    wasmDir: path.join(__dirname, '..', 'dist'),
+    decode: (image, size) => {
+      const img = nativeImage.createFromBuffer(image);
+      // The model takes a stretched picture, not one with bars.
+      return img.isEmpty() ? null : new Uint8Array(img.resize({ width: size, height: size, quality: 'good' }).toBitmap());
+    },
+  });
+  ipcMain.handle('failure:check', async (_e, cfg: PrinterConfig): Promise<FailureCheckResult> => {
+    const shot = await fetchPrinterWebcam(cfg);
+    if (!shot.ok || !shot.dataUrl) return { ok: false, error: shot.error ?? 'The camera did not send a picture.' };
+    return failures.check(shot.dataUrl);
+  });
+  ipcMain.handle('failure:model', async (): Promise<FailureModelInfo> => failures.info());
+  ipcMain.handle('failure:download', async (e): Promise<PrinterActionResult> =>
+    failures.download((part) => {
+      if (!e.sender.isDestroyed()) e.sender.send('failure:progress', part);
+    }),
+  );
+  ipcMain.handle('failure:delete', async (): Promise<void> => failures.remove());
+  app.on('before-quit', () => failures.stop());
+
+  // ---- Phone view on the local network ----
+
+  const phone = new PhoneServer({
+    file: path.join(app.getPath('userData'), 'phone.json'),
+    codec: secretCodec,
+    act: runPrinterAction,
+    camera: fetchPrinterWebcam,
+    changed: (printerId) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('printer:push', { printerId });
+    },
+  });
+  const phoneReady = phone.restore();
+  ipcMain.handle('phone:info', async (): Promise<PhoneInfo> => {
+    await phoneReady;
+    return phone.info();
+  });
+  ipcMain.handle('phone:set', async (_e, on: boolean): Promise<PhoneInfo> => {
+    await phoneReady;
+    return phone.set(on === true);
+  });
+  ipcMain.handle('phone:newLink', async (): Promise<PhoneInfo> => {
+    await phoneReady;
+    return phone.newLink();
+  });
+  ipcMain.on('phone:sync', (_e, state: PhoneSync) => phone.sync(state));
+  app.on('before-quit', () => phone.stop());
 
   const libraryDir = path.join(app.getPath('userData'), 'library');
   ipcMain.handle(

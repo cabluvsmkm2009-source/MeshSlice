@@ -44,6 +44,22 @@ const api: MeshSliceApi = {
   printerPrint: (cfg, fileName, gcode) => ipcRenderer.invoke('printer:print', cfg, fileName, gcode),
   printerAction: (cfg, action) => ipcRenderer.invoke('printer:action', cfg, action),
   printerControl: (cfg, control) => ipcRenderer.invoke('printer:control', cfg, control),
+  printerClearBed: (cfg) => ipcRenderer.invoke('printer:clearBed', cfg),
+  failureCheck: (cfg) => ipcRenderer.invoke('failure:check', cfg),
+  failureModel: () => ipcRenderer.invoke('failure:model'),
+  failureModelDownload: () => ipcRenderer.invoke('failure:download'),
+  failureModelDelete: () => ipcRenderer.invoke('failure:delete'),
+  onFailureModelProgress: (cb) => {
+    const listener = (_e: unknown, part: number) => cb(part);
+    ipcRenderer.on('failure:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('failure:progress', listener);
+    };
+  },
+  phoneInfo: () => ipcRenderer.invoke('phone:info'),
+  phoneSet: (on) => ipcRenderer.invoke('phone:set', on),
+  phoneNewLink: () => ipcRenderer.invoke('phone:newLink'),
+  phoneSync: (state) => ipcRenderer.send('phone:sync', state),
   printerPushWatch: (printers) => ipcRenderer.send('printer:pushWatch', printers),
   onPrinterPush: (cb) => {
     const listener = (_e: unknown, event: PrinterPushEvent) => cb(event);

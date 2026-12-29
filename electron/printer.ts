@@ -1,4 +1,5 @@
-// Talk to printers: OctoPrint and Moonraker (Klipper) over their local HTTP API.
+// Talk to printers: OctoPrint, Moonraker (Klipper) and PrusaLink over their local HTTP API.
+// Bambu Lab printers use other protocols and have their own file.
 // No Electron import, so the functions can be tested against a local mock server.
 import type {
   PrinterAction,
@@ -10,7 +11,9 @@ import type {
   PrinterWebcamResult,
 } from '../src/shared/api';
 
+import { clearingLines, clearingProblem } from '../src/core/bedClearing';
 import { controlGcode } from '../src/core/printerControls';
+import { bambuAction, bambuGcode, bambuPrint, bambuSnapshot, bambuStatus, testBambu } from './bambu';
 import { fetchObicoInfo, listObicoPrinters, runObicoAction, testObico } from './obico';
 import { fetchSpoolmanInfo } from './spoolman';
 
@@ -19,6 +22,8 @@ export { listObicoPrinters, runObicoAction, testObico };
 const TEST_TIMEOUT_MS = 15_000;
 const UPLOAD_TIMEOUT_MS = 180_000;
 const WEBCAM_TIMEOUT_MS = 8_000;
+/** Moonraker answers a G-code script only when it is done, and a plate change takes minutes. */
+const CLEAR_TIMEOUT_MS = 10 * 60_000;
 const MAX_WEBCAM_BYTES = 5 * 1024 * 1024;
 
 function msg(err: unknown): string {
@@ -80,6 +85,7 @@ async function failText(cfg: PrinterConfig, res: Response): Promise<string> {
 
 /** Check that the printer answers. */
 export async function testPrinter(cfg: PrinterConfig): Promise<PrinterTestResult> {
+  if (cfg.kind === 'bambu') return testBambu(cfg);
   try {
     if (cfg.kind === 'octoprint') {
       const res = await send(cfg, '/api/version');
@@ -340,7 +346,7 @@ async function readPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
 
 /** Read printer status. A linked Obico printer adds its failure detection state. Never throws. */
 export async function fetchPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
-  let status = await readPrinterStatus(cfg);
+  let status = cfg.kind === 'bambu' ? await bambuStatus(cfg) : await readPrinterStatus(cfg);
   if (String(cfg.obicoPrinterId ?? '').trim() && String(cfg.obicoToken ?? '').trim()) {
     status = { ...status, obico: await fetchObicoInfo(cfg) };
   }
@@ -353,6 +359,7 @@ export async function fetchPrinterStatus(cfg: PrinterConfig): Promise<PrinterSta
 /** Upload G-code and start the print. */
 export async function printGcode(cfg: PrinterConfig, fileName: string, gcode: string): Promise<PrinterActionResult> {
   try {
+    if (cfg.kind === 'bambu') return await bambuPrint(cfg, String(fileName ?? ''), gcode);
     const safeName =
       String(fileName ?? '')
         .replace(/[^\w .-]+/g, '_')
@@ -470,6 +477,7 @@ function isTimeout(err: unknown): boolean {
 
 /** Read one webcam snapshot. Never throws. Returns the picture as a data URL. */
 export async function fetchPrinterWebcam(cfg: PrinterConfig): Promise<PrinterWebcamResult> {
+  if (cfg.kind === 'bambu' && !cfg.webcamUrl?.trim()) return bambuSnapshot(cfg);
   try {
     const root = new URL(baseUrl(cfg));
     let target = new URL(webcamUrlFor(cfg));
@@ -571,6 +579,7 @@ export async function fetchPrinterWebcam(cfg: PrinterConfig): Promise<PrinterWeb
 /** Pause, resume or cancel the current print. */
 export async function runPrinterAction(cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult> {
   try {
+    if (cfg.kind === 'bambu') return await bambuAction(cfg, action);
     if (cfg.kind === 'octoprint') {
       const body = action === 'cancel' ? { command: 'cancel' } : { command: 'pause', action };
       const res = await send(cfg, '/api/job', {
@@ -638,6 +647,32 @@ export async function runPrinterControl(cfg: PrinterConfig, control: PrinterCont
       return { ok: true };
     }
     return { ok: false, error: 'PrusaLink does not offer direct G-code controls.' };
+  } catch (err) {
+    return { ok: false, error: msg(err) };
+  }
+}
+
+/** Send the G-code that clears the bed. Never throws. */
+export async function clearPrinterBed(cfg: PrinterConfig): Promise<PrinterActionResult> {
+  const problem = cfg.autoClear === 'gcode' ? clearingProblem(cfg) : 'This printer has no bed clearing G-code.';
+  if (problem) return { ok: false, error: problem };
+  const lines = clearingLines(cfg.clearGcode);
+  try {
+    if (cfg.kind === 'bambu') return await bambuGcode(cfg, lines);
+    const res =
+      cfg.kind === 'octoprint'
+        ? await send(cfg, '/api/printer/command', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ commands: lines }),
+          })
+        : await send(
+            cfg,
+            '/printer/gcode/script',
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ script: lines.join('\n') }) },
+            CLEAR_TIMEOUT_MS,
+          );
+    return res.ok ? { ok: true } : { ok: false, error: await failText(cfg, res) };
   } catch (err) {
     return { ok: false, error: msg(err) };
   }

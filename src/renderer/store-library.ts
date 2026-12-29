@@ -45,7 +45,7 @@ export function createLibraryActions(
         const cost = res.file?.cost ?? file?.cost ?? null;
         const sent = await deliver(printer, name, res.gcode, st.settings, grams, cost, id);
         if (!sent.ok) throw new Error(sent.error ?? 'The printer refused the upload.');
-        set({ busy: false, busyText: '', notice: { kind: 'info', text: `Sent "${name}" to ${printer.name}. The print is starting.` } });
+        set({ busy: false, busyText: '', notice: { kind: 'info', text: sent.handedOff ? `Opened "${name}" in Bambu Connect. Start the print there.` : `Sent "${name}" to ${printer.name}. The print is starting.` } });
         await get().refreshPrinterStatus();
       } catch (err) {
         set({ busy: false, busyText: '', notice: { kind: 'error', text: errText(err) } });

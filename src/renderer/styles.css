@@ -2585,3 +2585,44 @@ select {
   flex-direction: column;
   gap: 4px;
 }
+
+/* Spools, phone view and printer extras */
+.history-row.spool-row {
+  grid-template-columns: 14px minmax(120px, 1fr) auto auto auto auto;
+}
+.print-form textarea {
+  width: 100%;
+  background: var(--panel-3);
+  border: 1px solid #27324b;
+  color: var(--text);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font: 12px ui-monospace, monospace;
+  resize: vertical;
+}
+.print-form a {
+  color: #8ab4ff;
+}
+.phone-link {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.phone-link svg {
+  width: 180px;
+  height: 180px;
+  flex: none;
+  border-radius: 6px;
+}
+.phone-link p {
+  margin: 0 0 8px;
+}
+.phone-url {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.queue-reason {
+  grid-column: 2 / -1;
+  color: var(--warn);
+  white-space: normal !important;
+}

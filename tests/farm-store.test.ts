@@ -32,8 +32,8 @@ describe('print farm store actions', () => {
   let fileSeq = 0;
 
   const printers = (): PrinterConfig[] => [
-    { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: 'k' },
-    { id: 'p2', name: 'Two', kind: 'moonraker', url: 'http://two', apiKey: '' },
+    { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: 'k', model: 'Test 1' },
+    { id: 'p2', name: 'Two', kind: 'moonraker', url: 'http://two', apiKey: '', model: 'Test 1' },
   ];
 
   beforeEach(() => {
@@ -98,7 +98,7 @@ describe('print farm store actions', () => {
     useStore.setState({
       objects: [],
       selectedIds: [],
-      settings: { ...DEFAULT_SETTINGS },
+      settings: { ...DEFAULT_SETTINGS, printerName: 'Test 1' },
       gcode: 'G28\n; total filament used [g] = 10\n',
       sliceStats: null,
       sliceSource: null,

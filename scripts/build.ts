@@ -26,6 +26,13 @@ async function buildElectron(): Promise<void> {
     entryPoints: [path.join(root, 'electron/preload.ts')],
     outfile: path.join(root, 'dist-electron/preload.cjs'),
   });
+  await esbuild({
+    ...common,
+    entryPoints: [path.join(root, 'electron/failure-worker.ts')],
+    outfile: path.join(root, 'dist-electron/failure-worker.cjs'),
+    // The runtime reads import.meta.url only to find files it gets from wasmPaths here.
+    logOverride: { 'empty-import-meta': 'silent' },
+  });
   // App icon: the main process and the Linux window use this PNG.
   await fsp.copyFile(path.join(root, 'build/icon.png'), path.join(root, 'dist-electron/icon.png'));
 }
@@ -38,6 +45,12 @@ export async function buildAll(): Promise<void> {
   for (const name of ['occt-import-js.wasm', 'license.occt.txt', 'license.occt-import-js.txt']) {
     await fsp.copyFile(path.join(occt, name), path.join(root, 'dist', name));
   }
+  // Failure detection runtime (MIT), loaded by the failure worker.
+  const ort = path.join(root, 'node_modules', 'onnxruntime-web', 'dist');
+  for (const name of ['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']) {
+    await fsp.copyFile(path.join(ort, name), path.join(root, 'dist', name));
+  }
+  await fsp.copyFile(path.join(root, 'build/license.onnxruntime-web.txt'), path.join(root, 'dist/license.onnxruntime-web.txt'));
 }
 
 await buildAll();

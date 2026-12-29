@@ -20,6 +20,9 @@ export function controlGcode(kind: PrinterKind, control: PrinterControl): Contro
       error: 'PrusaLink does not offer direct G-code controls. Use pause, resume and cancel, or the printer display.',
     };
   }
+  if (kind === 'bambu') {
+    return { ok: false, error: 'Direct controls are not available for Bambu Lab printers. Use the printer screen or Bambu Studio.' };
+  }
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
   switch (control.type) {

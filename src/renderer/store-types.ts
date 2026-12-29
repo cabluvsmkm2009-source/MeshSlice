@@ -1,6 +1,8 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
 import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
 import type { BedClearMap } from '../core/farmQueue';
+import type { ClearingMap } from '../core/bedClearing';
+import type { Spool } from '../core/spools';
 import type { Manifold } from 'manifold-3d';
 import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
 import type { SharpEdge } from '../core/direct';
@@ -30,6 +32,8 @@ import type {
   FontFile,
   ObicoAction,
   ObicoListResult,
+  FailureModelInfo,
+  PhoneInfo,
   PrinterAction,
   PrinterConfig,
   PrinterControl,
@@ -295,6 +299,14 @@ export interface Snapshot {
 /** Simulation state fields when no simulation runs. */
 export const SIM_OFF = { simulating: false, simPlaying: false, simTime: 0, simTotal: 0 };
 
+/** Camera check of one printer: watching, not watching, or a print that looks failed. */
+export interface FailureNote {
+  tone: 'ok' | 'warn' | 'fail';
+  text: string;
+  /** Picture that showed the failure. */
+  frame?: string;
+}
+
 export interface AppState {
   objects: SceneObject[];
   selectedId: string | null;
@@ -347,7 +359,7 @@ export interface AppState {
   slicerDownloads: SlicerDownloadInfo[];
   /** Progress of a running slicer download; null when none runs. */
   slicerProgress: SlicerDownloadProgress | null;
-  /** Saved printers (OctoPrint, Moonraker or PrusaLink) and the selected one. */
+  /** Saved printers (OctoPrint, Moonraker, PrusaLink or Bambu Lab) and the selected one. */
   printers: PrinterConfig[];
   activePrinterId: string;
   /** Last status of every configured printer, for the print farm dashboard. */
@@ -358,6 +370,18 @@ export interface AppState {
   autoDispatch: boolean;
   /** Beds a person confirmed clear, by printer id. Used up by the next print and never saved. */
   bedClear: BedClearMap;
+  /** Printers that are clearing their own bed after a finished print. */
+  clearing: ClearingMap;
+  /** Filament spools kept in MeshSlice. */
+  spools: Spool[];
+  /** What the camera check says about each running print, by printer id. */
+  failureNotes: Record<string, FailureNote>;
+  /** Failure detection model on this computer; null until checked. */
+  failureModel: FailureModelInfo | null;
+  /** Share of a running model download, 0 to 1; null when none runs. */
+  failureModelPart: number | null;
+  /** Phone view; null until checked. */
+  phone: PhoneInfo | null;
   /** Saved G-code files in the local print library, newest first. */
   printLibrary: LibraryFile[];
   /** Built-in watchdog alerts by printer id. Empty when all checks pass. */
@@ -801,6 +825,19 @@ export interface AppState {
   /** Confirm that the bed of an idle printer is clear, or take the confirmation back. */
   setBedClear: (printerId: string, clear: boolean) => void;
   setAutoDispatch: (on: boolean) => void;
+  /** Add or change a spool. False when it is not valid. */
+  saveSpool: (spool: Spool) => boolean;
+  deleteSpool: (id: string) => void;
+  /** Put a spool in a printer. Empty spoolId = no tracked spool. */
+  setPrinterSpool: (printerId: string, spoolId: string) => void;
+  loadFailureModel: () => Promise<void>;
+  downloadFailureModel: () => Promise<void>;
+  deleteFailureModel: () => Promise<void>;
+  /** Go on with a print the camera check paused, without more camera checks for it. */
+  resumeIgnoringFailure: (printerId: string) => Promise<void>;
+  loadPhone: () => Promise<void>;
+  setPhone: (on: boolean) => Promise<void>;
+  newPhoneLink: () => Promise<void>;
   /** Reload the local print library from disk. */
   loadLibrary: () => Promise<void>;
   /** Send one library file to a printer (default: the active printer). */

@@ -5,12 +5,11 @@ import { filamentGrams, formatDuration, jobCost } from '../../core/printInfo';
 import { printFileName, type PrintJob } from '../../shared/print';
 import { printJobStats } from '../../core/printStats';
 import { PrinterControls } from './PrinterControls';
+import { KIND_LABEL, PrinterExtras, extrasOf, extrasProblem, extrasToConfig, type PrinterExtraValues } from './PrinterExtras';
+import { FailureNoteBox } from './FailureNoteBox';
+import { SpoolPanel } from './SpoolPanel';
+import { gramsLeft, spoolProblem } from '../../core/spools';
 
-const KIND_LABEL: Record<PrinterKind, string> = {
-  octoprint: 'OctoPrint',
-  moonraker: 'Klipper (Moonraker)',
-  prusalink: 'PrusaLink',
-};
 const STATE_LABEL: Record<string, string> = {
   idle: 'Idle',
   printing: 'Printing',
@@ -91,6 +90,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const obicoAction = useStore((s) => s.obicoAction);
   const spoolmanSpools = useStore((s) => s.spoolmanSpools);
   const spoolmanUse = useStore((s) => s.spoolmanUse);
+  const spools = useStore((s) => s.spools);
 
   const [editing, setEditing] = useState<PrinterConfig | null>(null);
   const [name, setName] = useState('');
@@ -99,6 +99,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const [apiKey, setApiKey] = useState('');
   const [webcamUrl, setWebcamUrl] = useState('');
   const [webcamStreamUrl, setWebcamStreamUrl] = useState('');
+  const [extras, setExtras] = useState<PrinterExtraValues>({});
   const [obicoUrl, setObicoUrl] = useState('');
   const [obicoToken, setObicoToken] = useState('');
   const [obicoPrinterId, setObicoPrinterId] = useState('');
@@ -210,6 +211,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     setApiKey('');
     setWebcamUrl('');
     setWebcamStreamUrl('');
+    setExtras({});
     setObicoUrl('');
     setObicoToken('');
     setObicoPrinterId('');
@@ -230,6 +232,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     setApiKey(p.apiKey);
     setWebcamUrl(p.webcamUrl ?? '');
     setWebcamStreamUrl(p.webcamStreamUrl ?? '');
+    setExtras(extrasOf(p));
     setObicoUrl(p.obicoUrl ?? '');
     setObicoToken(p.obicoToken ?? '');
     setObicoPrinterId(p.obicoPrinterId ?? '');
@@ -255,11 +258,19 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     obicoPrinterId: obicoPrinterId.trim(),
     spoolmanUrl: spoolmanUrl.trim(),
     spoolmanSpoolId: spoolmanSpoolId.trim(),
+    // The spool is picked outside this form.
+    ...(editing?.spoolId ? { spoolId: printers.find((p) => p.id === editing.id)?.spoolId ?? '' } : {}),
+    ...extrasToConfig(kind, extras),
   });
 
   const onSave = () => {
     if (!url.trim()) {
       setTestResult({ ok: false, text: 'Add the printer address, for example http://octopi.local.' });
+      return;
+    }
+    const missing = extrasProblem(kind, apiKey, extras);
+    if (missing) {
+      setTestResult({ ok: false, text: missing });
       return;
     }
     if (obicoToken.trim() && !obicoPrinterId.trim()) {
@@ -356,7 +367,12 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
 
   const onSend = async () => {
     if (!gcode || !activePrinter) return;
-    if (!window.confirm(`Upload "${fileName}" and start printing on ${activePrinter.name}?`)) return;
+    const short = spoolProblem(activePrinter, gramsLeft(activePrinter, spools, printStatus), grams);
+    const question =
+      activePrinter.kind === 'bambu' && activePrinter.bambuMode !== 'developer'
+        ? `Open "${fileName}" in Bambu Connect for ${activePrinter.name}?`
+        : `Upload "${fileName}" and start printing on ${activePrinter.name}?`;
+    if (!window.confirm(short ? `${short}\n\n${question}` : question)) return;
     await sendPrint();
   };
 
@@ -392,7 +408,8 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
             </div>
             {printers.length === 0 && !editing && (
               <p className="muted small">
-                No printers yet. Add an OctoPrint server, a Klipper printer with Moonraker, or a Prusa printer with PrusaLink.
+                No printers yet. Add an OctoPrint server, a Klipper printer with Moonraker, a Prusa printer with PrusaLink, or
+                a Bambu Lab printer.
               </p>
             )}
             {printers.length > 0 && (
@@ -433,6 +450,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       <option value="octoprint">OctoPrint</option>
                       <option value="moonraker">Klipper (Moonraker)</option>
                       <option value="prusalink">PrusaLink (local)</option>
+                      <option value="bambu">Bambu Lab</option>
                     </select>
                   </div>
                   <div className="field">
@@ -441,22 +459,23 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       <input
                         type="text"
                         value={url}
-                        placeholder={kind === 'octoprint' ? 'http://octopi.local' : kind === 'prusalink' ? 'http://prusalink.local' : 'http://klipper.local:7125'}
+                        placeholder={kind === 'octoprint' ? 'http://octopi.local' : kind === 'bambu' ? 'IP address, for example 192.168.1.50' : kind === 'prusalink' ? 'http://prusalink.local' : 'http://klipper.local:7125'}
                         onChange={(e) => setUrl(e.target.value)}
                       />
                     </div>
                   </div>
                   <div className="field">
-                    <span className="field-label">API key{kind === 'moonraker' ? ' (optional)' : ''}</span>
+                    <span className="field-label">{kind === 'bambu' ? 'LAN access code' : 'API key'}{kind === 'moonraker' ? ' (optional)' : ''}</span>
                     <div className="field-input">
                       <input
                         type="password"
                         value={apiKey}
-                        placeholder={kind === 'octoprint' ? 'From OctoPrint settings' : kind === 'prusalink' ? 'From the PrusaLink web page' : 'Only if your setup asks for one'}
+                        placeholder={kind === 'octoprint' ? 'From OctoPrint settings' : kind === 'bambu' ? 'From the network page on the printer' : kind === 'prusalink' ? 'From the PrusaLink web page' : 'Only if your setup asks for one'}
                         onChange={(e) => setApiKey(e.target.value)}
                       />
                     </div>
                   </div>
+                  <PrinterExtras kind={kind} value={extras} onChange={(patch) => setExtras((v) => ({ ...v, ...patch }))} />
                   <div className="field wide">
                     <span className="field-label">Webcam URL (optional)</span>
                     <div className="field-input">
@@ -468,8 +487,9 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       />
                     </div>
                     <span className="muted small">
-                      Leave empty to use the default webcam on the printer address. A full snapshot URL or a path on the
-                      printer both work. On Klipper the camera is often served by Mainsail or Fluidd: use their address.
+                      {kind === 'bambu'
+                        ? 'Leave empty to use the built-in camera of an A1 or P1. Other models need the snapshot URL of a separate camera.'
+                        : 'Leave empty to use the default webcam on the printer address. A full snapshot URL or a path on the printer both work. On Klipper the camera is often served by Mainsail or Fluidd: use their address.'}
                     </span>
                   </div>
                   <div className="field wide">
@@ -686,6 +706,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                   </div>
                   {st.state === 'offline' && st.error && <div className="print-result err">{st.error}</div>}
                   {activeAlert && <div className="print-result err">Built-in check: {activeAlert}</div>}
+                  <FailureNoteBox printerId={activePrinter.id} />
                   {jobActive && (
                     <div className="progress">
                       <div
@@ -893,6 +914,8 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
+          <SpoolPanel printer={activePrinter} />
+
           <div className="print-section">
             <div className="print-section-head">
               <span className="print-section-title">History</span>
@@ -948,7 +971,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                     </span>
                     <span className="muted small">{new Date(j.startedAt).toLocaleString()}</span>
                     <span className="muted small">
-                      {j.grams !== null ? `${j.grams.toFixed(1)} g` : '—'}
+                      {j.grams !== null ? `${(j.usedGrams ?? j.grams).toFixed(1)} g` : '—'}
                       {j.cost !== null ? ` · $${j.cost.toFixed(2)}` : ''}
                     </span>
                     {j.fileId ? (

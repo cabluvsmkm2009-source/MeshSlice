@@ -1,0 +1,95 @@
+// Simulated OctoPrint and Moonraker servers around a SimMachine.
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { SimMachine } from './machine';
+
+const readBody = (req: http.IncomingMessage) =>
+  new Promise<Buffer>((done) => {
+    const parts: Buffer[] = [];
+    req.on('data', (d: Buffer) => parts.push(d));
+    req.on('end', () => done(Buffer.concat(parts)));
+  });
+
+async function uploaded(req: http.IncomingMessage): Promise<{ name: string; gcode: string }> {
+  const form = await new Response(new Uint8Array(await readBody(req)), { headers: { 'Content-Type': String(req.headers['content-type']) } }).formData();
+  const f = form.get('file') as File;
+  return { name: f.name, gcode: await f.text() };
+}
+
+export async function startHttpSim(kind: 'octoprint' | 'moonraker', m: SimMachine): Promise<{ url: string; stop: () => void }> {
+  const files = new Map<string, string>();
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://sim');
+    const send = (body?: unknown) => {
+      res.writeHead(body === undefined ? 204 : 200, { 'Content-Type': 'application/json' });
+      res.end(body === undefined ? undefined : JSON.stringify(body));
+    };
+    const at = `${req.method} ${url.pathname}`;
+    const printing = m.state === 'printing';
+    const paused = m.state === 'paused';
+    if (kind === 'octoprint') {
+      if (at === 'GET /api/version') return send({ text: 'OctoPrint sim' });
+      if (at === 'GET /api/job') {
+        return send({
+          job: { file: { name: m.file } },
+          progress: { completion: m.state === 'stopped' ? 0 : m.progress },
+          state: printing ? 'Printing' : paused ? 'Paused' : 'Operational',
+        });
+      }
+      if (at === 'GET /api/printer') {
+        return send({ temperature: { tool0: { actual: 200, target: 200 }, bed: { actual: m.bed, target: 0 } }, state: { text: printing ? 'Printing' : paused ? 'Paused' : 'Operational', flags: { printing, paused } } });
+      }
+      if (at === 'POST /api/files/local') {
+        const f = await uploaded(req);
+        m.start(f.name, f.gcode);
+        return send({ effectivePrint: true });
+      }
+      if (at === 'POST /api/job') {
+        const b = JSON.parse((await readBody(req)).toString()) as { command: string; action?: string };
+        if (b.command === 'cancel') m.stop();
+        else if (b.action === 'pause') m.pause();
+        else m.resume();
+        return send();
+      }
+      if (at === 'POST /api/printer/command') {
+        m.gcodeLines((JSON.parse((await readBody(req)).toString()) as { commands: string[] }).commands);
+        return send();
+      }
+    } else {
+      if (at === 'GET /server/info') return send({ result: { klippy_connected: true, klippy_state: 'ready' } });
+      if (at === 'GET /printer/objects/query') {
+        const state = { idle: 'standby', printing: 'printing', paused: 'paused', finished: 'complete', stopped: 'cancelled' }[m.state];
+        return send({
+          result: { status: { print_stats: { filename: m.file, state, print_duration: 60 }, display_status: { progress: m.progress / 100 }, extruder: { temperature: 200, target: 200 }, heater_bed: { temperature: m.bed, target: 0 } } },
+        });
+      }
+      if (at === 'POST /server/files/upload') {
+        const f = await uploaded(req);
+        files.set(f.name, f.gcode);
+        return send({ result: 'ok' });
+      }
+      if (at === 'POST /printer/print/start') {
+        const name = url.searchParams.get('filename') ?? '';
+        m.start(name, files.get(name) ?? '');
+        return send({ result: 'ok' });
+      }
+      if (at === 'POST /printer/print/pause') return m.pause(), send({ result: 'ok' });
+      if (at === 'POST /printer/print/resume') return m.resume(), send({ result: 'ok' });
+      if (at === 'POST /printer/print/cancel') return m.stop(), send({ result: 'ok' });
+      if (at === 'POST /printer/gcode/script') {
+        m.gcodeLines((JSON.parse((await readBody(req)).toString()) as { script: string }).script.split('\n'));
+        return send({ result: 'ok' });
+      }
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    stop: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}

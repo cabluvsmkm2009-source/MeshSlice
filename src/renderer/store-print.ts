@@ -7,14 +7,19 @@ import { type AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { keepBedClear } from '../core/farmQueue';
 import { notifyUser, printRefreshOnce, startPrintTimer, stopPrintTimer } from './store-print-runtime';
-import { errText, type JobContext, type PrintHelpers } from './store-print-shared';
+import { errText, labelMachine, type JobContext, type PrintHelpers } from './store-print-shared';
+import { gramsUsed, takeFromSpool } from '../core/spools';
+import { beginClearing, runClearing } from './store-clearing';
+import { forgetFailureWatch, pauseFailedPrint, runFailureChecks } from './store-failure';
 
 /** Latest watchdog state per printer id. */
 const watchdogs: Record<string, WatchdogState> = {};
+/** Last progress seen per open job, for the filament of a print that stops early. */
+const lastProgress = new Map<string, number>();
 
 /** True while auto-start holds a confirmed bed: polling must go on, or a print started elsewhere goes unseen. */
-function waitingForQueue(st: Pick<AppState, 'autoDispatch' | 'bedClear'>): boolean {
-  return st.autoDispatch && Object.keys(st.bedClear).length > 0;
+function waitingForQueue(st: Pick<AppState, 'autoDispatch' | 'bedClear' | 'clearing'>): boolean {
+  return st.autoDispatch && Object.keys(st.bedClear).length + Object.keys(st.clearing).length > 0;
 }
 
 export function createPrintActions(
@@ -38,7 +43,7 @@ export function createPrintActions(
   | 'stopPrintWatch'
 > {
   const { set, get } = c;
-  const { saveToLibrary, deliver, getJobContext, deleteJobContext } = print;
+  const { saveToLibrary, deliver, claimHandOff, getJobContext, deleteJobContext } = print;
 
   return {
     savePrinter: (cfg) => {
@@ -49,12 +54,15 @@ export function createPrintActions(
         delete printerStatuses[cfg.id];
         const bedClear = { ...st.bedClear };
         delete bedClear[cfg.id];
+        const clearing = { ...st.clearing };
+        delete clearing[cfg.id];
         return {
           printers,
           activePrinterId: cfg.id,
           printStatus: null,
           printerStatuses,
           bedClear,
+          clearing,
           printWatching: true,
           notice: { kind: 'info', text: `Saved printer "${cfg.name}".` },
         };
@@ -89,6 +97,11 @@ export function createPrintActions(
         delete printAlerts[id];
         const bedClear = { ...st.bedClear };
         delete bedClear[id];
+        const clearing = { ...st.clearing };
+        delete clearing[id];
+        const failureNotes = { ...st.failureNotes };
+        delete failureNotes[id];
+        forgetFailureWatch(id);
         delete watchdogs[id];
         return {
           printers,
@@ -97,6 +110,8 @@ export function createPrintActions(
           printerStatuses,
           printAlerts,
           bedClear,
+          clearing,
+          failureNotes,
           printWatching: active ? st.printWatching : false,
         };
       });
@@ -230,7 +245,7 @@ export function createPrintActions(
         set({ notice: { kind: 'error', text: 'Add a printer first.' } });
         return;
       }
-      const gcode = st.gcode;
+      const gcode = st.gcode && labelMachine(st, st.gcode);
       if (!gcode) {
         set({
           notice: { kind: 'error', text: 'Slice the plate first. Then MeshSlice Studio can send the G-code to the printer.' },
@@ -249,7 +264,12 @@ export function createPrintActions(
         set({
           busy: false,
           busyText: '',
-          notice: { kind: 'info', text: `Sent "${fileName}" to ${printer.name}. The print is starting.${warn}` },
+          notice: {
+            kind: 'info',
+            text: res.handedOff
+              ? `Opened "${fileName}" in Bambu Connect. Start the print there.${warn}`
+              : `Sent "${fileName}" to ${printer.name}. The print is starting.${warn}`,
+          },
         });
         await get().refreshPrinterStatus();
       } catch (err) {
@@ -297,11 +317,18 @@ export function createPrintActions(
             }
           }),
         );
-        const cur = get();
         const statuses: Record<string, PrinterStatus> = {};
         for (const [id, status] of entries) {
-          if (cur.printers.some((p) => p.id === id)) statuses[id] = status;
+          const p = get().printers.find((x) => x.id === id);
+          if (!p) continue;
+          statuses[id] = status;
+          // A print that a person started in Bambu Connect.
+          const active = status.state === 'printing' || status.state === 'paused';
+          if (p.kind === 'bambu' && active && !get().printHistory.some((j) => j.state === 'printing' && j.printerId === id)) {
+            claimHandOff(p, status.fileName);
+          }
         }
+        const cur = get();
         const prevStatuses = cur.printerStatuses;
         const now = Date.now();
         let history = cur.printHistory;
@@ -312,6 +339,8 @@ export function createPrintActions(
         let activeIsPaused = false;
         const activeId = cur.activePrinterId;
         const pendingSave: { job: PrintJob; printer: PrinterConfig; ctx: JobContext; ended: 'error' | 'cancelled' | 'completed'; status: PrinterStatus; frame: string | null }[] = [];
+        const finished: PrinterConfig[] = [];
+        const obicoFailed: PrinterConfig[] = [];
 
         for (const printer of cur.printers) {
           const status = statuses[printer.id];
@@ -325,6 +354,8 @@ export function createPrintActions(
           const openJob = history.find(
             (j) => j.state === 'printing' && (j.printerId ? j.printerId === printer.id : j.printerName === printer.name),
           );
+
+          if (isActive && openJob) lastProgress.set(openJob.id, status.progress);
 
           // Built-in failure checks work without Obico or any account.
           const wd = watchdogs[printer.id] ?? newWatchdogState();
@@ -362,6 +393,7 @@ export function createPrintActions(
           const ob = status.obico;
           if (ob && !ob.error) {
             if (ob.alerted && !prev?.obico?.alerted) {
+              if (printer.failureWatch && status.state === 'printing') obicoFailed.push(printer);
               notice = {
                 kind: 'error',
                 text: `Obico detected a possible print failure on ${printer.name}. Check the print before you go on.`,
@@ -412,12 +444,15 @@ export function createPrintActions(
             notice = {
               kind: finalState === 'completed' ? 'info' : 'error',
               text: `${label}: ${name} on ${printer.name}.${
-                cur.autoDispatch && cur.printQueue.length > 0
-                  ? ' Clear the bed, then click Bed is clear in Farm to start the next queued job.'
-                  : ''
+                !cur.autoDispatch || cur.printQueue.length === 0
+                  ? ''
+                  : finalState === 'completed' && openJob && printer.autoClear
+                    ? ' The printer clears its bed now.'
+                    : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.'
               }`,
             };
             notifyUser(`${label} on ${printer.name}`, name);
+            if (finalState === 'completed' && openJob) finished.push(printer);
           }
           // Take webcam snapshots at app level too: while printing for a fresh frame, and at the
           // end of a failed or cancelled job even when the Print dialog is closed.
@@ -444,20 +479,29 @@ export function createPrintActions(
           } else if (ended === 'completed' && openJob) {
             deleteJobContext(openJob.id);
           }
-          // Spoolman: subtract the filament used from the linked spool once, when the print finishes.
-          if (ended === 'completed' && openJob && openJob.grams !== null && openJob.grams > 0) {
+          // Subtract the filament once, when the print ends. A stopped print used a part of it.
+          const used = ended && openJob ? gramsUsed(openJob.grams, ended, lastProgress.get(openJob.id) ?? 0) : 0;
+          if (ended && openJob) lastProgress.delete(openJob.id);
+          if (ended && openJob && used > 0) {
             const spoolId = (openJob.spoolId ?? '').trim();
+            const localSpool = get().spools.find((s) => s.id === openJob.localSpoolId);
+            const about = ended === 'completed' ? '' : 'about ';
+            if (!spoolId && localSpool) {
+              set((s) => ({ spools: takeFromSpool(s.spools, localSpool.id, used) }));
+              history = history.map((j) => (j.id === openJob.id ? { ...j, usedGrams: used } : j));
+              const left = get().spools.find((s) => s.id === localSpool.id)?.remainingGrams ?? 0;
+              if (notice) notice = { ...notice, text: `${notice.text} Used ${about}${used.toFixed(1)} g of ${localSpool.name}, ${left.toFixed(0)} g left.` };
+            }
             if (spoolId) {
-              const used = openJob.grams;
               try {
                 const result = await window.api.spoolmanUse(printer.spoolmanUrl ?? '', spoolId, used);
                 if (result.ok) {
-                  history = history.map((j) => (j.id === openJob.id ? { ...j, spoolId, spoolDeducted: true } : j));
+                  history = history.map((j) => (j.id === openJob.id ? { ...j, spoolId, spoolDeducted: true, usedGrams: used } : j));
                   const left = typeof result.remainingWeight === 'number' ? `, ${result.remainingWeight.toFixed(1)} g left` : '';
                   const baseText: string = notice?.text ?? `Print finished: ${status.fileName || openJob.fileName} on ${printer.name}.`;
                   notice = {
-                    kind: 'info',
-                    text: `${baseText} Spoolman: used ${used.toFixed(1)} g from spool #${spoolId}${left}.`,
+                    kind: notice?.kind ?? 'info',
+                    text: `${baseText} Spoolman: used ${about}${used.toFixed(1)} g from spool #${spoolId}${left}.`,
                   };
                 } else {
                   notice = {
@@ -479,13 +523,22 @@ export function createPrintActions(
         const updates: Partial<AppState> = {
           printerStatuses: statuses,
           printStatus: activeStatus,
-          printHistory: history,
           printAlerts: alerts,
         };
         if (webcamFrame !== cur.printWebcamFrame) updates.printWebcamFrame = webcamFrame;
         if (notice) updates.notice = notice;
         // Read the confirmations now, not from the start of this check: a print may have used one up since.
-        set((st) => ({ ...updates, bedClear: keepBedClear(st.bedClear, statuses, now) }));
+        // The same goes for jobs sent since: only the jobs that changed here are replaced.
+        const byId = history === cur.printHistory ? null : new Map(history.map((j) => [j.id, j]));
+        set((st) => ({
+          ...updates,
+          ...(byId ? { printHistory: st.printHistory.map((j) => byId.get(j.id) ?? j) } : {}),
+          bedClear: keepBedClear(st.bedClear, statuses, now),
+        }));
+        for (const printer of finished) beginClearing(c, printer, alerts[printer.id] ?? '');
+        runClearing(c, statuses);
+        for (const printer of obicoFailed) void pauseFailedPrint(c, printer, 'Obico sees what looks like a failed print.');
+        runFailureChecks(c, statuses);
 
         for (const item of pendingSave) {
           deleteJobContext(item.job.id);

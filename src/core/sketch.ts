@@ -518,7 +518,8 @@ export function solveSketch(s: Sketch, maxIterations = 40): Sketch {
   const m = base.length;
   if (m === 0) return s;
   const n = vars.length;
-  const tolerance = 1e-7;
+  // Tight, because a line that is off by a hair is a slanted line for the CAD engine.
+  const tolerance = 1e-11;
   const residualNorm = (r: number[]) => Math.sqrt(r.reduce((a, x) => a + x * x, 0));
   let r = base;
   let norm = residualNorm(r);

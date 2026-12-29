@@ -8,12 +8,12 @@ Built with Electron, React, Three.js and the open-source [Manifold](https://gith
 
 ## Download
 
-Test builds for version 0.6.1 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.6.1) page.
+Test builds for version 0.7.0 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.7.0) page.
 
-- **Windows (x64):** [MeshSlice-0.6.1-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.6.1/MeshSlice-0.6.1-win-x64-setup.exe)
-- **Linux (x64):** [MeshSlice-0.6.1-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.6.1/MeshSlice-0.6.1-linux-x64.run)
-- **macOS (Apple Silicon):** [MeshSlice-0.6.1-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.6.1/MeshSlice-0.6.1-mac-arm64.dmg)
-- **macOS (Intel):** [MeshSlice-0.6.1-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.6.1/MeshSlice-0.6.1-mac-x64.dmg)
+- **Windows (x64):** [MeshSlice-0.7.0-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-win-x64-setup.exe)
+- **Linux (x64):** [MeshSlice-0.7.0-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-linux-x64.run)
+- **macOS (Apple Silicon):** [MeshSlice-0.7.0-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-mac-arm64.dmg)
+- **macOS (Intel):** [MeshSlice-0.7.0-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.0/MeshSlice-0.7.0-mac-x64.dmg)
 
 **Mac users: install 0.6.1 once by hand** (open the dmg and drag MeshSlice Studio to Applications). The public 0.6.0 Mac app has the old update path and cannot update itself; 0.6.0 also lacks the Select tool fix. Install 0.6.1 or newer once by hand. The built-in Mac update path is fixed from 0.6.1 on, so later updates can install in the app.
 
@@ -90,10 +90,10 @@ Run this with each printer on your network. A mock server is not a real printer.
 - **Auto-orient** and **Cut connectors**: cut parts can join with a plug, a dowel or a snap connector.
 - **Background print watch:** print status polling continues after the Print dialog closes. A tray icon and menu, a top-bar status chip, and a desktop notification on connection loss keep you informed. Polling continues while offline and reconnects when the printer comes back.
 - **Printer tokens** are kept sealed with the OS keychain (Electron safeStorage), not in page storage. On Linux, a real keyring backend is required.
-- **Resin presets removed in 0.6.1.** MeshSlice Studio made filament (FDM) G-code only, so the old “bed layout only” resin group was removed. The unreleased version adds resin presets again with a generic resin mask slicer (see below).
+- **Resin presets removed in 0.6.1.** MeshSlice Studio made filament (FDM) G-code only, so the old “bed layout only” resin group was removed. Version 0.7.0 adds resin presets again with a generic resin mask slicer (see below).
 - **Built-in engine scope:** fast preview and simple prints. Use OrcaSlicer or PrusaSlicer for production prints; a slice shows a warning for settings that do not transfer.
 
-**New after 0.6.1 (unreleased)**
+**New in 0.7.0**
 
 - **Print farm, queue and scheduling:** top bar **Farm…** shows every configured printer with its own state, progress, temperatures and controls. **Add to queue** (Print dialog or Farm) saves the sliced G-code in the local print library and adds a job for one printer or **Any idle printer**. **Start now** sends one job; **Start queued jobs when a printer is idle** is off by default and starts at most one queued job per status refresh. A queued job whose printer is busy waits. PrusaLink `BUSY` (preparing) is shown as Busy and is not schedulable. Failed uploads stay in the queue with an error; automatic dispatch skips them until you start them again.
 - **History and G-code library:** history keeps the newest 200 jobs (was 30) in page storage. The history shows success rate (finished / finished + failed + stopped), finished/failed/stopped counts, filament, cost, print time and per-printer counts. Every G-code sent or queued is saved in the app data folder as a library file (up to 200 files, 50 MB each). Library files can be sent again or deleted (Delete asks first; a file used by a queued job cannot be deleted, and automatic cleanup skips files used by queued jobs). **Retry** on a history row sends the saved library file again to the same printer (or the active printer when it is gone). Jobs from older builds have no saved file, so they cannot be retried.
@@ -103,7 +103,7 @@ Run this with each printer on your network. A mock server is not a real printer.
 - **Built-in failure checks (no account):** while a printer is printing, the built-in watchdog raises one notice and desktop notification when progress and layer do not change for 5 minutes, when the nozzle stays at least 35 °C below target for 1 minute, or when the printer reports an error. It works without Obico. It does not analyze camera pixels and does not detect spaghetti or a detached part; it cannot pause automatically.
 - **Project compression:** project files use gzip when it makes them smaller, and the batch CLI opens both compressed and old plain project files. The in-memory project is still JSON with base64 meshes.
 
-**New in the next version (unreleased)**
+**More new in 0.7.0**
 
 - **Pre-slice analysis maps:** the Checks panel adds a **Shells** check (number of separate shells) and two view maps: **Overhang** (faces that need support at the current overhang angle) and **Wall thickness** (thin walls in red, thicker walls in green). Each map shows a legend. The maps are guides, not exact measurements: thickness uses a ray sample on up to 900 triangles per model, and overhang uses triangle slope and layer height.
 - **Paint brush and feature paint:** the Paint tool adds a brush radius in mm (0 uses the old whole flat face pick), plus **Seam** and **Fuzzy** paint modes. Seam paint moves each layer's outer wall start toward the painted side. Fuzzy paint adds skin bumps only to painted outer walls. **Erase** removes color, support, seam and fuzzy paint on those triangles.
@@ -256,7 +256,7 @@ Run this with each printer on your network. A mock server is not a real printer.
 - **Plugins and scripting:** there is no in-app plugin API. Scripting options are the headless `bun run batch` CLI and the `--post` external G-code file hook (JS/TS, Python, shell or any executable). It is a file hook, not a Python plugin system inside the app.
 - **3D mouse:** 3Dconnexion/SpaceMouse and similar 3D mice are not supported.
 - **Large projects:** project files are compressed with gzip when smaller, but they remain JSON with base64 meshes. Loading decodes everything into memory, so very large meshes still use much more memory than the STL files and can make saves slow. Use `bun run batch` or external slicers for large production jobs.
-- **Release 0.6.0 upgrade:** the public 0.6.0 Mac app has the old updater and cannot update itself. Install 0.6.1 or newer by hand once; later updates can use the built-in updater. Public 0.6.0 also lacks the Select tool fix. The changes after 0.6.1 in this tree are uncommitted and are not in any public download or update feed yet.
+- **Release 0.6.0 upgrade:** the public 0.6.0 Mac app has the old updater and cannot update itself. Install 0.6.1 or newer by hand once; later updates can use the built-in updater. Public 0.6.0 also lacks the Select tool fix. The changes in 0.7.0 are in the public release and update feed.
 
 **Updates**
 

@@ -1,4 +1,5 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { BedClearMap } from '../core/farmQueue';
 import type { Manifold } from 'manifold-3d';
 import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
 import type { SharpEdge } from '../core/direct';
@@ -12,7 +13,6 @@ import type { ResinManifest, ResinStats } from '../core/resin';
 import type { CadOperation } from '../core/cad';
 import type {
   AssemblyJoint,
-  CamOptions,
   Configuration,
   GenerativeOptions,
   JointKind,
@@ -341,6 +341,8 @@ export interface AppState {
   printQueue: QueueJob[];
   /** Start queued jobs by themselves when a printer becomes idle. */
   autoDispatch: boolean;
+  /** Beds a person confirmed clear, by printer id. Used up by the next print and never saved. */
+  bedClear: BedClearMap;
   /** Saved G-code files in the local print library, newest first. */
   printLibrary: LibraryFile[];
   /** Built-in watchdog alerts by printer id. Empty when all checks pass. */
@@ -687,8 +689,6 @@ export interface AppState {
   exportModelStep: () => Promise<void>;
   /** Export a three-view drawing with overall dimensions as SVG. */
   exportDrawingSvg: () => Promise<void>;
-  /** Export a 2.5D contour CAM toolpath as G-code. */
-  exportCamGcode: (opts: CamOptions) => Promise<void>;
   /** Add an assembly joint and solve the assembly. */
   addJoint: (kind: JointKind, a: string, b: string, value: number) => void;
   removeJoint: (id: string) => void;
@@ -766,8 +766,13 @@ export interface AppState {
   enqueueCurrent: (printerId?: string) => Promise<void>;
   removeQueueJob: (id: string) => void;
   clearQueue: () => void;
-  /** Start one queued job now, or the next job that fits an idle printer. */
-  dispatchQueueJob: (jobId?: string) => Promise<void>;
+  /**
+   * Start one queued job now, or the next job that fits an idle printer. The bed must be
+   * confirmed clear: by setBedClear, or for this start by passing the printer id as bedClearOn.
+   */
+  dispatchQueueJob: (jobId?: string, bedClearOn?: string) => Promise<void>;
+  /** Confirm that the bed of an idle printer is clear, or take the confirmation back. */
+  setBedClear: (printerId: string, clear: boolean) => void;
   setAutoDispatch: (on: boolean) => void;
   /** Reload the local print library from disk. */
   loadLibrary: () => Promise<void>;

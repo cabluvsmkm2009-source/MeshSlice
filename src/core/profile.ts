@@ -208,6 +208,7 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   setSpeed(out, 'firstLayerSpeed', pick(map, ['first_layer_speed', 'initial_layer_speed']), 5, 300);
   setSpeed(out, 'travelSpeed', pick(map, ['travel_speed']), 20, 1000);
   setNum(out, 'acceleration', pick(map, ['default_acceleration']), 100, 20000);
+  setNum(out, 'maxVolumetricSpeed', pick(map, ['filament_max_volumetric_speed']), 0, 200, true);
   setNum(out, 'pressureAdvance', pick(map, ['pressure_advance', 'linear_advance']), 0, 2, true);
 
   setNum(out, 'retractLength', pick(map, ['retract_length', 'retraction_length']), 0, 20, true);

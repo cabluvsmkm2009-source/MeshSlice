@@ -5,11 +5,17 @@ import { filamentGrams, jobCost } from '../core/printInfo';
 import { evaluateWatchdog, newWatchdogState, type WatchdogState } from '../core/printWatchdog';
 import { type AppState } from './store-types';
 import type { StoreApi } from './store-core';
+import { keepBedClear } from '../core/farmQueue';
 import { notifyUser, printRefreshOnce, startPrintTimer, stopPrintTimer } from './store-print-runtime';
 import { errText, type JobContext, type PrintHelpers } from './store-print-shared';
 
 /** Latest watchdog state per printer id. */
 const watchdogs: Record<string, WatchdogState> = {};
+
+/** True while auto-start holds a confirmed bed: polling must go on, or a print started elsewhere goes unseen. */
+function waitingForQueue(st: Pick<AppState, 'autoDispatch' | 'bedClear'>): boolean {
+  return st.autoDispatch && Object.keys(st.bedClear).length > 0;
+}
 
 export function createPrintActions(
   c: StoreApi,
@@ -41,11 +47,14 @@ export function createPrintActions(
         const printers = exists ? st.printers.map((p) => (p.id === cfg.id ? cfg : p)) : [...st.printers, cfg];
         const printerStatuses = { ...st.printerStatuses };
         delete printerStatuses[cfg.id];
+        const bedClear = { ...st.bedClear };
+        delete bedClear[cfg.id];
         return {
           printers,
           activePrinterId: cfg.id,
           printStatus: null,
           printerStatuses,
+          bedClear,
           printWatching: true,
           notice: { kind: 'info', text: `Saved printer "${cfg.name}".` },
         };
@@ -78,6 +87,8 @@ export function createPrintActions(
         delete printerStatuses[id];
         const printAlerts = { ...st.printAlerts };
         delete printAlerts[id];
+        const bedClear = { ...st.bedClear };
+        delete bedClear[id];
         delete watchdogs[id];
         return {
           printers,
@@ -85,6 +96,7 @@ export function createPrintActions(
           printStatus: st.activePrinterId === active ? st.printStatus : null,
           printerStatuses,
           printAlerts,
+          bedClear,
           printWatching: active ? st.printWatching : false,
         };
       });
@@ -255,7 +267,7 @@ export function createPrintActions(
         const printers = st.printers;
         if (printers.length === 0) {
           stopPrintTimer();
-          set({ printStatus: null, printerStatuses: {}, printAlerts: {} });
+          set({ printStatus: null, printerStatuses: {}, printAlerts: {}, bedClear: {} });
           return;
         }
         const entries = await Promise.all(
@@ -399,7 +411,11 @@ export function createPrintActions(
             const name = status.fileName || openJob?.fileName || 'job';
             notice = {
               kind: finalState === 'completed' ? 'info' : 'error',
-              text: `${label}: ${name} on ${printer.name}.`,
+              text: `${label}: ${name} on ${printer.name}.${
+                cur.autoDispatch && cur.printQueue.length > 0
+                  ? ' Clear the bed, then click Bed is clear in Farm to start the next queued job.'
+                  : ''
+              }`,
             };
             notifyUser(`${label} on ${printer.name}`, name);
           }
@@ -468,7 +484,8 @@ export function createPrintActions(
         };
         if (webcamFrame !== cur.printWebcamFrame) updates.printWebcamFrame = webcamFrame;
         if (notice) updates.notice = notice;
-        set(updates);
+        // Read the confirmations now, not from the start of this check: a print may have used one up since.
+        set((st) => ({ ...updates, bedClear: keepBedClear(st.bedClear, statuses, now) }));
 
         for (const item of pendingSave) {
           deleteJobContext(item.job.id);
@@ -494,7 +511,7 @@ export function createPrintActions(
 
         const stillOpen = history.some((j) => j.state === 'printing');
         const anyActive = Object.values(statuses).some((s) => s.state === 'printing' || s.state === 'paused');
-        if (!activeIsActive && !activeIsPaused && !cur.printWatching && !stillOpen && !anyActive) stopPrintTimer();
+        if (!activeIsActive && !activeIsPaused && !cur.printWatching && !stillOpen && !anyActive && !waitingForQueue(get())) stopPrintTimer();
 
         if (get().autoDispatch && get().printQueue.length > 0) {
           void get().dispatchQueueJob();
@@ -513,7 +530,7 @@ export function createPrintActions(
       const anyActive = Object.values(st.printerStatuses).some((s) => s.state === 'printing' || s.state === 'paused');
       const active = st.printStatus?.state === 'printing' || st.printStatus?.state === 'paused';
       const openJob = st.printHistory.some((j) => j.state === 'printing');
-      if (!active && !anyActive && !openJob) stopPrintTimer();
+      if (!active && !anyActive && !openJob && !waitingForQueue(st)) stopPrintTimer();
     },
   };
 }

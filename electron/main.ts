@@ -416,10 +416,10 @@ function registerIpc(): void {
 
   ipcMain.handle(
     'dialog:saveBinary',
-    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc' | 'zip'): Promise<string | null> => {
+    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip'): Promise<string | null> => {
       const win = BrowserWindow.getFocusedWindow();
       const ext = kind === 'step' ? 'step' : kind;
-      const label = ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : ext === 'zip' ? 'Resin job ZIP' : 'CAM G-code';
+      const label = ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : 'Resin job ZIP';
       const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj|step|stp|svg|nc|gcode|zip)$/i, '') || 'plate';
       const res = await dialog.showSaveDialog(win ?? undefined!, {
         title: `Export ${label}`,

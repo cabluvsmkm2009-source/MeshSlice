@@ -1,8 +1,7 @@
-// Store actions for CAD sketches, STEP/drawing/CAM export, assembly joints, configurations and generative design.
+// Store actions for CAD sketches, STEP/drawing export, assembly joints, configurations and generative design.
 import { buildFromSketch, defaultCadOperation, shellManifold, threadedPart } from '../core/cad';
 import {
   applyConfiguration,
-  camGcode,
   captureConfiguration,
   drawingSvg,
   generativeLighten,
@@ -30,7 +29,6 @@ export function createCadActions(c: StoreApi): Pick<
   | 'addThread'
   | 'exportModelStep'
   | 'exportDrawingSvg'
-  | 'exportCamGcode'
   | 'addJoint'
   | 'removeJoint'
   | 'solveJoints'
@@ -211,35 +209,6 @@ export function createCadActions(c: StoreApi): Pick<
         if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}` } });
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Drawing export failed.' } });
-      }
-    },
-
-    exportCamGcode: async (opts) => {
-      const st = get();
-      const pick = pickExportModels(st, false);
-      if (pick.error) {
-        set({ notice: { kind: 'error', text: pick.error } });
-        return;
-      }
-      try {
-        let total = 0;
-        const chunks = pick.list.map((o) => {
-          const t = worldTrianglePositions(o);
-          total += t.length;
-          return t;
-        });
-        const tris = new Float32Array(total);
-        let off = 0;
-        for (const c of chunks) {
-          tris.set(c, off);
-          off += c.length;
-        }
-        const gcode = camGcode(tris, opts);
-        if (!gcode) throw new Error('No contours found for CAM.');
-        const saved = await window.api.saveBinary(exportName(pick.chosen, 'nc'), gcode, 'nc');
-        if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}` } });
-      } catch (err) {
-        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'CAM export failed.' } });
       }
     },
 

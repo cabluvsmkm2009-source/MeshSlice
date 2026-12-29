@@ -212,6 +212,7 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   set('fill_pattern', INFILL_NAME[s.infillPattern]);
   set('nozzle_diameter', multi(s.nozzle));
   set('filament_diameter', multi(s.filamentDiameter));
+  set('filament_max_volumetric_speed', multi(s.maxVolumetricSpeed));
   set('temperature', multiTool(tempAt));
   set('first_layer_temperature', multiTool(tempAt));
   set('bed_temperature', multi(Math.round(s.bedTemp)));
@@ -376,6 +377,7 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     filament_type: ['PLA'],
     filament_diameter: [String(s.filamentDiameter)],
     filament_density: ['1.24'],
+    filament_max_volumetric_speed: [String(s.maxVolumetricSpeed)],
     filament_flow_ratio: Array.from({ length: nFil }, (_, i) => flowAt(i)),
     nozzle_temperature: Array.from({ length: nFil }, (_, i) => tempAt(i)),
     nozzle_temperature_initial_layer: Array.from({ length: nFil }, (_, i) => tempAt(i)),

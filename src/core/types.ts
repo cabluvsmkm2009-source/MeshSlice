@@ -418,7 +418,10 @@ export interface PrintSettings {
   overhangSpeed: number;
   firstLayerSpeed: number;
   travelSpeed: number;
-  acceleration: number; // mm/s^2
+  /** Print acceleration of the printer (mm/s²). For the time estimate; the start G-code can override it. */
+  acceleration: number;
+  /** Most plastic the hotend can melt (mm³/s). Faster print moves are slowed to it. 0 = no limit. */
+  maxVolumetricSpeed: number;
   /** Pressure advance (linear advance). 0 = off. Klipper: SET_PRESSURE_ADVANCE, Marlin: M900. */
   pressureAdvance: number;
   // Retraction
@@ -544,6 +547,7 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   firstLayerSpeed: 25,
   travelSpeed: 150,
   acceleration: 3000,
+  maxVolumetricSpeed: 12,
   pressureAdvance: 0,
   retract: true,
   retractLength: 0.8,

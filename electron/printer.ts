@@ -625,6 +625,13 @@ export async function runPrinterControl(cfg: PrinterConfig, control: PrinterCont
       return { ok: true };
     }
     if (cfg.kind === 'moonraker') {
+      if (control.type === 'emergency-stop') {
+        // A G-code script waits for Klipper's command lock, so M112 could sit behind a running
+        // move. Moonraker's own endpoint tells Klipper to stop without that lock.
+        const res = await send(cfg, '/printer/emergency_stop', { method: 'POST' });
+        if (!res.ok) return { ok: false, error: await failText(cfg, res) };
+        return { ok: true };
+      }
       const script = built.commands.join('\n');
       const res = await send(cfg, `/printer/gcode/script?script=${encodeURIComponent(script)}`, { method: 'POST' });
       if (!res.ok) return { ok: false, error: await failText(cfg, res) };

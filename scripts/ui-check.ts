@@ -803,6 +803,18 @@ async function run(): Promise<void> {
   mock.octo.progress = 100;
   mock.octo.file = '';
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(600);
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(600);
+  const unconfirmed = await evaluate<number>(`window.__store.getState().printQueue.length`);
+  check(unconfirmed === 1 && mock.octo.uploads.length === uploadsBeforeAuto, 'auto-dispatch does not start on an unconfirmed bed', `queue=${unconfirmed}`);
+  const bedButton = await evaluate<boolean>(`(() => {
+    const card = [...document.querySelectorAll('.farm-card')].find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One');
+    const b = window.__t.button('Bed is clear', card);
+    if (b) b.click();
+    return !!b;
+  })()`);
+  check(bedButton, 'Farm card of an idle printer has a Bed is clear button');
   await poll(
     () =>
       evaluate<boolean>(`window.__store.getState().printQueue.length === 0`).then(
@@ -811,7 +823,7 @@ async function run(): Promise<void> {
     8000,
   );
   const afterAuto = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory[0]?.state || '', auto: s.autoDispatch }; })()`);
-  check(afterAuto.queue === 0 && mock.octo.uploads.length === uploadsBeforeAuto + 1, 'auto-dispatch starts the queued job when the printer becomes idle', JSON.stringify({ afterAuto, uploads: mock.octo.uploads.length }));
+  check(afterAuto.queue === 0 && mock.octo.uploads.length === uploadsBeforeAuto + 1, 'auto-dispatch starts the queued job after the bed is confirmed clear', JSON.stringify({ afterAuto, uploads: mock.octo.uploads.length }));
 
   // 16. Keychain storage check: tokens are not in localStorage, app shows no keychain error.
   const storage = await evaluate<any>(`(() => {

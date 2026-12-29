@@ -112,6 +112,7 @@ describe('print farm store actions', () => {
       printerStatuses: {},
       printQueue: [],
       autoDispatch: false,
+      bedClear: {},
       printLibrary: [],
       printAlerts: {},
       printHistory: [],
@@ -168,7 +169,14 @@ describe('print farm store actions', () => {
     expect(queued.fileId).toBe('file_1');
     expect(calls).toContain('save:file_1');
     calls.length = 0;
+    // The bed was not confirmed, so nothing starts.
     await useStore.getState().dispatchQueueJob(queued.id);
+    expect(useStore.getState().printQueue.length).toBe(1);
+    expect(useStore.getState().notice?.text).toContain('bed of Two is clear');
+    // A confirmation for another printer does not count.
+    await useStore.getState().dispatchQueueJob(queued.id, 'p1');
+    expect(calls).toEqual([]);
+    await useStore.getState().dispatchQueueJob(queued.id, 'p2');
     expect(useStore.getState().printQueue.length).toBe(0);
     expect(calls).toContain('read:file_1');
     expect(calls).toContain('print:p2:farm-Plate 1.gcode');
@@ -197,22 +205,63 @@ describe('print farm store actions', () => {
     expect(useStore.getState().notice?.text).toContain('not idle');
   });
 
-  test('auto dispatch sends a queued job when its printer becomes idle', async () => {
+  const settle = async () => {
+    await useStore.getState().refreshPrinterStatus();
+    await new Promise((r) => setTimeout(r, 5));
+  };
+  const prints = () => calls.filter((c) => c.startsWith('print:')).length;
+
+  test('auto dispatch waits for a clear bed before every job', async () => {
     statuses = { p1: status('printing', 40), p2: status('offline') };
     useStore.setState({ autoDispatch: true });
     await useStore.getState().enqueueCurrent('p1');
-    expect(useStore.getState().printQueue.length).toBe(1);
-    statuses.p1 = status('idle');
-    await useStore.getState().refreshPrinterStatus();
-    await new Promise((r) => setTimeout(r, 5));
-    expect(useStore.getState().printQueue.length).toBe(0);
+    await useStore.getState().enqueueCurrent('p1');
+    expect(useStore.getState().printQueue.length).toBe(2);
+    // A printing printer cannot be confirmed.
+    useStore.getState().setBedClear('p1', true);
+    expect(useStore.getState().bedClear).toEqual({});
+    // The last print has just finished: it is idle, but the part is still on the bed.
+    statuses.p1 = status('idle', 100);
+    await settle();
+    await settle();
+    expect(prints()).toBe(0);
+    useStore.getState().setBedClear('p1', true);
+    await settle();
     expect(calls).toContain('print:p1:farm-Plate 1.gcode');
+    expect(prints()).toBe(1);
+    // The confirmation is used up: the second job waits again after the first one ends.
+    expect(useStore.getState().bedClear).toEqual({});
+    statuses.p1 = status('printing', 50);
+    await settle();
+    statuses.p1 = status('idle', 100);
+    await settle();
+    await settle();
+    expect(useStore.getState().printHistory[0].state).toBe('completed');
+    expect(useStore.getState().notice?.text).toContain('Bed is clear');
+    expect(prints()).toBe(1);
+    useStore.getState().setBedClear('p1', true);
+    await settle();
+    expect(prints()).toBe(2);
+    expect(useStore.getState().printQueue.length).toBe(0);
+  });
+
+  test('a print started outside the app or by hand drops the bed confirmation', async () => {
+    await useStore.getState().refreshPrinterStatus();
+    useStore.getState().setBedClear('p1', true);
+    useStore.getState().setBedClear('p2', true);
+    expect(Object.keys(useStore.getState().bedClear)).toEqual(['p1', 'p2']);
+    statuses.p1 = status('printing', 5);
+    await settle();
+    expect(Object.keys(useStore.getState().bedClear)).toEqual(['p2']);
+    await useStore.getState().enqueueCurrent('p2');
+    await useStore.getState().sendLibraryFile(useStore.getState().printQueue[0].fileId, 'p2');
+    expect(useStore.getState().bedClear).toEqual({});
   });
 
   test('retry from history sends the saved library G-code again', async () => {
     await useStore.getState().enqueueCurrent('p2');
     const queued = useStore.getState().printQueue[0];
-    await useStore.getState().dispatchQueueJob(queued.id);
+    await useStore.getState().dispatchQueueJob(queued.id, 'p2');
     const old = useStore.getState().printHistory[0];
     useStore.setState({ printHistory: [{ ...old, state: 'error', endedAt: Date.now() }] });
     calls.length = 0;

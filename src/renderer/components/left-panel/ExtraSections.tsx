@@ -113,15 +113,10 @@ export function ConfigsSection() {
 export function DrawingSection() {
   const exportDrawingSvg = useStore((s) => s.exportDrawingSvg);
   const exportModelStep = useStore((s) => s.exportModelStep);
-  const exportCamGcode = useStore((s) => s.exportCamGcode);
-  const [toolDiameter, setToolDiameter] = useState(3);
-  const [stepdown, setStepdown] = useState(1);
-  const [feed, setFeed] = useState(600);
-  const [plunge, setPlunge] = useState(180);
   return (
     <section className="section">
       <div className="section-head">
-        <h3>Drawing, STEP and CAM</h3>
+        <h3>Drawing and STEP</h3>
       </div>
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => void exportDrawingSvg()} title="Save a top, front and right view with overall dimensions as SVG">
@@ -132,20 +127,6 @@ export function DrawingSection() {
         </button>
       </div>
       <p className="muted small">The drawing has top, front and right views with overall width, depth and height. STEP writes one planar face per triangle in a valid AP214 B-rep solid.</p>
-      <div className="field-label">CAM 2.5D contour</div>
-      <NumField label="Tool diameter (mm)" value={toolDiameter} min={0.1} step={0.5} onChange={setToolDiameter} />
-      <NumField label="Stepdown (mm)" value={stepdown} min={0.1} step={0.25} onChange={setStepdown} />
-      <NumField label="Feed (mm/min)" value={feed} min={10} step={50} onChange={setFeed} />
-      <NumField label="Plunge (mm/min)" value={plunge} min={10} step={20} onChange={setPlunge} />
-      <button
-        type="button"
-        className="btn wide primary"
-        onClick={() => void exportCamGcode({ toolDiameter, stepdown, feed, plunge, safeZ: 10 })}
-        title="Save a contour toolpath with one pass per stepdown as G-code"
-      >
-        Export CAM G-code
-      </button>
-      <p className="muted small">CAM slices the chosen models at each depth and writes a G21/G90 contour path. The tool follows the outline centerline; set cutter radius compensation in your machine if it needs it.</p>
     </section>
   );
 }

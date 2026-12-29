@@ -118,8 +118,8 @@ export class PaintSurface {
     return out;
   }
 
-  /** Color of the topmost painted face that looks up and covers (x, y) at or above zMin. */
-  topColor(x: number, y: number, zMin: number): string | null {
+  /** Color of the topmost painted face that looks up and covers (x, y) from zMin up to zMax. */
+  topColor(x: number, y: number, zMin: number, zMax = Infinity): string | null {
     let bestZ = -Infinity;
     let best: string | null = null;
     for (const t of this.tris) {
@@ -127,7 +127,7 @@ export class PaintSurface {
       if (t.maxZ < zMin - 1e-3) continue;
       if (!coversXY(t, x, y)) continue;
       const z = planeZ(t, x, y);
-      if (z < zMin - 1e-3) continue;
+      if (z < zMin - 1e-3 || z > zMax + 1e-3) continue;
       if (z > bestZ) {
         bestZ = z;
         best = t.color;
@@ -136,8 +136,8 @@ export class PaintSurface {
     return best;
   }
 
-  /** Color of the lowest painted face that looks down and covers (x, y) at or below zMax. */
-  bottomColor(x: number, y: number, zMax: number): string | null {
+  /** Color of the lowest painted face that looks down and covers (x, y) from zMax down to zMin. */
+  bottomColor(x: number, y: number, zMax: number, zMin = -Infinity): string | null {
     let bestZ = Infinity;
     let best: string | null = null;
     for (const t of this.tris) {
@@ -145,7 +145,7 @@ export class PaintSurface {
       if (t.minZ > zMax + 1e-3) continue;
       if (!coversXY(t, x, y)) continue;
       const z = planeZ(t, x, y);
-      if (z > zMax + 1e-3) continue;
+      if (z > zMax + 1e-3 || z < zMin - 1e-3) continue;
       if (z < bestZ) {
         bestZ = z;
         best = t.color;

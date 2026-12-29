@@ -4,6 +4,9 @@ import { PrinterControls } from './PrinterControls';
 import { printJobStats } from '../../core/printStats';
 import { formatDuration } from '../../core/printInfo';
 import type { PrinterKind } from '../../shared/api';
+import type { QueueJob } from '../../shared/print';
+import { confirmedBedIds } from '../../core/farmQueue';
+import { queueStartTarget } from '../store-queue';
 
 const KIND_LABEL: Record<PrinterKind, string> = {
   octoprint: 'OctoPrint',
@@ -41,12 +44,28 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
   const clearQueue = useStore((s) => s.clearQueue);
   const dispatchQueueJob = useStore((s) => s.dispatchQueueJob);
   const setAutoDispatch = useStore((s) => s.setAutoDispatch);
+  const bedClear = useStore((s) => s.bedClear);
+  const setBedClear = useStore((s) => s.setBedClear);
   const loadLibrary = useStore((s) => s.loadLibrary);
   const sendLibraryFile = useStore((s) => s.sendLibraryFile);
   const deleteLibraryFile = useStore((s) => s.deleteLibraryFile);
 
   const [target, setTarget] = useState('');
   const stats = printJobStats(history);
+  const clearBeds = new Set(confirmedBedIds(bedClear, Date.now()));
+
+  /** Start one queued job. Ask about the bed first, unless it is already confirmed. */
+  const startNow = (job: QueueJob) => {
+    const st = useStore.getState();
+    const { printer } = queueStartTarget(st, job);
+    if (!printer || confirmedBedIds(st.bedClear, Date.now()).includes(printer.id)) {
+      void dispatchQueueJob(job.id);
+      return;
+    }
+    if (window.confirm(`Is the bed of ${printer.name} clear? "${job.fileName}" starts there now.`)) {
+      void dispatchQueueJob(job.id, printer.id);
+    }
+  };
   const queuedFileIds = new Set(queue.map((q) => q.fileId));
 
   useEffect(() => {
@@ -122,6 +141,19 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                           Make active
                         </button>
                       )}
+                      {st?.state === 'idle' && !st.busy && (
+                        <button
+                          className="btn small"
+                          title={
+                            clearBeds.has(p.id)
+                              ? 'The next queued job can start on this printer. Click to take this back.'
+                              : 'Click after you removed the last print. It lets one queued job start on this printer.'
+                          }
+                          onClick={() => setBedClear(p.id, !clearBeds.has(p.id))}
+                        >
+                          {clearBeds.has(p.id) ? '✓ Bed confirmed clear' : 'Bed is clear'}
+                        </button>
+                      )}
                       {activeJob && st?.state === 'printing' && (
                         <button className="btn small" onClick={() => void printerAction('pause', p.id)}>
                           Pause
@@ -165,8 +197,9 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
             <p className="muted small">
-              Queue jobs wait in the local print library. Auto-start only sends a job when its target printer (or any
-              printer, when no target is picked) is idle.
+              Queue jobs wait in the local print library. Auto-start sends a job only when its target printer (or any
+              printer, when no target is picked) is idle and you clicked Bed is clear on that printer. Each click allows
+              one job.
             </p>
             <div className="print-actions">
               <select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -182,7 +215,7 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
               </button>
               <label className="small">
                 <input type="checkbox" checked={autoDispatch} onChange={(e) => setAutoDispatch(e.target.checked)} /> Start
-                queued jobs when a printer is idle
+                queued jobs when a printer is idle and its bed is confirmed clear
               </label>
             </div>
             {queue.length === 0 ? (
@@ -202,7 +235,7 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                       {q.grams !== null ? `${q.grams.toFixed(1)} g` : '—'}
                       {q.error ? ` · ${q.error}` : ''}
                     </span>
-                    <button className="btn small" onClick={() => void dispatchQueueJob(q.id)}>
+                    <button className="btn small" onClick={() => startNow(q)}>
                       Start now
                     </button>
                     <button className="btn small" onClick={() => removeQueueJob(q.id)}>

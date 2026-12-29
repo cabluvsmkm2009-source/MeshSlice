@@ -73,6 +73,12 @@ export function createPrintHelpers(c: StoreApi) {
     fileId = '',
   ): Promise<{ ok: boolean; error?: string; job?: PrintJob }> {
     let res: { ok: boolean; error?: string };
+    // Every print uses up the bed confirmation, also when the upload fails: it may have started.
+    set((st) => {
+      const bedClear = { ...st.bedClear };
+      delete bedClear[printer.id];
+      return { bedClear };
+    });
     try {
       res = await window.api.printerPrint(printer, fileName, gcode);
     } catch (err) {

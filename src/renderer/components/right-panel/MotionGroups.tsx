@@ -18,11 +18,14 @@ export function SpeedGroup({ active }: { active: boolean }) {
       <Num label="First layer" value={s.firstLayerSpeed} min={5} max={200} step={5} unit="mm/s" onChange={(v) => set({ firstLayerSpeed: v })} />
       <Num label="Travel" value={s.travelSpeed} min={20} max={1000} step={10} unit="mm/s" onChange={(v) => set({ travelSpeed: v })} />
       <Num label="Acceleration" value={s.acceleration} min={100} max={20000} step={100} unit="mm/s²" onChange={(v) => set({ acceleration: v })} />
+      <Num label="Max flow" value={s.maxVolumetricSpeed} min={0} max={200} step={0.5} unit="mm³/s" onChange={(v) => set({ maxVolumetricSpeed: v })} />
       <Num label="Pressure advance" value={s.pressureAdvance} min={0} max={2} step={0.01} unit="mm" onChange={(v) => set({ pressureAdvance: v })} />
       <p className="muted small">
         Bridge is the speed for lines over air (no model below: walls, solid, infill and gap fill). Those layers also get full fan. Overhang is the
         outer wall speed on layers with overhang. Skirt and brim also stay at or below the first-layer speed. Acceleration is
-        used for the time estimate only. It is not written to the G-code. Pressure advance 0 = off. Klipper gets SET_PRESSURE_ADVANCE and Marlin
+        used for the time estimate only and is not written to the G-code, so enter the value your printer uses. An acceleration in the
+        start G-code (M204 or SET_VELOCITY_LIMIT) wins. Max flow is how much plastic the hotend can melt: faster lines are slowed to it.
+        0 = no limit. Pressure advance 0 = off. Klipper gets SET_PRESSURE_ADVANCE and Marlin
         gets M900.
       </p>
     </Group>

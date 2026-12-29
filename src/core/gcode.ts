@@ -22,6 +22,28 @@ export function moveTime(length: number, speed: number, accel: number): number {
   return 2 * Math.sqrt(length / a);
 }
 
+/**
+ * Speed (mm/s) that the head keeps through a 90° corner. Klipper calls it square corner velocity
+ * and uses 5; Marlin's jerk and junction deviation defaults are close to it.
+ */
+const CORNER_SPEED = 5;
+
+/**
+ * Print acceleration after the start G-code: the last value that the start G-code sets
+ * (Marlin and RepRap: M204 P or S, Klipper: M204 S or SET_VELOCITY_LIMIT ACCEL), else the setting.
+ */
+export function printAcceleration(startLines: string[], fallback: number): number {
+  let accel = fallback;
+  for (const raw of startLines) {
+    const line = raw.split(';')[0].trim();
+    const m = /^M204\b/i.test(line)
+      ? (/\sP(\d+(?:\.\d+)?)/i.exec(line) ?? /\sS(\d+(?:\.\d+)?)/i.exec(line))
+      : /^SET_VELOCITY_LIMIT\b.*\sACCEL=(\d+(?:\.\d+)?)/i.exec(line);
+    if (m && Number(m[1]) > 0) accel = Number(m[1]);
+  }
+  return Math.max(100, accel);
+}
+
 const TEMPLATE_VARS = [
   'nozzle_temp',
   'bed_temp',
@@ -212,12 +234,81 @@ export class GcodeWriter {
   /** Filament used, from the sum of the E values (mm). */
   filamentMm = 0;
   travelMm = 0;
-  timeSec = 0;
   accel = 3000;
+  /** Most plastic the hotend can melt (mm³/s). 0 = no limit. */
+  maxFlow = 0;
+  /** Cross-section area of the filament (mm²). */
+  filamentArea = Math.PI * (1.75 / 2) ** 2;
+  private doneSec = 0;
+  /** Moves that the printer runs without a stop between them, not yet in doneSec. */
+  private chain: { len: number; speed: number; ux: number; uy: number; startV2: number }[] = [];
   /** Per-tool retraction length for travels. Missing uses the print setting. */
   toolRetract: number | null = null;
   /** Last extrusion segment, for wipe-on-retraction. */
   private lastSeg: { sx: number; sy: number; ex: number; ey: number; len: number } | null = null;
+
+  /** Print time so far (s). Reading or changing it ends the current run of moves at a stop. */
+  get timeSec(): number {
+    this.endChain();
+    return this.doneSec;
+  }
+
+  set timeSec(value: number) {
+    this.endChain();
+    this.doneSec = value;
+  }
+
+  /**
+   * Add an XY move to the current run. The printer does not stop between moves: the speed through
+   * a corner depends on its angle, so a curve cut into many short lines takes as long as a coarse one.
+   */
+  private planMove(dx: number, dy: number, speed: number): void {
+    const len = Math.hypot(dx, dy);
+    if (len <= 0) return;
+    const v = Math.max(1, speed);
+    const ux = dx / len;
+    const uy = dy / len;
+    const prev = this.chain[this.chain.length - 1];
+    let startV2 = 0;
+    if (prev) {
+      // The same corner rule as Klipper: junction deviation, and the centripetal limit of short moves.
+      const cos = Math.max(-1, Math.min(1, prev.ux * ux + prev.uy * uy));
+      startV2 = Math.min(v * v, prev.speed * prev.speed);
+      const half = Math.sqrt((1 + cos) / 2); // cosine of half the turn: 1 = straight on, 0 = back
+      if (half < 1 - 1e-12) {
+        const deviation = CORNER_SPEED * CORNER_SPEED * (Math.SQRT2 - 1);
+        const perLength = (0.5 * this.accel * half) / Math.sqrt(1 - half * half);
+        startV2 = Math.min(startV2, (deviation * half) / (1 - half), perLength * len, perLength * prev.len);
+      }
+    }
+    this.chain.push({ len, speed: v, ux, uy, startV2 });
+  }
+
+  /** Time the current run: speed up and slow down within the acceleration, stopped at both ends. */
+  private endChain(): void {
+    const moves = this.chain;
+    if (moves.length === 0) return;
+    this.chain = [];
+    const a = Math.max(100, this.accel);
+    // Backward: no move may start faster than it can slow down for the next one.
+    let next = 0;
+    for (let i = moves.length - 1; i >= 0; i--) {
+      const m = moves[i];
+      m.startV2 = Math.min(m.startV2, next + 2 * a * m.len);
+      next = m.startV2;
+    }
+    // Forward: no move may end faster than it can speed up to.
+    let v2 = 0;
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      const endV2 = Math.min(i + 1 < moves.length ? moves[i + 1].startV2 : 0, v2 + 2 * a * m.len);
+      const peakV2 = Math.min(m.speed * m.speed, (v2 + endV2) / 2 + a * m.len);
+      const peak = Math.sqrt(peakV2);
+      const cruise = Math.max(0, m.len - (2 * peakV2 - v2 - endV2) / (2 * a));
+      this.doneSec += (2 * peak - Math.sqrt(v2) - Math.sqrt(endV2)) / a + cruise / peak;
+      v2 = endV2;
+    }
+  }
 
   cmd(line: string): void {
     this.lines.push(line);
@@ -283,9 +374,9 @@ export class GcodeWriter {
     const nx = seg.ex + ((seg.sx - seg.ex) / seg.len) * wipe;
     const ny = seg.ey + ((seg.sy - seg.ey) / seg.len) * wipe;
     this.lines.push(`G1 X${f3(nx)} Y${f3(ny)}${this.feed(s.retractSpeed * 60)}`);
+    this.planMove(nx - this.x, ny - this.y, s.retractSpeed);
     this.x = nx;
     this.y = ny;
-    this.timeSec += moveTime(wipe, s.retractSpeed, this.accel);
   }
 
   /** Travel straight to (x, y) at layer height z, with optional retraction. */
@@ -309,11 +400,16 @@ export class GcodeWriter {
       this.z = z;
       this.timeSec += moveTime(s.zHop, s.travelSpeed, this.accel);
     }
-    if (doRetract) this.unretract(s);
+    if (doRetract) {
+      // The head stands still for the retraction before and after this travel.
+      this.unretract(s);
+      this.timeSec += moveTime(dist, s.travelSpeed, this.accel);
+    } else {
+      this.planMove(x - this.x, y - this.y, s.travelSpeed);
+    }
     this.x = x;
     this.y = y;
     this.travelMm += dist;
-    this.timeSec += moveTime(dist, s.travelSpeed, this.accel);
   }
 
   /**
@@ -337,17 +433,22 @@ export class GcodeWriter {
     this.unretract({ ...s, retract: true }, len, true);
   }
 
-  /** Extrude straight from the current position to (x, y). */
+  /** Extrude straight from the current position to (x, y), slower when the hotend cannot melt that much. */
   extrudeTo(x: number, y: number, e: number, feedRate: number, speed: number): void {
     const dist = Math.hypot(x - this.x, y - this.y);
     if (dist < 1e-5) return;
+    const flow = ((e * this.filamentArea) / dist) * speed;
+    if (this.maxFlow > 0 && flow > this.maxFlow) {
+      speed *= this.maxFlow / flow;
+      feedRate = Math.max(1, Math.floor(speed * 60));
+    }
     this.lines.push(`G1 X${f3(x)} Y${f3(y)} E${f5(e)}${this.feed(feedRate)}`);
+    this.planMove(x - this.x, y - this.y, speed);
     this.lastSeg = { sx: this.x, sy: this.y, ex: x, ey: y, len: dist };
     this.x = x;
     this.y = y;
     this.extrudedMm += dist;
     this.filamentMm += e;
-    this.timeSec += moveTime(dist, speed, this.accel);
   }
 
   toString(): string {

@@ -175,7 +175,9 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     info: { projectName: string; dirty: boolean; notice: string; recentPath?: string },
   ): void => {
     const objects = loaded.objects as SceneObject[];
-    const settings = loaded.settings;
+    // The slicer and its program path belong to this computer, not to the project.
+    const { engine, externalPath } = get().settings;
+    const settings = { ...loaded.settings, engine, externalPath };
     const otherPlates = loaded.otherPlates as PlateRecord[];
     const activePlateId = loaded.activePlate?.id ?? plateUid();
     const activePlateName = loaded.activePlate?.name ?? 'Plate 1';
@@ -207,6 +209,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       gcode: null,
       sliceStats: null,
       sliceSource: null,
+      sliceWarnings: [],
       busy: false,
       busyText: '',
       dirty: info.dirty,

@@ -374,6 +374,25 @@ export function heightRangeAt(ranges: HeightRange[] | undefined, z: number): Hei
   return hit;
 }
 
+/**
+ * The layer plan as OrcaSlicer's per-object list: z, height, z, height, ... from the bottom to the top of an object.
+ * Each step has a point at both ends, so the height does not slide from one layer to the next.
+ */
+export function orcaLayerProfile(plan: LayerPlan, objectHeight: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < plan.tops.length; i++) {
+    const from = Math.max(0, plan.tops[i] - plan.heights[i]);
+    if (from >= objectHeight - EPS) break;
+    const to = Math.min(objectHeight, plan.tops[i]);
+    const h = plan.heights[i];
+    const n = out.length;
+    if (n >= 4 && Math.abs(out[n - 1] - h) < 1e-6) out[n - 2] = to;
+    else out.push(from, h, to, h);
+  }
+  if (out.length) out[out.length - 2] = objectHeight;
+  return out;
+}
+
 /** Layer plan for the plate: one height per layer, adaptive heights from face slopes, or variable heights. */
 export function planLayers(maxZ: number, s: PrintSettings, objs: { manifold: Manifold; heightRanges?: HeightRange[] }[]): LayerPlan {
   if (s.adaptiveLayers) return adaptiveLayerPlan(maxZ, s, slopeProfile(objs, maxZ), layerHeightAt(s, objs));

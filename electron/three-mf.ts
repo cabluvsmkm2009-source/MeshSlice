@@ -1,7 +1,7 @@
 // Build a 3MF plate file for OrcaSlicer / PrusaSlicer with per-object settings and support blockers.
 // PrusaSlicer reads Metadata/Slic3r_PE_model.config; OrcaSlicer reads Metadata/model_settings.config.
 // Object and paint colors are written as 3MF base materials (one material per triangle color).
-import type { ExternalEngine, InfillPattern, ObjectSettings, PrintSettings } from '../src/core/types';
+import type { ExternalEngine, HeightRange, InfillPattern, ObjectSettings, PrintSettings } from '../src/core/types';
 import { objectSettingsFrom } from '../src/core/types';
 import { stlToPositions } from '../src/core/stl';
 import { normalizeHex, triangleKey, type PaintTriangles, type SupportPaintGroup, type SupportPaintMode } from '../src/core/paint';
@@ -17,9 +17,26 @@ export interface MfObject {
   paint?: PaintTriangles[];
   /** Support enforcer and blocker paint in the same space as the STL. */
   supportPaint?: SupportPaintGroup[];
+  /** Painted seam and fuzzy skin triangles in the same space as the STL (OrcaSlicer only). */
+  seamPaint?: Float32Array;
+  fuzzyPaint?: Float32Array;
+  /** Parts cut away from this object, or that change its settings where they overlap (OrcaSlicer only). */
+  parts?: MfPart[];
+  heightRanges?: HeightRange[];
+  /** Layer heights along Z as z, height, z, height, ... (OrcaSlicer only). */
+  layerProfile?: number[];
+}
+
+export interface MfPart {
+  kind: 'negative' | 'modifier';
+  name: string;
+  stl: Uint8Array;
+  settings?: Partial<ObjectSettings>;
 }
 
 export interface MfInput {
+  /** Bed corner of the printer profile; objects move by it (OrcaSlicer only). */
+  origin?: [number, number];
   engine: ExternalEngine;
   objects: MfObject[];
   blockers: Uint8Array[];
@@ -68,6 +85,7 @@ export function plateColors(objects: MfObject[]): string[] {
 /** True when the plate needs a 3MF to carry settings, blockers or colors to the external slicer. */
 export function needsPlate3mf(objects: MfObject[], blockers: Uint8Array[], settings: PrintSettings): boolean {
   if (blockers.length > 0) return true;
+  if (objects.some((o) => o.seamPaint?.length || o.fuzzyPaint?.length || o.parts?.length || o.heightRanges?.length || o.layerProfile?.length)) return true;
   if (planColors(objects).colors.length > 1) return true;
   // Support paint only reaches the external slicer in a 3MF plate file.
   if (objects.some((o) => o.supportPaint?.some((g) => g.positions.length >= 9))) return true;
@@ -87,14 +105,32 @@ function tris(stl: Uint8Array): Float32Array {
   return stlToPositions(stl);
 }
 
-function meshXml(positions: Float32Array, indent: string): string[] {
-  const L: string[] = [];
-  L.push(`${indent}<vertices>`);
-  for (let i = 0; i < positions.length; i += 3) {
-    L.push(`${indent} <vertex x="${num(positions[i])}" y="${num(positions[i + 1])}" z="${num(positions[i + 2])}"/>`);
+/** Shortest text that reads back as the same 32-bit number, so equal corners stay equal. */
+const coord = (n: number) => String(Number(n.toPrecision(9)) || 0);
+
+/**
+ * Corner list of a triangle mesh and the corner numbers of its triangles. Triangles must share corners:
+ * the slicers do not join them, and a mesh of loose triangles loses layers.
+ */
+function sharedCorners(positions: Float32Array): { corners: string[]; index: Uint32Array } {
+  const corners: string[] = [];
+  const known = new Map<string, number>();
+  const index = new Uint32Array(Math.floor(positions.length / 3));
+  for (let i = 0; i < index.length; i++) {
+    const text = `x="${coord(positions[i * 3])}" y="${coord(positions[i * 3 + 1])}" z="${coord(positions[i * 3 + 2])}"`;
+    let n = known.get(text);
+    if (n === undefined) {
+      n = corners.length;
+      known.set(text, n);
+      corners.push(text);
+    }
+    index[i] = n;
   }
-  L.push(`${indent}</vertices>`);
-  return L;
+  return { corners, index };
+}
+
+function meshXml(corners: string[], indent: string): string[] {
+  return [`${indent}<vertices>`, ...corners.map((c) => `${indent} <vertex ${c}/>`), `${indent}</vertices>`];
 }
 
 interface ObjectColor {
@@ -169,6 +205,13 @@ function planSupport(objects: MfObject[]): Map<string, SupportPaintMode>[] {
   });
 }
 
+/** Keys of painted triangles. */
+function triangleSet(positions: Float32Array | undefined): Set<string> {
+  const out = new Set<string>();
+  if (positions) for (let i = 0; i + 8 < positions.length; i += 9) out.add(triangleKey(positions, i));
+  return out;
+}
+
 /** Attribute name and value for one triangle's support paint, per slicer engine. */
 function supportAttr(engine: 'orca' | 'prusaslicer', mode: SupportPaintMode): string {
   const value = encodePaintState(mode === 'enforce' ? 1 : 2);
@@ -188,11 +231,13 @@ function materialsXml(plan: ColorPlan, id: number, indent: string): string[] {
 
 function trianglesXml(
   positions: Float32Array,
+  index: Uint32Array,
   indent: string,
   color?: ObjectColor,
   materialId?: number,
   support?: Map<string, SupportPaintMode>,
   engine: 'orca' | 'prusaslicer' = 'orca',
+  marks: { attr: string; keys: Set<string> }[] = [],
 ): string[] {
   const L: string[] = [];
   L.push(`${indent}<triangles>`);
@@ -212,7 +257,8 @@ function trianglesXml(
     }
     const mode = support?.get(triangleKey(positions, t * 9));
     if (mode) extra += supportAttr(engine, mode);
-    L.push(`${indent} <triangle v1="${t * 3}" v2="${t * 3 + 1}" v3="${t * 3 + 2}"${extra}/>`);
+    for (const m of marks) if (m.keys.has(triangleKey(positions, t * 9))) extra += ` ${m.attr}="${encodePaintState(1)}"`;
+    L.push(`${indent} <triangle v1="${index[t * 3]}" v2="${index[t * 3 + 1]}" v3="${index[t * 3 + 2]}"${extra}/>`);
   }
   L.push(`${indent}</triangles>`);
   return L;
@@ -263,8 +309,9 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
     const all: number[] = [];
     for (const p of parts) for (let k = 0; k < p.length; k++) all.push(p[k]);
     const positions = Float32Array.from(all);
-    M.push(...meshXml(positions, '    '));
-    M.push(...trianglesXml(positions, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
+    const mesh = sharedCorners(positions);
+    M.push(...meshXml(mesh.corners, '    '));
+    M.push(...trianglesXml(positions, mesh.index, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
     M.push('   </mesh>');
     M.push('  </object>');
 
@@ -296,14 +343,15 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
 }
 
 /** OrcaSlicer 3MF: each part is its own mesh object; placed objects use components; parts carry the subtype. */
-function orcaFiles(input: MfInput): { model: string; config: string } {
+function orcaFiles(input: MfInput): { model: string; config: string; ranges: string; layers: string } {
   const { objects, blockers, settings } = input;
   const colorPlan = planColors(objects);
   const supportPlan = planSupport(objects);
   const parts: {
     meshId: number;
     name: string;
-    subtype: 'normal_part' | 'support_blocker';
+    subtype: 'normal_part' | 'support_blocker' | 'negative_part' | 'modifier_part';
+    settings?: Partial<ObjectSettings>;
     positions: Float32Array;
     /** Index of the plate object that owns this part; the model part carries its colors. */
     owner: number | null;
@@ -315,6 +363,17 @@ function orcaFiles(input: MfInput): { model: string; config: string } {
     const modelPos = tris(o.stl);
     parts.push({ meshId: nextId, name: o.name, subtype: 'normal_part', positions: modelPos, owner: oi });
     ids.push(nextId++);
+    for (const p of o.parts ?? []) {
+      parts.push({
+        meshId: nextId,
+        name: p.name,
+        subtype: p.kind === 'negative' ? 'negative_part' : 'modifier_part',
+        ...(p.kind === 'modifier' && p.settings ? { settings: p.settings } : {}),
+        positions: tris(p.stl),
+        owner: null,
+      });
+      ids.push(nextId++);
+    }
     blockers.forEach((b, k) => {
       parts.push({ meshId: nextId, name: `Support blocker ${k + 1}`, subtype: 'support_blocker', positions: tris(b), owner: null });
       ids.push(nextId++);
@@ -335,8 +394,14 @@ function orcaFiles(input: MfInput): { model: string; config: string } {
     const colorAttrs = color?.base ? ` pid="${materialId}" pindex="${color.baseIndex}"` : '';
     M.push(`  <object id="${part.meshId}" type="model"${colorAttrs}>`);
     M.push('   <mesh>');
-    M.push(...meshXml(part.positions, '    '));
-    M.push(...trianglesXml(part.positions, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca'));
+    const mesh = sharedCorners(part.positions);
+    M.push(...meshXml(mesh.corners, '    '));
+    M.push(...trianglesXml(part.positions, mesh.index, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca', part.owner !== null
+      ? [
+          { attr: 'paint_seam', keys: triangleSet(objects[part.owner].seamPaint) },
+          { attr: 'paint_fuzzy_skin', keys: triangleSet(objects[part.owner].fuzzyPaint) },
+        ]
+      : []));
     M.push('   </mesh>');
     M.push('  </object>');
   }
@@ -349,7 +414,9 @@ function orcaFiles(input: MfInput): { model: string; config: string } {
   }
   M.push(' </resources>');
   M.push(' <build>');
-  for (const p of placed) M.push(`  <item objectid="${p.topId}" transform="${IDENTITY12}"/>`);
+  const [ox, oy] = input.origin ?? [0, 0];
+  const place = `1 0 0 0 1 0 0 0 1 ${num(ox)} ${num(oy)} 0`;
+  for (const p of placed) M.push(`  <item objectid="${p.topId}" transform="${place}"/>`);
   M.push(' </build>');
   M.push('</model>');
 
@@ -367,6 +434,9 @@ function orcaFiles(input: MfInput): { model: string; config: string } {
       C.push(`  <part id="${id}" subtype="${part.subtype}">`);
       C.push(`   <metadata key="name" value="${esc(part.name)}"/>`);
       C.push(`   <metadata key="matrix" value="${IDENTITY}"/>`);
+      for (const [k, v] of Object.entries(objectOverride('orca', part.settings, settings))) {
+        C.push(`   <metadata key="${k}" value="${esc(v)}"/>`);
+      }
       C.push('  </part>');
     }
     C.push(' </object>');
@@ -384,21 +454,47 @@ function orcaFiles(input: MfInput): { model: string; config: string } {
   C.push(' </plate>');
   C.push(' <assemble>');
   for (const p of placed) {
-    C.push(`  <assemble_item object_id="${p.topId}" instance_id="0" transform="${IDENTITY12}" offset="0 0 0"/>`);
+    C.push(`  <assemble_item object_id="${p.topId}" instance_id="0" transform="${place}" offset="0 0 0"/>`);
   }
   C.push(' </assemble>');
   C.push('</config>');
-  return { model: M.join('\n') + '\n', config: C.join('\n') + '\n' };
+
+  // Object numbers in these two files count from 1 in plate order.
+  const R: string[] = [];
+  const layerLines: string[] = [];
+  objects.forEach((o, i) => {
+    if (o.heightRanges?.length) {
+      R.push(` <object id="${i + 1}">`);
+      for (const r of o.heightRanges) {
+        R.push(`  <range min_z="${num(r.fromZ)}" max_z="${num(r.toZ)}">`);
+        R.push(`   <option opt_key="layer_height">${num(r.layerHeight)}</option>`);
+        R.push(`   <option opt_key="wall_loops">${Math.round(r.perimeters)}</option>`);
+        R.push(`   <option opt_key="sparse_infill_density">${Math.round(r.infillDensity)}%</option>`);
+        R.push(`   <option opt_key="sparse_infill_pattern">${PATTERN[r.infillPattern]}</option>`);
+        R.push('  </range>');
+      }
+      R.push(' </object>');
+    }
+    if (o.layerProfile?.length) layerLines.push(`object_id=${i + 1}|${o.layerProfile.map((v) => v.toFixed(6)).join(';')}`);
+  });
+  return {
+    model: M.join('\n') + '\n',
+    config: C.join('\n') + '\n',
+    ranges: R.length ? ['<?xml version="1.0" encoding="utf-8"?>', '<objects>', ...R, '</objects>', ''].join('\n') : '',
+    layers: layerLines.length ? layerLines.join('\n') + '\n' : '',
+  };
 }
 
 /** Build the 3MF file bytes for the plate. */
 export function buildPlate3mf(input: MfInput): Buffer {
-  const files = input.engine === 'orca' ? orcaFiles(input) : prusaFiles(input);
+  const files: { model: string; config: string; ranges?: string; layers?: string } = input.engine === 'orca' ? orcaFiles(input) : prusaFiles(input);
   const configPath = input.engine === 'orca' ? 'Metadata/model_settings.config' : 'Metadata/Slic3r_PE_model.config';
   return buildZip([
     { name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
     { name: '_rels/.rels', data: Buffer.from(rels, 'utf8') },
     { name: '3D/3dmodel.model', data: Buffer.from(files.model, 'utf8') },
     { name: configPath, data: Buffer.from(files.config, 'utf8') },
+    ...(files.ranges ? [{ name: 'Metadata/layer_config_ranges.xml', data: Buffer.from(files.ranges, 'utf8') }] : []),
+    ...(files.layers ? [{ name: 'Metadata/layer_heights_profile.txt', data: Buffer.from(files.layers, 'utf8') }] : []),
   ]);
 }

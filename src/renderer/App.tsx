@@ -9,6 +9,7 @@ import { PrintDialog } from './components/PrintDialog';
 import { FarmDialog } from './components/FarmDialog';
 import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { SlicerSetup } from './components/SlicerSetup';
 import { AboutDialog } from './components/AboutDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { getViewport } from './viewport/instance';
@@ -620,6 +621,7 @@ export default function App() {
   const activePrinter = printers.find((p) => p.id === activePrinterId);
   const printChip = trayStatusOf(activePrinter, printStatus, printWatching && !!activePrinter);
   const sliceNow = useStore((s) => s.sliceNow);
+  const engine = useStore((s) => s.settings.engine);
   const openProject = useStore((s) => s.openProject);
   const openProjectPath = useStore((s) => s.openProjectPath);
   const saveProject = useStore((s) => s.saveProject);
@@ -641,6 +643,12 @@ export default function App() {
   useEffect(() => {
     void checkRecovery();
   }, [checkRecovery]);
+
+  // Offer the slicer setup once. Someone who already picked PrusaSlicer keeps it without a question.
+  useEffect(() => {
+    const st = useStore.getState();
+    if (!st.setupSeen && st.settings.engine !== 'prusaslicer') st.openSetup();
+  }, []);
 
   // Check the update feed once at start when an address is set. The main process uses its own saved address.
   useEffect(() => {
@@ -818,6 +826,16 @@ export default function App() {
         <button className="btn" onClick={() => getViewport()?.resetView()} title="Reset the camera">
           Reset view
         </button>
+        {engine !== 'builtin' && (
+          <button
+            className="btn"
+            onClick={() => sliceNow('builtin')}
+            disabled={busy || objects.length === 0}
+            title="Fast look at the layers with the built-in slicer. Use Slice for the real print."
+          >
+            Quick preview
+          </button>
+        )}
         <button className="btn primary slice-btn" onClick={() => sliceNow()} disabled={busy || objects.length === 0}>
           {busy ? (
             <>
@@ -863,6 +881,7 @@ export default function App() {
 
       {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
       {farmOpen && <FarmDialog onClose={() => setFarmOpen(false)} />}
+      <SlicerSetup />
       <RecoveryPrompt />
       <UpdatePrompt />
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}

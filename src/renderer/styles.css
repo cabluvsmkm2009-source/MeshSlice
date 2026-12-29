@@ -2518,3 +2518,70 @@ select {
 .farm-stats {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }
+
+/* OrcaSlicer profile picker */
+.orca-picked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.orca-hits {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.orca-hit {
+  background: var(--panel-3);
+  color: var(--text);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orca-hit:last-child {
+  border-bottom: 0;
+}
+
+.orca-hit:hover,
+.orca-hit:focus-visible {
+  background: var(--accent);
+  color: #fff;
+}
+
+.orca-profiles .field-input {
+  min-width: 0;
+}
+
+.orca-profiles .field-input select {
+  width: 100%;
+  max-width: 190px;
+  text-overflow: ellipsis;
+}
+
+.error-text {
+  color: #ff9a9a;
+}
+
+.slice-warnings {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #7a5a1e;
+  border-radius: 8px;
+  background: #2b2313;
+  color: #ffd58a;
+  font-size: 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

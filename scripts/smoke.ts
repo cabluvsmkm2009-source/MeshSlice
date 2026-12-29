@@ -107,6 +107,9 @@ async function run(): Promise<void> {
   const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(() => true, () => false);
   if (!isolated) fail('The app did not use the temporary data folder.');
 
+  // OrcaSlicer is the default but may not be installed here, so this check uses the built-in slicer.
+  await evaluate(`window.__store.getState().finishSetup('builtin')`);
+
   // 1. Add a box.
   const added = await evaluate<{ before: number; after: number; name: string }>(`(() => {
     const store = window.__store;

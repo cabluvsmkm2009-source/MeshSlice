@@ -12,6 +12,7 @@ import type {
   ExternalSliceRequest,
   MenuAction,
   ExternalSliceResponse,
+  OrcaReply,
   ExportFile,
   OpenedFile,
   ObicoAction,
@@ -39,6 +40,7 @@ import type {
 } from '../src/shared/api';
 import type { ExternalEngine } from '../src/core/types';
 import { detectExternalSlicers, runExternalSlicer } from './external-slicer';
+import { orcaProfilesFor, type OrcaProfiles } from './orca-profiles';
 import { downloadSlicer, slicerDownloadInfo } from './slicer-download';
 import { deleteFont, readFont, saveFont } from './fonts';
 import { parseStepInMain, setStepWasmPath } from './step';
@@ -617,6 +619,23 @@ function registerIpc(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
+
+  // ---- OrcaSlicer's own profiles ----
+
+  const orcaReply = async <T>(job: (p: OrcaProfiles) => Promise<T>): Promise<OrcaReply<T>> => {
+    try {
+      return { ok: true, data: await job(orcaProfilesFor(app.getPath('userData'))) };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  };
+  ipcMain.handle('orca:printers', async () => orcaReply((p) => p.printers()));
+  ipcMain.handle('orca:options', async (_e, vendor: unknown, printer: unknown) =>
+    orcaReply((p) => p.options(String(vendor), String(printer))),
+  );
+  ipcMain.handle('orca:set', async (_e, vendor: unknown, printer: unknown, process: unknown, filament: unknown) =>
+    orcaReply((p) => p.set(String(vendor), String(printer), String(process), String(filament))),
+  );
 
   ipcMain.handle('slicer:downloads', async (): Promise<SlicerDownloadInfo[]> =>
     slicerDownloadInfo(app.getPath('userData')),

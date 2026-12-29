@@ -3,9 +3,9 @@
 import { expandTemplate } from './gcode';
 import type { PrintSettings } from './types';
 
-const LAYER_CHANGE = /^;LAYER_CHANGE\b/i;
+const LAYER_CHANGE = /^;\s*(?:LAYER_CHANGE|CHANGE_LAYER)\b/i;
 const LAYER_NUM = /^;LAYER:\d+/i;
-const Z_COMMENT = /^;Z:\s*(-?\d+(?:\.\d+)?)/i;
+const Z_COMMENT = /^;\s*(?:Z|Z_HEIGHT):\s*(-?\d+(?:\.\d+)?)/i;
 
 function commentZ(line: string): number | null {
   const m = Z_COMMENT.exec(line.trim());

@@ -94,7 +94,7 @@ export function SupportGroup({ active }: { active: boolean }) {
         with grid fill. Placement <strong>Build plate only</strong> stops support columns standing on the model.
         Paint the support brushes to enforce or block support on a model. Top layers print with the interface pattern
         (rectilinear, concentric or grid) and sit one layer below the overhang. Raft prints dense base layers under the
-        whole plate; it replaces skirt and brim. Built-in engine only.
+        whole plate; it replaces skirt and brim.
       </p>
     </Group>
   );

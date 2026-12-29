@@ -22,6 +22,7 @@ import { createSliceActions } from './store-slice';
 import { createExportActions } from './store-export';
 import { createProjectActions } from './store-project';
 import { createAppActions } from './store-app';
+import { createOrcaActions } from './store-orca';
 import { createPrintActions } from './store-print';
 import { createQueueActions } from './store-queue';
 import { createLibraryActions } from './store-library';
@@ -78,6 +79,14 @@ export const useStore = create<AppState>((set, get) => {
     resinJob: null,
     sliceStats: null,
     sliceSource: null,
+    sliceWarnings: [],
+    showSeams: true,
+    setupOpen: false,
+    setupSeen: stored.setupSeen ?? false,
+    orcaPrinters: null,
+    orcaOptions: null,
+    orcaBusy: false,
+    orcaError: '',
     busy: false,
     busyText: '',
     notice: null,
@@ -180,6 +189,7 @@ export const useStore = create<AppState>((set, get) => {
     ...createExportActions(core),
     ...createProjectActions(core),
     ...createAppActions(core),
+    ...createOrcaActions(core),
     ...createPrintActions(core, print),
     ...createQueueActions(core, print),
     ...createLibraryActions(core, print),
@@ -246,6 +256,7 @@ function scrubPageTokens(): void {
     openScadParams: s.openScadParams,
     updateFeedUrl: s.updateFeedUrl,
     updateAutoCheck: s.updateAutoCheck,
+    setupSeen: s.setupSeen,
   });
 }
 
@@ -358,6 +369,7 @@ if (typeof localStorage !== 'undefined') {
       s.openScadParams !== prev.openScadParams ||
       s.updateFeedUrl !== prev.updateFeedUrl ||
       s.updateAutoCheck !== prev.updateAutoCheck ||
+      s.setupSeen !== prev.setupSeen ||
       s.filamentPricePerKg !== prev.filamentPricePerKg ||
       s.printHistory !== prev.printHistory ||
       s.printQueue !== prev.printQueue ||
@@ -383,6 +395,7 @@ if (typeof localStorage !== 'undefined') {
         openScadParams: s.openScadParams,
         updateFeedUrl: s.updateFeedUrl,
         updateAutoCheck: s.updateAutoCheck,
+        setupSeen: s.setupSeen,
       });
     }
   });

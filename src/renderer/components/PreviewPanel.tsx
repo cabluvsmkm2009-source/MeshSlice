@@ -78,6 +78,9 @@ export function PreviewPanel() {
   const setShowGhost = useStore((s) => s.setShowGhost);
   const stats = useStore((s) => s.sliceStats);
   const source = useStore((s) => s.sliceSource);
+  const warnings = useStore((s) => s.sliceWarnings);
+  const showSeams = useStore((s) => s.showSeams);
+  const setShowSeams = useStore((s) => s.setShowSeams);
   const simulating = useStore((s) => s.simulating);
   const simPlaying = useStore((s) => s.simPlaying);
   const simTime = useStore((s) => s.simTime);
@@ -140,6 +143,13 @@ export function PreviewPanel() {
   return (
     <div className="preview-panel">
       <div className="panel-title">Preview</div>
+      {warnings.length > 0 && (
+        <ul className="slice-warnings" aria-label="Slicer warnings">
+          {warnings.map((w) => (
+            <li key={w}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
       <div className="layer-head">
         <span>
           Layer <b>{curIdx + 1}</b> / {layers.length}
@@ -343,6 +353,10 @@ export function PreviewPanel() {
             </button>
           );
         })}
+        <label className="check-line">
+          <input type="checkbox" checked={showSeams} onChange={(e) => setShowSeams(e.target.checked)} />
+          Seams (white dots where outer walls start)
+        </label>
         <p className="muted small legend-hint">Click a type to hide or show it in the 3D view.</p>
       </div>
 

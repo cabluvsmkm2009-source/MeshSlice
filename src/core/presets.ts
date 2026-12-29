@@ -346,6 +346,12 @@ export function printerPatchFrom(s: PrintSettings): Partial<PrintSettings> {
     flavor: s.flavor,
     startGcode: s.startGcode,
     endGcode: s.endGcode,
+    // The OrcaSlicer profiles belong to the printer, so a saved printer brings them back.
+    orcaVendor: s.orcaVendor,
+    orcaMachine: s.orcaMachine,
+    orcaProcess: s.orcaProcess,
+    orcaFilament: s.orcaFilament,
+    orcaBase: s.orcaBase,
   };
 }
 

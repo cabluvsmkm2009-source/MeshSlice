@@ -952,6 +952,7 @@ export class Viewport3D {
         state.hiddenFeatures,
         state.showGhost,
         state.simulating ? { time: state.simTime, totalSec: state.simTotal } : null,
+        state.showSeams,
       );
     }
 

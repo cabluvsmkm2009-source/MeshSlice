@@ -20,6 +20,7 @@ function snapshot(st: AppState): ViewportState {
     previewLayer: st.previewLayer,
     hiddenFeatures: st.hiddenFeatures,
     showGhost: st.showGhost,
+    showSeams: st.showSeams,
     simulating: st.simulating,
     simTime: st.simTime,
     simTotal: st.simTotal,

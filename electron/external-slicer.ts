@@ -1,4 +1,7 @@
 // External slicer support (OrcaSlicer / PrusaSlicer command line).
+import { ORCA_FILAMENT_OVERRIDES } from '../src/core/profile';
+import { applyChanges, bedOrigin, readOrcaBase, type OrcaProfile, type OrcaProfileSet } from '../src/core/orcaCatalog';
+import { orcaProfilesFor } from './orca-profiles';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -329,6 +332,22 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   return lines.join('\n') + '\n';
 }
 
+const ORCA_FLAVOR: Record<PrintSettings['flavor'], string> = { marlin: 'marlin', klipper: 'klipper', reprap: 'reprapfirmware' };
+
+/** Build plate type for Orca. Without one Orca assumes a cool plate and its low bed temperature. */
+export const ORCA_PLATE = 'High Temp Plate';
+
+/** The same bed temperature on every plate type, for the first and the other layers. */
+function plateTemps(bedTemp: number): Record<string, string[]> {
+  const v = [String(Math.round(bedTemp))];
+  const out: Record<string, string[]> = {};
+  for (const plate of ['cool', 'eng', 'hot', 'textured', 'supertack', 'textured_cool']) {
+    out[`${plate}_plate_temp`] = v;
+    out[`${plate}_plate_temp_initial_layer`] = v;
+  }
+  return out;
+}
+
 /** One-line ini value with escaped newlines (PrusaSlicer format). */
 function iniMultiline(text: string): string {
   return text.replace(/\r?\n/g, '\\n');
@@ -361,11 +380,23 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     instantiation: '1',
     printer_model: '',
     printable_area: ['0x0', `${s.bedX}x0`, `${s.bedX}x${s.bedY}`, `0x${s.bedY}`],
-    max_print_height: String(s.bedZ),
+    printable_height: String(s.bedZ),
+    gcode_flavor: ORCA_FLAVOR[s.flavor],
+    // The printer keeps its own limits: Orca plans with this acceleration but does not write limits.
+    emit_machine_limits_to_gcode: '0',
+    ...Object.fromEntries(['extruding', 'travel', 'x', 'y'].map((k) => [`machine_max_acceleration_${k}`, [String(s.acceleration), String(s.acceleration)]])),
+    retraction_length: Array.from({ length: nFil }, (_, i) => retractAt(i)),
+    retraction_speed: [String(s.retractSpeed)],
+    retraction_minimum_travel: [String(s.retract ? s.retractMinTravel : 0)],
+    z_hop: [String(s.retract ? s.zHop : 0)],
+    wipe: [s.retract && s.wipeOnRetract ? '1' : '0'],
+    wipe_distance: [String(s.wipeDistance)],
     nozzle_diameter: Array.from({ length: nFil }, () => String(s.nozzle)),
     min_layer_height: [String(s.adaptiveLayers ? s.minLayerHeight : 0.04)],
     max_layer_height: [String(s.layerHeight)],
-    use_relative_e_distances: '0',
+    // The prime tower only works with relative extrusion, which needs a reset on every layer.
+    use_relative_e_distances: '1',
+    before_layer_change_gcode: 'G92 E0',
     machine_start_gcode: startGcodeLines(s, toolValues).join('\n'),
     machine_end_gcode: endGcodeLines(s, toolValues).join('\n'),
   };
@@ -381,13 +412,12 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     filament_flow_ratio: Array.from({ length: nFil }, (_, i) => flowAt(i)),
     nozzle_temperature: Array.from({ length: nFil }, (_, i) => tempAt(i)),
     nozzle_temperature_initial_layer: Array.from({ length: nFil }, (_, i) => tempAt(i)),
-    hot_plate_temp: [String(Math.round(s.bedTemp))],
-    hot_plate_temp_initial_layer: [String(Math.round(s.bedTemp))],
+    ...plateTemps(s.bedTemp),
     fan_max_speed: [String(Math.round(s.fanPercent))],
-    retraction_length: Array.from({ length: nFil }, (_, i) => retractAt(i)),
-    retraction_speed: [String(s.retractSpeed)],
-    retraction_minimum_travel: [String(s.retract ? s.retractMinTravel : 0)],
-    z_hop: [String(s.retract ? s.zHop : 0)],
+    fan_min_speed: [String(Math.round(s.fanPercent))],
+    close_fan_the_first_x_layers: [String(Math.round(s.fanFromLayer))],
+    enable_pressure_advance: [s.pressureAdvance > 0 ? '1' : '0'],
+    pressure_advance: [String(s.pressureAdvance)],
     filament_colour: [colors?.[0] ?? '#ffffff'],
   };
   const process: Record<string, unknown> = {
@@ -395,12 +425,16 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     name: `${printerName} - MeshSlice`,
     from: 'User',
     instantiation: '1',
-    layer_height: String(effectiveLayerHeight(s)),
+    // Adaptive and variable layers travel with each object as a layer height profile.
+    layer_height: String(s.layerHeight),
     initial_layer_print_height: String(s.firstLayerHeight),
     line_width: String(s.lineWidth),
+    ...Object.fromEntries(
+      ['outer_wall', 'inner_wall', 'sparse_infill', 'internal_solid_infill', 'top_surface', 'initial_layer'].map((k) => [`${k}_line_width`, String(s.lineWidth)]),
+    ),
     wall_loops: String(Math.round(s.perimeters)),
-    wall_infill_order:
-      s.wallOrder === 'outer-first' ? 'outer wall/inner wall/infill' : 'inner wall/outer wall/infill',
+    wall_sequence: s.wallOrder === 'outer-first' ? 'outer wall/inner wall' : 'inner wall/outer wall',
+    curr_bed_type: ORCA_PLATE,
     top_shell_layers: String(Math.round(s.topLayers)),
     bottom_shell_layers: String(Math.round(s.bottomLayers)),
     sparse_infill_density: `${Math.round(s.infillDensity)}%`,
@@ -411,7 +445,7 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     seam_slope_type: s.scarfSeam ? 'external' : 'none',
     ...(s.scarfSeam ? { seam_slope_min_length: String(s.scarfLength) } : {}),
     gap_fill_target: s.gapFill ? 'everywhere' : 'nowhere',
-    gap_infill_speed: String(s.solidSpeed),
+    gap_infill_speed: String(s.gapFillSpeed),
     enable_support: s.support ? '1' : '0',
     support_type: isTreeSupport(s) ? 'tree(auto)' : 'normal(auto)',
     support_style: orcaSupportStyle(s),
@@ -422,6 +456,8 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     support_object_xy_distance: String(s.supportGap),
     support_line_width: String(s.lineWidth),
     support_speed: String(s.supportSpeed),
+    support_interface_speed: String(s.supportInterfaceSpeed),
+    support_base_pattern_spacing: String(Math.round((s.lineWidth / Math.max(0.05, s.supportDensity / 100)) * 100) / 100),
     raft_layers: String(s.raft ? Math.round(s.raftLayers) : 0),
     raft_first_layer_expansion: String(s.raft ? s.raftExpansion : 0),
     print_sequence: orcaPrintSequence(s),
@@ -436,13 +472,27 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     inner_wall_speed: String(s.wallSpeed),
     sparse_infill_speed: String(s.infillSpeed),
     internal_solid_infill_speed: String(s.solidSpeed),
-    top_solid_infill_speed: String(s.solidSpeed),
+    top_surface_speed: String(s.solidSpeed),
+    bridge_speed: String(s.bridgeSpeed),
+    enable_overhang_speed: '1',
+    overhang_3_4_speed: String(s.overhangSpeed),
+    overhang_4_4_speed: String(s.overhangSpeed),
+    skirt_speed: String(s.skirtSpeed),
     initial_layer_speed: String(s.firstLayerSpeed),
+    initial_layer_infill_speed: String(s.firstLayerSpeed),
     travel_speed: String(s.travelSpeed),
-    close_fan_the_first_x_layers: String(Math.round(s.fanFromLayer)),
+    ironing_type: s.ironing ? 'top' : 'no ironing',
+    ironing_flow: `${s.ironingFlow}%`,
+    ironing_speed: String(s.ironingSpeed),
+    ironing_spacing: String(s.ironingSpacing),
+    top_surface_pattern: s.monotonicTop ? 'monotonic' : 'monotonicline',
+    fuzzy_skin: s.fuzzySkin ? 'external' : 'none',
+    fuzzy_skin_thickness: String(s.fuzzySkinThickness),
+    fuzzy_skin_point_distance: String(s.fuzzySkinPointDist),
     default_acceleration: String(s.acceleration),
     outer_wall_acceleration: String(s.acceleration),
     inner_wall_acceleration: String(s.acceleration),
+    top_surface_acceleration: String(s.acceleration),
     sparse_infill_acceleration: String(s.acceleration),
     internal_solid_infill_acceleration: String(s.acceleration),
     initial_layer_acceleration: String(s.acceleration),
@@ -458,10 +508,48 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
           nozzle_temperature: [tempAt(i)],
           nozzle_temperature_initial_layer: [tempAt(i)],
           filament_flow_ratio: [flowAt(i)],
-          retraction_length: [retractAt(i)],
+          filament_retraction_length: [retractAt(i)],
         }))
       : [filament];
   return { machine, process, filament, filaments };
+}
+
+/** OrcaSlicer's own profiles with the user's later changes on top. */
+export function buildOfficialProfiles(
+  set: OrcaProfileSet,
+  s: PrintSettings,
+  colors?: string[],
+): { machine: OrcaProfile; process: OrcaProfile; filaments: OrcaProfile[] } {
+  const base = readOrcaBase(s.orcaBase);
+  const before = buildOrcaProfiles(base ? ({ ...s, ...base.settings } as PrintSettings) : s, colors);
+  const now = buildOrcaProfiles(s, colors);
+  const machine = applyChanges(set.machine, before.machine, now.machine);
+  const process = applyChanges(set.process, before.process, now.process);
+  const filaments = now.filaments.map((f, i) => {
+    const out = applyChanges(set.filament, before.filaments[i] ?? before.filament, f);
+    // A filament's own retraction beats the printer's, so a changed retraction must replace both.
+    for (const k of ORCA_FILAMENT_OVERRIDES) {
+      const own = `filament_${k}`;
+      if (own in set.filament && JSON.stringify(before.machine[k]) !== JSON.stringify(now.machine[k])) out[own] = now.machine[k];
+    }
+    if (now.filaments.length > 1) out.filament_colour = f.filament_colour;
+    return out;
+  });
+  const system = (p: OrcaProfile, type: string): OrcaProfile => ({ ...p, type, from: 'system', instantiation: 'true' });
+  return { machine: system(machine, 'machine'), process: system(process, 'process'), filaments: filaments.map((f) => system(f, 'filament')) };
+}
+
+/** Warnings and the last error from an OrcaSlicer log. */
+export function readOrcaLog(log: string): { warnings: string[]; error: string } {
+  const warnings = new Set<string>();
+  let error = '';
+  for (const line of log.split(/\r?\n/)) {
+    const w = /warning_step=\d+, message=(.+?), message_type=/.exec(line);
+    if (w) warnings.add(w[1].trim());
+    const e = /\[error\]\s*(.+)$/.exec(line);
+    if (e) error = e[1].trim();
+  }
+  return { warnings: [...warnings], error };
 }
 
 function tail(text: string, max = 900): string {
@@ -482,6 +570,12 @@ export function isOwnedAppRun(
 ): boolean {
   const own = userDataDir ? installedSlicerPath(userDataDir, engine, platform, arch) : null;
   return !!own && path.resolve(own) === path.resolve(exe);
+}
+
+/** Text of the log files in the work folder. OrcaSlicer can add a number to the name. */
+async function readLogs(dir: string): Promise<string> {
+  const names = (await fs.readdir(dir)).filter((n) => n.startsWith('orca') && n.includes('.log'));
+  return (await Promise.all(names.map((n) => fs.readFile(path.join(dir, n), 'utf8').catch(() => '')))).join('\n');
 }
 
 export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?: string): Promise<ExternalSliceResponse> {
@@ -516,13 +610,23 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
   if (objects.length === 0) return { ok: false, error: 'Nothing to slice: the plate is empty.' };
 
   const colors = plateColors(objects);
+  let official: OrcaProfileSet | null = null;
+  if (engine === 'orca' && settings.orcaMachine && userDataDir) {
+    try {
+      official = await orcaProfilesFor(userDataDir).set(settings.orcaVendor, settings.orcaMachine, settings.orcaProcess, settings.orcaFilament);
+    } catch (err) {
+      return { ok: false, error: `The OrcaSlicer profile for ${settings.orcaMachine} could not be read. ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+  const origin: [number, number] = official ? bedOrigin(official.machine) : [0, 0];
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-'));
   try {
     const inputs: string[] = [];
-    if (needsPlate3mf(objects, blockers, settings)) {
+    // OrcaSlicer always gets the plate file: its warnings then use the object names.
+    if (engine === 'orca' || needsPlate3mf(objects, blockers, settings)) {
       // A 3MF plate file carries per-object settings, colors, paint and support blocker parts into the slicer.
       const file = path.join(tmp, 'plate.3mf');
-      await fs.writeFile(file, buildPlate3mf({ engine, objects, blockers, settings }));
+      await fs.writeFile(file, buildPlate3mf({ engine, objects, blockers, settings, origin }));
       inputs.push(file);
     } else {
       for (let i = 0; i < objects.length; i++) {
@@ -535,7 +639,7 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
     let outPath: string;
     if (engine === 'orca') {
       // OrcaSlicer: JSON profiles, slice to an output folder.
-      const profiles = buildOrcaProfiles(settings, colors);
+      const profiles = official ? buildOfficialProfiles(official, settings, colors) : buildOrcaProfiles(settings, colors);
       const machinePath = path.join(tmp, 'machine.json');
       const processPath = path.join(tmp, 'process.json');
       await fs.writeFile(machinePath, JSON.stringify(profiles.machine), 'utf8');
@@ -567,6 +671,11 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
         `${machinePath};${processPath}`,
         '--load-filaments',
         filamentPath,
+        // Warnings and the reason of a failure are only in the log.
+        '--debug',
+        '4',
+        '--logfile',
+        path.join(tmp, 'orca.log'),
         ...inputs,
       ];
     } else {
@@ -578,14 +687,15 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
       args = ['--export-gcode', '--dont-arrange', '--merge', '--load', iniPath, '--output', outPath, ...inputs];
     }
     const res = await execFileP(exe, args, 300000);
+    const log = engine === 'orca' ? readOrcaLog(await readLogs(tmp)) : { warnings: [], error: '' };
     if (res.code !== 0 || !existsSync(outPath)) {
       return {
         ok: false,
-        error: `${engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer'} failed (exit ${res.code ?? '?'}). ${tail(res.stderr || res.stdout) || 'No output.'}`,
+        error: `${engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer'} failed (exit ${res.code ?? '?'}). ${log.error || tail(res.stderr || res.stdout) || 'No output.'}`,
       };
     }
     const gcode = await fs.readFile(outPath, 'utf8');
-    return { ok: true, gcode };
+    return { ok: true, gcode, warnings: log.warnings, origin };
   } finally {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }

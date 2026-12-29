@@ -52,6 +52,8 @@ export interface ViewportState {
   previewLayer: number;
   hiddenFeatures: Feature[];
   showGhost: boolean;
+  /** Show the outer wall start points. */
+  showSeams?: boolean;
   /** Print simulation is running: show the printed path up to simTime and the nozzle marker. */
   simulating: boolean;
   simTime: number;

@@ -19,6 +19,7 @@ import {
   type PrinterPreset,
 } from '../core/presets';
 import { engineForPath } from '../shared/slicer';
+import { NO_ORCA_PROFILE } from './store-orca';
 import { SIM_OFF, type AppState, type Snapshot } from './store-types';
 import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistoryStep } from './store-tools';
 import { sculptMaskedCount } from '../core/sculpt';
@@ -40,7 +41,9 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       ...(kind === 'printer'
         ? { printerPreset: id, recentPrinterPresets: addRecentPrinter(st.recentPrinterPresets, id) }
         : { materialPreset: id }),
-      settings: withLayerClamp({ ...st.settings, ...preset.patch }),
+      settings: withLayerClamp({ ...st.settings, ...(kind === 'printer' ? NO_ORCA_PROFILE : {}), ...preset.patch }),
+      // A saved printer can bring other OrcaSlicer profiles with it.
+      ...(kind === 'printer' ? { orcaOptions: null } : {}),
     }));
   };
   /** Save the current settings as a new user preset and make it the active preset. */

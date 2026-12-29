@@ -21,7 +21,7 @@ beforeEach(() => {
     selectedId: null,
     selectedIds: [] as string[],
     mode: 'model',
-    settings: { ...DEFAULT_SETTINGS },
+    settings: { ...DEFAULT_SETTINGS, engine: 'builtin' },
     tool: null,
     pending: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
     gizmoMode: 'translate',

@@ -311,6 +311,17 @@ async function run(): Promise<void> {
   if (!isolated) throw new Error('The app did not use the temporary data folder.');
   console.log(`Window: ${await evaluate<string>('`${window.innerWidth}x${window.innerHeight}`')}`);
 
+  // 0. The first start offers the slicer setup. The checks below use the built-in slicer: it needs no download.
+  const setupOpen = await poll(() => evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Set up slicing"]')`), 4000);
+  check(!!setupOpen, 'first start opens the slicer setup');
+  const setupModal = await evaluate<any>(`window.__t.modal()`);
+  check(!!setupModal && setupModal.bodyScrollW <= setupModal.bodyClientW + 1 && setupModal.bottom <= setupModal.vh, 'slicer setup fits the window', JSON.stringify(setupModal));
+  await shot('00-slicer-setup.png');
+  await evaluate(`window.__t.click('Use the built-in slicer')`);
+  await sleep(150);
+  const afterSetup = await evaluate<{ open: boolean; engine: string }>(`({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`);
+  check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
+
   // 1. Slice a default box.
   const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {
     const st = window.__store.getState();

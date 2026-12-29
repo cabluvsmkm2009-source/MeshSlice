@@ -450,6 +450,8 @@ export interface PrintSettings {
   layerChangeGcode: string;
   /** Pause once when the print reaches this height in mm. 0 = off. */
   pauseAtZ: number;
+  /** External slicers: give each model color its own filament. Off = unpainted models share one filament; paint always keeps its colors. */
+  objectColors: boolean;
   /** Prime tower (built-in engine): print a small tower after each tool change to clear the old color. */
   primeTower: boolean;
   /** Per-extruder nozzle temperatures (°C). Empty uses Nozzle temp for every tool. */
@@ -467,6 +469,13 @@ export interface PrintSettings {
   // Engine
   engine: SliceEngine;
   externalPath: string;
+  /** OrcaSlicer's own profiles picked for this print. Empty = send MeshSlice's settings on their own. */
+  orcaVendor: string;
+  orcaMachine: string;
+  orcaProcess: string;
+  orcaFilament: string;
+  /** Settings as they were when the profiles were picked (JSON), so only later changes replace profile values. */
+  orcaBase: string;
 }
 
 export const DEFAULT_SETTINGS: PrintSettings = {
@@ -565,6 +574,7 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   endGcode: DEFAULT_END_GCODE,
   layerChangeGcode: '',
   pauseAtZ: 0,
+  objectColors: false,
   primeTower: false,
   extruderTemps: [],
   extruderFlows: [],
@@ -572,6 +582,11 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   purgeLength: 0,
   oozeControl: false,
   printSequence: 'by-layer',
-  engine: 'builtin',
+  engine: 'orca',
   externalPath: '',
+  orcaVendor: '',
+  orcaMachine: '',
+  orcaProcess: '',
+  orcaFilament: '',
+  orcaBase: '',
 };

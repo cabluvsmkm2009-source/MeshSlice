@@ -216,12 +216,17 @@ describe('external slicer paint', () => {
       writable: true,
     });
     try {
-      useStore.getState().setSettings({ engine: 'orca' });
+      useStore.getState().setSettings({ engine: 'orca', objectColors: false });
+      await useStore.getState().sliceNow();
+      expect(useStore.getState().notice?.text ?? '').toContain('print in one filament');
+      useStore.getState().setSettings({ objectColors: true });
       await useStore.getState().sliceNow();
     } finally {
       delete (globalThis as { window?: unknown }).window;
     }
-    expect(calls[0].objects.map((o) => o.color)).toEqual(['#0000ff', '#00ff00']);
+    // By default unpainted models share one filament; the option gives each color its own.
+    expect(calls[0].objects.map((o) => o.color)).toEqual(['#0000ff', '#0000ff']);
+    expect(calls[1].objects.map((o) => o.color)).toEqual(['#0000ff', '#00ff00']);
     expect(useStore.getState().notice?.kind).toBe('info');
     expect(useStore.getState().notice?.text).toContain('one filament per color');
   });

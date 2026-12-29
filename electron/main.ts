@@ -301,6 +301,10 @@ function buildAppMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// Computers without a usable graphics card (remote desktops, virtual machines, old drivers) draw the 3D view in
+// software. Chromium calls this unsafe for web pages from strangers; this window only shows our own page.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+
 app.whenReady().then(() => {
   // Windows uses this id for desktop notifications from the background.
   app.setAppUserModelId('com.meshslice.app');

@@ -606,8 +606,9 @@ export function createToolsActions(c: StoreApi): Pick<
       } else {
         [posSide, negSide] = world.splitByPlane([normal.x, normal.y, normal.z], offset);
       }
-      const hasPos = !posSide.isEmpty();
-      const hasNeg = !negSide.isEmpty();
+      // Rounding can leave a sliver when the plane lies on a face. Less than 0.001 mm³ is no part.
+      const hasPos = posSide.volume() > 1e-3;
+      const hasNeg = negSide.volume() > 1e-3;
       if (!hasPos && !hasNeg) {
         set({ notice: { kind: 'error', text: 'The plane misses the object.' } });
         return;

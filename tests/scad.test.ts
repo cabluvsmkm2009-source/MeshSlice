@@ -128,7 +128,8 @@ describe('OpenSCAD parameters', () => {
   });
 });
 
-describe('OpenSCAD program in the main process', () => {
+// The stand-in for OpenSCAD is a shell script.
+describe.skipIf(process.platform === 'win32')('OpenSCAD program in the main process', () => {
   test('finds OpenSCAD on PATH and reads its version', async () => {
     const dir = tmpDir();
     const exe = fakeOpenScad(dir, { version: '2021.01' });

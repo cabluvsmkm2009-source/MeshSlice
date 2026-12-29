@@ -1252,6 +1252,13 @@ select {
   font-size: 10.5px;
 }
 
+.viewport-failed {
+  max-width: 420px;
+  margin: 20vh auto 0;
+  padding: 0 20px;
+  text-align: center;
+}
+
 .viewport {
   position: absolute;
   inset: 0;

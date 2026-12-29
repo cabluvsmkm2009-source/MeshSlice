@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore, type AppState } from '../store';
 import { Viewport3D } from '../viewport/Viewport3D';
-import type { ViewportState } from '../viewport/types';
+import type { ViewportCallbacks, ViewportState } from '../viewport/types';
 import { setViewport } from '../viewport/instance';
 
 function snapshot(st: AppState): ViewportState {
@@ -41,11 +41,12 @@ function snapshot(st: AppState): ViewportState {
 
 export function Viewport() {
   const ref = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const vp = new Viewport3D(el, {
+    const callbacks: ViewportCallbacks = {
       onSelect: (id, additive) => useStore.getState().select(id, additive),
       onSelectMany: (ids, additive) => useStore.getState().selectMany(ids, additive),
       onSelectFaces: (objectId, faceIndices, additive) => useStore.getState().selectFaces(objectId, faceIndices, additive),
@@ -65,7 +66,16 @@ export function Viewport() {
       onDirectPick: (id, faceIndex, point, preferEdge, additive) =>
         useStore.getState().pickDirect(id, faceIndex, point, preferEdge, additive),
       onSculptPointer: (p) => useStore.getState().sculptPointer(p),
-    });
+    };
+    let vp: Viewport3D;
+    try {
+      vp = new Viewport3D(el, callbacks);
+    } catch (err) {
+      // No WebGL. Without this catch the whole window stays empty.
+      console.warn('The 3D view could not start:', err);
+      setFailed(true);
+      return;
+    }
     setViewport(vp);
     vp.sync(snapshot(useStore.getState()));
     // After an import or an add, the new object is selected: bring the view to it so it sits in the middle of the screen.
@@ -85,5 +95,13 @@ export function Viewport() {
     };
   }, []);
 
-  return <div className="viewport" ref={ref} />;
+  return (
+    <div className="viewport" ref={ref}>
+      {failed && (
+        <p className="viewport-failed" role="alert">
+          This computer cannot show the 3D view. Update the graphics driver, then start MeshSlice Studio again. Slicing, the queue and your printers still work.
+        </p>
+      )}
+    </div>
+  );
 }

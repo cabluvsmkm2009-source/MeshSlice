@@ -134,6 +134,8 @@ export class Viewport3D {
   private resizeObs: ResizeObserver;
   private animId = 0;
   private disposed = false;
+  private needsDraw = true;
+  private drawnAt = 0;
   private state: ViewportState | null = null;
 
   constructor(container: HTMLElement, callbacks: ViewportCallbacks) {
@@ -254,11 +256,22 @@ export class Viewport3D {
     const tick = () => {
       if (this.disposed) return;
       this.animId = requestAnimationFrame(tick);
-      this.orbit.update();
+      const now = performance.now();
+      // Drawing costs a lot without a fast graphics card, so a still picture is drawn once a second only.
+      if (!this.orbit.update() && !this.needsDraw && now - this.drawnAt < 1000) return;
+      this.needsDraw = false;
+      this.drawnAt = now;
       this.renderer.render(this.scene, this.camera);
     };
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const) dom.addEventListener(type, this.redraw, { passive: true });
+    this.gizmo.addEventListener('change', this.redraw);
+    this.orbit.addEventListener('change', this.redraw);
     tick();
   }
+
+  private redraw = (): void => {
+    this.needsDraw = true;
+  };
 
   private meshOf: MeshLookup = (id) => this.meshes.get(id)?.mesh;
 
@@ -677,6 +690,7 @@ export class Viewport3D {
   }
 
   private resize(): void {
+    this.needsDraw = true;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h, false);
@@ -759,6 +773,7 @@ export class Viewport3D {
   // -------------------------------------------------------------------------
 
   sync(state: ViewportState): void {
+    this.needsDraw = true;
     this.state = state;
     if (state.bedX !== this.bedX || state.bedY !== this.bedY) {
       this.buildPlate(state.bedX, state.bedY);

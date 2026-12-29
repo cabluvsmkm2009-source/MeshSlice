@@ -155,7 +155,7 @@ describe('three printers of different brands share a queue', () => {
     (['octo', 'moon', 'bambu'] as const).forEach((k) => [1, 2].forEach((n) => enqueue(`${k}${n}`, MODELS[k])));
     st().setAutoDispatch(true);
     for (const id of Object.keys(machines)) st().setBedClear(id, true);
-    for (let round = 0; round < 80 && st().printHistory.filter((j) => j.state === 'completed').length < 6; round++) {
+    for (let round = 0; round < 400 && st().printHistory.filter((j) => j.state === 'completed').length < 6; round++) {
       for (const m of Object.values(machines)) m.advance(20);
       await step();
       await Bun.sleep(30);

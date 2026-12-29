@@ -53,9 +53,9 @@ export function electronArgs(port: number, userData: string): string[] {
       : [];
   // Real macOS keychain access can stop on a permission window, for example after an Electron update.
   const macFlags = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
-  // GitHub's Windows computers have no graphics card.
-  const windowsFlags = process.platform === 'win32' && process.env.CI ? ['--enable-unsafe-swiftshader'] : [];
-  return [...linuxFlags, ...macFlags, ...windowsFlags, ...(PACKAGED_APP ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  // Extra Chromium flags, for example --disable-gpu to check a computer without a graphics card.
+  const extra = (process.env.MESHSLICE_FLAGS ?? '').split(' ').filter(Boolean);
+  return [...linuxFlags, ...macFlags, ...extra, ...(PACKAGED_APP ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
 }
 
 /** Stop the app process: SIGTERM first, SIGKILL after 5 seconds. */

@@ -16,7 +16,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb zip unzip p7zip-full
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      - run: bun run test
       - run: bun run build
       - name: Smoke test the built app under Xvfb
         run: xvfb-run -a bun run smoke -- --no-build
@@ -59,7 +59,7 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run build
-      - run: bun test
+      - run: bun run test
         if: ${{ !cancelled() }}
       - run: bun run smoke -- --no-build
         if: ${{ !cancelled() }}
@@ -109,7 +109,7 @@ jobs:
       - name: Install on Linux
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb
+          sudo apt-get update && sudo apt-get install -y xvfb libopengl0
           sh "$(find packages -name '*.run' | head -1)"
           echo "MESHSLICE_APP=$HOME/.local/share/MeshSlice/meshslice" >> "$GITHUB_ENV"
           echo "SCREEN=xvfb-run -a" >> "$GITHUB_ENV"

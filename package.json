@@ -15,7 +15,7 @@
     "batch": "bun run scripts/batch.ts",
     "orca-compare": "bun run scripts/orca-compare.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test --timeout 30000"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",

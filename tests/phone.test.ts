@@ -17,7 +17,7 @@ async function setup(patch: Partial<PhoneHost> = {}) {
   const calls: string[] = [];
   const host: PhoneHost = {
     file: path.join(dir, 'phone.json'),
-    codec: { available: () => true, encrypt: (t) => Buffer.from(t).toString('hex'), decrypt: (d) => Buffer.from(d, 'hex').toString() },
+    codec: { available: async () => true, encrypt: async (t) => Buffer.from(t).toString('hex'), decrypt: async (d) => Buffer.from(d, 'hex').toString() },
     act: async (cfg, action) => (calls.push(`${cfg.id}:${action}`), { ok: true }),
     camera: async () => (calls.push('camera'), { ok: true, dataUrl: 'data:image/png;base64,AAEC' }),
     changed: (id) => void calls.push(`changed:${id}`),

@@ -637,7 +637,11 @@ async function run(): Promise<void> {
   const broken = await poll(
     () =>
       evaluate<BrokenWebcam>(readBrokenWebcam).then((r) =>
-        /did not load/i.test(r.text) && !r.imgs.some((i: any) => i.alt.includes('live')) ? r : false,
+        /did not load/i.test(r.text) &&
+        !r.imgs.some((i: any) => i.alt.includes('live')) &&
+        r.imgs.some((i: any) => i.alt.includes('snapshot') && i.naturalW > 0)
+          ? r
+          : false,
       ),
     6000,
   );

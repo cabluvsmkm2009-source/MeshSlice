@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -117,9 +118,9 @@ let quitting = false;
 // Tokens are encrypted by the OS keychain before they reach the disk. On Linux the
 // basic_text backend is refused because it is not a real keyring.
 const secretCodec: SecretCodec = {
-  available: () => {
+  available: async () => {
     try {
-      if (!safeStorage.isEncryptionAvailable()) return false;
+      if (!(await safeStorage.isAsyncEncryptionAvailable())) return false;
       if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
         const backend = safeStorage.getSelectedStorageBackend();
         if (backend === 'basic_text' || backend === 'unknown') return false;
@@ -129,10 +130,10 @@ const secretCodec: SecretCodec = {
       return false;
     }
   },
-  encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
-  decrypt: (data) => {
+  encrypt: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+  decrypt: async (data) => {
     try {
-      return safeStorage.decryptString(Buffer.from(data, 'base64'));
+      return (await safeStorage.decryptStringAsync(Buffer.from(data, 'base64'))).result;
     } catch {
       return null;
     }
@@ -339,6 +340,16 @@ function sha256File(filePath: string): Promise<string> {
   });
 }
 
+// Electron opens file dialogs in Downloads unless told otherwise, so remember the last folder used.
+let lastOpenDir: string | undefined;
+
+async function showOpen(win: BrowserWindow | null, options: OpenDialogOptions): Promise<OpenDialogReturnValue> {
+  const opts = { defaultPath: lastOpenDir, ...options };
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  if (!res.canceled && res.filePaths.length > 0) lastOpenDir = path.dirname(res.filePaths[0]);
+  return res;
+}
+
 async function readOpenedFiles(paths: string[]): Promise<OpenedFile[]> {
   const files: OpenedFile[] = [];
   for (const p of paths) {
@@ -368,7 +379,7 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:openModels', async (): Promise<OpenedFile[]> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Import models or SVG',
       properties: ['openFile', 'multiSelections'],
       filters: [
@@ -387,7 +398,7 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:openGcode', async (): Promise<OpenedFile[]> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Open G-code',
       properties: ['openFile', 'multiSelections'],
       filters: [
@@ -401,7 +412,7 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:openSvg', async (): Promise<OpenedFile[]> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Import SVG logo',
       properties: ['openFile'],
       filters: [{ name: 'SVG logo', extensions: ['svg'] }],
@@ -412,7 +423,7 @@ function registerIpc(): void {
 
   ipcMain.handle('dialog:openScad', async (): Promise<OpenedFile[]> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Open OpenSCAD file',
       properties: ['openFile'],
       filters: [{ name: 'OpenSCAD', extensions: ['scad'] }],
@@ -480,7 +491,7 @@ function registerIpc(): void {
     'dialog:saveFiles',
     async (_e, _defaultName: string, files: ExportFile[]): Promise<SaveFilesResult | null> => {
       const win = BrowserWindow.getFocusedWindow();
-      const res = await dialog.showOpenDialog(win ?? undefined!, {
+      const res = await showOpen(win, {
         title: 'Choose a folder for the exported files',
         properties: ['openDirectory', 'createDirectory'],
       });
@@ -526,7 +537,7 @@ function registerIpc(): void {
 
   ipcMain.handle('project:open', async (): Promise<OpenedProject | null> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Open project',
       properties: ['openFile'],
       filters: [{ name: 'MeshSlice Studio project', extensions: ['meshslice', 'json'] }],
@@ -559,7 +570,7 @@ function registerIpc(): void {
 
   ipcMain.handle('settings:import', async (): Promise<OpenedProject | null> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Import slicer profile',
       properties: ['openFile'],
       filters: [{ name: 'Slicer profile', extensions: ['ini', 'json'] }],
@@ -684,7 +695,7 @@ function registerIpc(): void {
 
   ipcMain.handle('font:open', async (): Promise<FontFile | null> => {
     const win = BrowserWindow.getFocusedWindow();
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+    const res = await showOpen(win, {
       title: 'Add font',
       properties: ['openFile'],
       filters: [

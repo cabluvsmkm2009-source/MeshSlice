@@ -72,7 +72,7 @@ export class PhoneServer {
   async restore(): Promise<void> {
     try {
       const saved = JSON.parse(await fs.readFile(this.host.file, 'utf8')) as { on?: boolean; key?: string };
-      if (typeof saved.key === 'string' && this.host.codec.available()) this.key = this.host.codec.decrypt(saved.key) ?? '';
+      if (typeof saved.key === 'string' && (await this.host.codec.available())) this.key = (await this.host.codec.decrypt(saved.key)) ?? '';
       if (saved.on === true) await this.listen();
     } catch {
       // Never turned on.
@@ -118,7 +118,7 @@ export class PhoneServer {
 
   private async save(): Promise<void> {
     // Without a keychain the key is not written, and the next start makes a new link.
-    const key = this.key && this.host.codec.available() ? this.host.codec.encrypt(this.key) : '';
+    const key = this.key && (await this.host.codec.available()) ? await this.host.codec.encrypt(this.key) : '';
     await fs.writeFile(this.host.file, JSON.stringify({ on: !!this.server, key }), { mode: 0o600 }).catch(() => undefined);
   }
 

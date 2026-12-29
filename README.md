@@ -27,6 +27,7 @@ bun run build      # renderer -> dist/, Electron main -> dist-electron/
 bun run start      # open the built app
 bun run smoke      # build, start the app, add a box, slice, check the result, clean up
 bun run ui-check   # build, start with mock printers and cameras, check Farm and Print UI
+bun run path-check # build, run the whole path on simulated printers, then break things on purpose
 bun run batch -- --help   # headless batch slicer (built-in engine, no window)
 bun run dev        # Vite dev server + Electron with hot reload
 bun test           # tests: geometry, slicing, project files and store
@@ -41,6 +42,10 @@ bun run typecheck
 
 `bun run ui-check` runs the Farm and Print UI checks against a local mock server for OctoPrint, Moonraker, PrusaLink, snapshot images and MJPEG live streams. It uses a temporary data folder and checks printer setup, Farm and Print layout, queue actions and auto-dispatch, history Retry, locked controls, live-stream errors/timeout/Refresh, row fit, library delete protection and local token storage. It exits with code 1 if a check fails. Add `-- --keep-shots` to keep the screenshots in a temporary folder, or `-- --shots <dir>` to keep them in a folder you choose. CI runs the check under Xvfb and uploads the screenshots if it fails. It uses mock printers and cameras, not real hardware.
 
+`bun run path-check` goes the whole path with three simulated printers of different brands: import (bad files too) and repair, slice, queue, send, watch, pause and stop. Then it breaks things on purpose: a lost connection, an upload cut in the middle, the app killed during a print and while it sends a file, and a full disk (macOS only). Add `-- --slicer <program>` to slice with your own OrcaSlicer, or `-- --download-orca` to get OrcaSlicer through the setup window first, as a new user does (about 400 MB, into a temporary folder). No real printer is used.
+
+All three live checks can test a packaged or installed app: set `MESHSLICE_APP` to its program file. Add `-- --no-build` to use the files that are already built.
+
 ## Builds for Windows, Linux and macOS
 
 ```bash
@@ -48,7 +53,7 @@ bun run build
 bun run package    # -> release/: zips, linux-x64.tar.gz, linux-x64.run, win-x64-setup.exe, mac-*.dmg, latest.json
 ```
 
-GitHub Actions runs the checks on every push and pull request (`.github/workflows/ci.yml`): typecheck, tests, build, smoke, the Farm and Print UI check and package on Linux. The project is MIT licensed; see `LICENSE`.
+GitHub Actions runs the checks on every push and pull request (`.github/workflows/ci.yml`): typecheck, tests, build, the three live checks and package on Linux; tests and live checks on Windows, Apple Silicon and Intel Macs; and the live checks on the app as installed by the Windows and Linux installers, with a fresh OrcaSlicer download. The project is MIT licensed; see `LICENSE`.
 
 `bun run package` runs on macOS or Linux. It downloads the official Electron archive for the target (cached in `~/Library/Caches/meshslice-electron-dist` on macOS, `~/.cache/meshslice-electron-dist` on Linux), adds the built app to it, and zips the folder. It also makes a Windows installer with NSIS (NSIS is downloaded and cached too) and a Linux self-extracting installer. On macOS it also makes `MeshSlice Studio.app` for Apple Silicon (arm64) and Intel (x64), as a dmg and a zip, with a local ad-hoc signature only. The builds are not signed with a developer certificate.
 
@@ -224,7 +229,9 @@ Run this with each printer on your network. A mock server is not a real printer.
 - **Save** (File › Save project…) writes the plate objects (mesh, position, turn, size, visibility, per-object settings, blocker flag, paint) and all settings to one `.meshslice` file (JSON with base64 STL meshes). When gzip makes the file smaller, MeshSlice Studio writes gzip-compressed data; plain JSON `.meshslice` files from older builds still open. Compression reduces disk size, not the decoded mesh size in memory.
 - **Open** (File › Open project…) reads that file back. Objects and settings are restored, and the preview is cleared until the next slice.
 - Recent projects are listed in the top bar. MeshSlice Studio warns before unsaved work is lost when you open another project or close the window.
-- Crash recovery: while the plate has unsaved changes, MeshSlice Studio writes a copy of the plate, all plates and the settings to `recovery.meshslice` in the app data folder, 2.5 seconds after the last change. The write is atomic (temp file, then rename). A failed write shows one notice and never interrupts work. File operations run in call order, so a save, open, discard or clean close always removes the copy, even while a background write is still running. If the app closed unexpectedly, the next start shows **Recover unsaved work?** with the save time, project name and object count. **Recover work** restores everything and keeps it marked as unsaved; **Discard** deletes the copy. A normal save, opening another project, or closing with "Close without saving" removes the copy.
+- After a crash: the queue, history and settings are written to disk at once. A print that was running stays open in the history, and its printer tells how it ended. If it ended while the app was closed, its filament is still taken off the spool, but the bed always needs a person's confirmation. A queued job that was being sent comes back to the queue with a note to check the printer first, and does not start by itself.
+- Saving over a project or export never damages the earlier file: the new one is complete before it takes its place. A full disk gives a clear message.
+- Crash recovery: while the plate has unsaved changes, MeshSlice Studio writes a copy of the plate, all plates and the settings to `recovery.meshslice` in the app data folder, 2.5 seconds after the last change, and at least every 10 seconds while you work without a pause. The write is atomic (temp file, then rename). A failed write shows one notice and never interrupts work. File operations run in call order, so a save, open, discard or clean close always removes the copy, even while a background write is still running. If the app closed unexpectedly, the next start shows **Recover unsaved work?** with the save time, project name and object count. **Recover work** restores everything and keeps it marked as unsaved; **Discard** deletes the copy. A normal save, opening another project, or closing with "Close without saving" removes the copy.
 
 **Built-in engine notes (v0.2)**
 

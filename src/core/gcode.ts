@@ -43,8 +43,10 @@ export const TEMPLATE_PLACEHOLDERS: string[] = TEMPLATE_VARS.map((v) => `{${v}}`
  * profile names that map to MeshSlice settings (temperature and bed lists have one entry).
  */
 export function templateValues(s: PrintSettings): TemplateValues {
+  const firstTemp = Math.round(s.extruderTemps[0] ?? s.nozzleTemp);
+  const firstFlow = s.extruderFlows[0] ?? s.flow;
   return {
-    nozzle_temp: String(Math.round(s.nozzleTemp)),
+    nozzle_temp: String(firstTemp),
     bed_temp: String(Math.round(s.bedTemp)),
     bed_x: String(s.bedX),
     bed_y: String(s.bedY),
@@ -54,16 +56,16 @@ export function templateValues(s: PrintSettings): TemplateValues {
     line_width: s.lineWidth,
     nozzle: String(s.nozzle),
     filament_diameter: String(s.filamentDiameter),
-    flow: s.flow,
+    flow: firstFlow,
     travel_speed: s.travelSpeed,
     zhop: s.zHop,
     // PrusaSlicer profile names for the values MeshSlice keeps in its settings.
     nozzle_diameter: s.nozzle,
-    first_layer_temperature: [Math.round(s.nozzleTemp)],
+    first_layer_temperature: [firstTemp],
     first_layer_bed_temperature: [Math.round(s.bedTemp)],
     print_bed_max: [s.bedX, s.bedY],
     print_bed_min: [0, 0],
-    retract_length: [s.retractLength],
+    retract_length: [s.extruderRetractions[0] ?? s.retractLength],
     initial_tool: 0,
     tool_count: 1,
     is_extruder_used: [true],
@@ -76,15 +78,19 @@ export function templateValues(s: PrintSettings): TemplateValues {
  */
 export function toolTemplateValues(s: PrintSettings, toolCount: number): TemplateValues {
   const n = Math.max(8, toolCount);
-  const temp = Math.round(s.nozzleTemp);
   const bed = Math.round(s.bedTemp);
+  const tempAt = (i: number) => Math.round(s.extruderTemps[i] ?? s.nozzleTemp);
+  const retractAt = (i: number) => s.extruderRetractions[i] ?? s.retractLength;
   return {
+    nozzle_temp: String(tempAt(0)),
+    flow: s.extruderFlows[0] ?? s.flow,
     tool_count: toolCount,
     initial_tool: 0,
     is_extruder_used: Array.from({ length: n }, (_, i) => i < toolCount),
-    first_layer_temperature: Array.from({ length: n }, () => temp),
+    first_layer_temperature: Array.from({ length: n }, (_, i) => tempAt(i)),
     first_layer_bed_temperature: Array.from({ length: n }, () => bed),
     nozzle_diameter: Array.from({ length: n }, () => s.nozzle),
+    retract_length: Array.from({ length: n }, (_, i) => retractAt(i)),
   };
 }
 
@@ -208,6 +214,8 @@ export class GcodeWriter {
   travelMm = 0;
   timeSec = 0;
   accel = 3000;
+  /** Per-tool retraction length for travels. Missing uses the print setting. */
+  toolRetract: number | null = null;
   /** Last extrusion segment, for wipe-on-retraction. */
   private lastSeg: { sx: number; sy: number; ex: number; ey: number; len: number } | null = null;
 
@@ -230,8 +238,10 @@ export class GcodeWriter {
     this.z = z;
   }
 
-  retract(s: PrintSettings): void {
-    if (!s.retract || this.retracted) return;
+  retract(s: PrintSettings, length?: number, force = false): void {
+    if ((!s.retract && !force) || this.retracted) return;
+    const len = length ?? this.toolRetract ?? s.retractLength;
+    if (len <= 0) return;
     const seg = this.lastSeg;
     const onEnd = seg !== null && Math.hypot(this.x - seg.ex, this.y - seg.ey) < 1e-6;
     const wipe = s.wipeOnRetract && onEnd && s.wipeDistance > 0 ? Math.min(s.wipeDistance, seg.len) : 0;
@@ -240,22 +250,27 @@ export class GcodeWriter {
       const uy = (seg.sy - seg.ey) / seg.len;
       const nx = seg.ex + ux * wipe;
       const ny = seg.ey + uy * wipe;
-      this.lines.push(`G1 X${f3(nx)} Y${f3(ny)} E${f5(-s.retractLength)}${this.feed(s.retractSpeed * 60)}`);
+      this.lines.push(`G1 X${f3(nx)} Y${f3(ny)} E${f5(-len)}${this.feed(s.retractSpeed * 60)}`);
       this.x = nx;
       this.y = ny;
       this.timeSec += moveTime(wipe, s.retractSpeed, this.accel);
     } else {
-      this.lines.push(`G1 E${f5(-s.retractLength)}${this.feed(s.retractSpeed * 60)}`);
-      this.timeSec += moveTime(s.retractLength, s.retractSpeed, this.accel);
+      this.lines.push(`G1 E${f5(-len)}${this.feed(s.retractSpeed * 60)}`);
+      this.timeSec += moveTime(len, s.retractSpeed, this.accel);
     }
     this.retracted = true;
   }
 
-  unretract(s: PrintSettings): void {
-    if (!s.retract || !this.retracted) return;
-    this.lines.push(`G1 E${f5(s.retractLength)}${this.feed(s.retractSpeed * 60)}`);
+  unretract(s: PrintSettings, length?: number, force = false): void {
+    if ((!s.retract && !force) || !this.retracted) return;
+    const len = length ?? this.toolRetract ?? s.retractLength;
+    if (len <= 0) {
+      this.retracted = false;
+      return;
+    }
+    this.lines.push(`G1 E${f5(len)}${this.feed(s.retractSpeed * 60)}`);
     this.retracted = false;
-    this.timeSec += moveTime(s.retractLength, s.retractSpeed, this.accel);
+    this.timeSec += moveTime(len, s.retractSpeed, this.accel);
   }
 
   /** Move back along the last extrusion line without changing E (wipe before travel). */
@@ -299,6 +314,27 @@ export class GcodeWriter {
     this.y = y;
     this.travelMm += dist;
     this.timeSec += moveTime(dist, s.travelSpeed, this.accel);
+  }
+
+  /**
+   * Travel to (x, y) at a height that clears finished objects, then lower to z.
+   * Used at the start of each object in one-object-at-a-time printing.
+   */
+  safeTravelTo(x: number, y: number, z: number, clearZ: number, s: PrintSettings, length?: number): void {
+    const len = length ?? this.toolRetract ?? s.retractLength;
+    this.retract({ ...s, retract: true }, len, true);
+    const high = Math.max(clearZ, z, this.z);
+    if (this.z < high - 1e-6) this.setZ(high, s.travelSpeed * 60);
+    const dist = Math.hypot(x - this.x, y - this.y);
+    if (dist >= 0.005) {
+      this.lines.push(`G0 X${f3(x)} Y${f3(y)}${this.feed(s.travelSpeed * 60)}`);
+      this.x = x;
+      this.y = y;
+      this.travelMm += dist;
+      this.timeSec += moveTime(dist, s.travelSpeed, this.accel);
+    }
+    if (Math.abs(this.z - z) > 1e-6) this.setZ(z, s.travelSpeed * 60);
+    this.unretract({ ...s, retract: true }, len, true);
   }
 
   /** Extrude straight from the current position to (x, y). */

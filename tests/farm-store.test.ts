@@ -1,0 +1,378 @@
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { useStore } from '../src/renderer/store';
+import { DEFAULT_SETTINGS } from '../src/core/types';
+import { MAX_HISTORY, loadStoredState, saveStoredState, setLegacyTokenPageStorage } from '../src/renderer/persist';
+import type { LibraryFile, PrinterConfig, PrinterStatus } from '../src/shared/api';
+import type { PrintJob } from '../src/shared/print';
+
+function status(state: PrinterStatus['state'], progress = 0): PrinterStatus {
+  return {
+    state,
+    stateText: state,
+    fileName: '',
+    progress,
+    layer: null,
+    layers: null,
+    nozzleTemp: state === 'offline' ? null : 210,
+    nozzleTarget: 210,
+    bedTemp: state === 'offline' ? null : 60,
+    bedTarget: 60,
+    timeElapsed: null,
+    timeRemaining: null,
+    ...(state === 'offline' ? { error: 'No answer' } : {}),
+  };
+}
+
+describe('print farm store actions', () => {
+  let statuses: Record<string, PrinterStatus> = {};
+  let library: Map<string, { gcode: string; file: LibraryFile }> = new Map();
+  const calls: string[] = [];
+  let printResult = { ok: true as boolean, error: undefined as string | undefined };
+  let controlResult = { ok: true as boolean, error: undefined as string | undefined };
+  let fileSeq = 0;
+
+  const printers = (): PrinterConfig[] => [
+    { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: 'k' },
+    { id: 'p2', name: 'Two', kind: 'moonraker', url: 'http://two', apiKey: '' },
+  ];
+
+  beforeEach(() => {
+    calls.length = 0;
+    statuses = { p1: status('idle'), p2: status('idle') };
+    library = new Map();
+    printResult = { ok: true, error: undefined };
+    controlResult = { ok: true, error: undefined };
+    fileSeq = 0;
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        api: {
+          printerStatus: async (cfg: PrinterConfig) => {
+            calls.push(`status:${cfg.id}`);
+            return statuses[cfg.id] ?? status('offline');
+          },
+          printerPrint: async (cfg: PrinterConfig, name: string, gcode: string) => {
+            calls.push(`print:${cfg.id}:${name}`);
+            if (printResult.ok) {
+              library.set(`last_${cfg.id}`, {
+                gcode,
+                file: { id: `last_${cfg.id}`, name, savedAt: Date.now(), size: gcode.length, grams: null, cost: null },
+              });
+            }
+            return printResult;
+          },
+          printerAction: async (cfg: PrinterConfig, action: string) => {
+            calls.push(`action:${cfg.id}:${action}`);
+            return { ok: true };
+          },
+          printerControl: async (cfg: PrinterConfig, control: { type: string }) => {
+            calls.push(`control:${cfg.id}:${control.type}`);
+            return controlResult;
+          },
+          librarySave: async (name: string, gcode: string, grams: number | null, cost: number | null) => {
+            const id = `file_${++fileSeq}`;
+            const file: LibraryFile = { id, name, savedAt: Date.now(), size: gcode.length, grams, cost };
+            library.set(id, { gcode, file });
+            calls.push(`save:${id}`);
+            return { ok: true, file };
+          },
+          libraryRead: async (id: string) => {
+            const item = library.get(id);
+            if (!item) return { ok: false, error: 'Not found.' };
+            calls.push(`read:${id}`);
+            return { ok: true, gcode: item.gcode, file: item.file };
+          },
+          libraryList: async () => ({
+            ok: true,
+            files: [...library.values()].map((x) => x.file).filter((f) => f.id.startsWith('file_')),
+          }),
+          libraryDelete: async (id: string) => {
+            library.delete(id);
+            calls.push(`delete:${id}`);
+          },
+          printerWebcam: async () => ({ ok: false, error: 'No camera.' }),
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    useStore.setState({
+      objects: [],
+      selectedIds: [],
+      settings: { ...DEFAULT_SETTINGS },
+      gcode: 'G28\n; total filament used [g] = 10\n',
+      sliceStats: null,
+      sliceSource: null,
+      busy: false,
+      busyText: '',
+      notice: null,
+      projectName: 'farm',
+      activePlateName: 'Plate 1',
+      printers: printers(),
+      activePrinterId: 'p1',
+      printerStatuses: {},
+      printQueue: [],
+      autoDispatch: false,
+      printLibrary: [],
+      printAlerts: {},
+      printHistory: [],
+      printStatus: null,
+      printWatching: false,
+      filamentPricePerKg: 20,
+    });
+  });
+
+  afterEach(() => {
+    const st = useStore.getState();
+    useStore.setState({
+      printStatus: st.printStatus ? { ...st.printStatus, state: 'idle' } : null,
+      printHistory: st.printHistory.map((j) => (j.state === 'printing' ? { ...j, state: 'cancelled' } : j)),
+      printWatching: false,
+      autoDispatch: false,
+    });
+    useStore.getState().stopPrintWatch();
+  });
+
+  afterAll(() => {
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  test('status polling covers every printer and keeps a map for the farm view', async () => {
+    statuses = { p1: status('printing', 30), p2: status('idle') };
+    await useStore.getState().refreshPrinterStatus();
+    expect(calls).toContain('status:p1');
+    expect(calls).toContain('status:p2');
+    expect(useStore.getState().printerStatuses.p1.state).toBe('printing');
+    expect(useStore.getState().printerStatuses.p2.state).toBe('idle');
+    expect(useStore.getState().printStatus?.state).toBe('printing');
+  });
+
+  test('a non-active printer error raises a built-in watchdog alert', async () => {
+    statuses = { p1: status('idle'), p2: { ...status('error'), error: 'Heater failure' } };
+    await useStore.getState().refreshPrinterStatus();
+    expect(useStore.getState().printAlerts.p2).toContain('Heater failure');
+    expect(useStore.getState().notice?.text).toContain('Built-in check');
+    statuses.p2 = status('idle');
+    await useStore.getState().refreshPrinterStatus();
+    expect(useStore.getState().printAlerts.p2).toBeUndefined();
+  });
+
+  test('queue saves the plate in the library and dispatches to an idle printer', async () => {
+    statuses = { p1: status('printing', 50), p2: status('idle') };
+    await useStore.getState().refreshPrinterStatus();
+    useStore.setState({ printStatus: { ...status('idle'), state: 'idle' } });
+    // The first job can use any idle printer, which is p2 while p1 is busy.
+    await useStore.getState().enqueueCurrent('');
+    expect(useStore.getState().printQueue.length).toBe(1);
+    expect(useStore.getState().printLibrary.length).toBe(1);
+    const queued = useStore.getState().printQueue[0];
+    expect(queued.fileId).toBe('file_1');
+    expect(calls).toContain('save:file_1');
+    calls.length = 0;
+    await useStore.getState().dispatchQueueJob(queued.id);
+    expect(useStore.getState().printQueue.length).toBe(0);
+    expect(calls).toContain('read:file_1');
+    expect(calls).toContain('print:p2:farm-Plate 1.gcode');
+    const job = useStore.getState().printHistory[0];
+    expect(job.state).toBe('printing');
+    expect(job.printerId).toBe('p2');
+    expect(job.fileId).toBe('file_1');
+  });
+
+  test('a queued job for a busy printer waits and a failed job returns to the queue', async () => {
+    statuses = { p1: status('idle'), p2: status('idle') };
+    await useStore.getState().refreshPrinterStatus();
+    await useStore.getState().enqueueCurrent('p1');
+    const job = useStore.getState().printQueue[0];
+    statuses.p1 = status('printing', 20);
+    await useStore.getState().refreshPrinterStatus();
+    calls.length = 0;
+    printResult = { ok: false, error: 'SD card full.' };
+    await useStore.getState().dispatchQueueJob(job.id);
+    expect(calls.filter((c) => c.startsWith('print:'))).toEqual([]);
+    expect(useStore.getState().printQueue[0].id).toBe(job.id);
+    printResult = { ok: true, error: undefined };
+    await useStore.getState().dispatchQueueJob(job.id);
+    // Still busy: manual start refuses and keeps it queued.
+    expect(useStore.getState().printQueue.length).toBe(1);
+    expect(useStore.getState().notice?.text).toContain('not idle');
+  });
+
+  test('auto dispatch sends a queued job when its printer becomes idle', async () => {
+    statuses = { p1: status('printing', 40), p2: status('offline') };
+    useStore.setState({ autoDispatch: true });
+    await useStore.getState().enqueueCurrent('p1');
+    expect(useStore.getState().printQueue.length).toBe(1);
+    statuses.p1 = status('idle');
+    await useStore.getState().refreshPrinterStatus();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(useStore.getState().printQueue.length).toBe(0);
+    expect(calls).toContain('print:p1:farm-Plate 1.gcode');
+  });
+
+  test('retry from history sends the saved library G-code again', async () => {
+    await useStore.getState().enqueueCurrent('p2');
+    const queued = useStore.getState().printQueue[0];
+    await useStore.getState().dispatchQueueJob(queued.id);
+    const old = useStore.getState().printHistory[0];
+    useStore.setState({ printHistory: [{ ...old, state: 'error', endedAt: Date.now() }] });
+    calls.length = 0;
+    await useStore.getState().retryPrint(old.id);
+    expect(calls).toContain(`read:${queued.fileId}`);
+    expect(calls).toContain('print:p2:farm-Plate 1.gcode');
+    expect(useStore.getState().printHistory.length).toBe(2);
+    expect(useStore.getState().printHistory[0].fileId).toBe(queued.fileId);
+  });
+
+  test('retry without a library file gives a clear error', async () => {
+    const old: PrintJob = {
+      id: 'old',
+      printerId: 'p1',
+      printerName: 'One',
+      fileName: 'old.gcode',
+      startedAt: 1,
+      endedAt: 2,
+      state: 'error',
+      grams: 1,
+      cost: 0.1,
+    };
+    useStore.setState({ printHistory: [old] });
+    await useStore.getState().retryPrint('old');
+    expect(useStore.getState().notice?.kind).toBe('error');
+    expect(useStore.getState().notice?.text).toContain('not in the print library');
+  });
+
+  test('library files can be listed, sent and deleted', async () => {
+    await useStore.getState().enqueueCurrent('p1');
+    const fileId = useStore.getState().printQueue[0].fileId;
+    useStore.setState({ printQueue: [] });
+    await useStore.getState().loadLibrary();
+    expect(useStore.getState().printLibrary.map((f) => f.id)).toEqual([fileId]);
+    await useStore.getState().sendLibraryFile(fileId, 'p2');
+    expect(calls).toContain('print:p2:farm-Plate 1.gcode');
+    await useStore.getState().deleteLibraryFile(fileId);
+    expect(useStore.getState().printLibrary.length).toBe(0);
+    expect(calls).toContain(`delete:${fileId}`);
+  });
+
+  test('a library file used by a queued job cannot be deleted', async () => {
+    await useStore.getState().enqueueCurrent('p1');
+    const id = useStore.getState().printQueue[0].fileId;
+    await useStore.getState().deleteLibraryFile(id);
+    expect(calls).not.toContain(`delete:${id}`);
+    expect(useStore.getState().notice?.kind).toBe('error');
+    expect(useStore.getState().notice?.text).toContain('queued job');
+  });
+
+  test('control actions send to the chosen printer and report errors', async () => {
+    await useStore.getState().printerControl({ type: 'home' }, 'p2');
+    expect(calls).toContain('control:p2:home');
+    expect(useStore.getState().notice?.kind).toBe('info');
+    controlResult = { ok: false, error: 'PrusaLink does not offer direct G-code controls.' };
+    await useStore.getState().printerControl({ type: 'home' }, 'p1');
+    expect(useStore.getState().notice?.kind).toBe('error');
+    expect(useStore.getState().notice?.text).toContain('PrusaLink');
+  });
+
+  test('printer actions can address a non-active printer from the farm view', async () => {
+    await useStore.getState().printerAction('pause', 'p2');
+    expect(calls).toContain('action:p2:pause');
+    expect(calls).toContain('status:p2');
+  });
+});
+
+describe('history, queue and printer persistence', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+      configurable: true,
+      writable: true,
+    });
+  });
+  afterAll(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  test('history keeps up to 200 jobs with file ids, and queue metadata survives', () => {
+    expect(MAX_HISTORY).toBe(200);
+    const jobs = Array.from({ length: 230 }, (_, i) => ({
+      id: `j${i}`,
+      printerId: 'p1',
+      printerName: 'One',
+      fileName: `${i}.gcode`,
+      startedAt: i,
+      endedAt: null,
+      state: i === 0 ? ('printing' as const) : ('completed' as const),
+      grams: 1,
+      cost: 0.1,
+      fileId: `file_${i}`,
+    }));
+    saveStoredState({
+      printers: [],
+      activePrinterId: '',
+      printHistory: jobs,
+      printQueue: [
+        {
+          id: 'q1',
+          fileName: 'a.gcode',
+          printerId: 'p1',
+          createdAt: 5,
+          grams: 10,
+          cost: 0.2,
+          fileId: 'file_1',
+        },
+      ],
+      autoDispatch: true,
+    } as Parameters<typeof saveStoredState>[0]);
+    const loaded = loadStoredState();
+    expect(loaded.printHistory?.length).toBe(200);
+    expect(loaded.printHistory?.[0].state).toBe('cancelled');
+    expect(loaded.printHistory?.[0].fileId).toBe('file_0');
+    expect(loaded.printQueue).toEqual([
+      { id: 'q1', fileName: 'a.gcode', printerId: 'p1', createdAt: 5, grams: 10, cost: 0.2, fileId: 'file_1' },
+    ]);
+    expect(loaded.autoDispatch).toBe(true);
+  });
+
+  test('tokens are kept in page storage only while a keychain migration failure is unresolved', () => {
+    const printer = { id: 'p', name: 'P', kind: 'octoprint' as const, url: 'http://p', apiKey: 'old-key' };
+    setLegacyTokenPageStorage(true);
+    try {
+      saveStoredState({ printers: [printer], activePrinterId: 'p' } as Parameters<typeof saveStoredState>[0]);
+      expect([...store.values()].join('\n')).toContain('old-key');
+    } finally {
+      setLegacyTokenPageStorage(false);
+    }
+    saveStoredState({ printers: [printer], activePrinterId: 'p' } as Parameters<typeof saveStoredState>[0]);
+    expect([...store.values()].join('\n')).not.toContain('old-key');
+  });
+
+  test('PrusaLink and the live stream URL are kept, while tokens never go to page storage', () => {
+    saveStoredState({
+      printers: [
+        {
+          id: 'p',
+          name: 'Prusa',
+          kind: 'prusalink',
+          url: 'http://prusa.local',
+          apiKey: 'secret-key',
+          obicoToken: 'obico-secret',
+          webcamUrl: '/cam/shot.jpg',
+          webcamStreamUrl: '/webcam/?action=stream',
+        },
+      ],
+      activePrinterId: 'p',
+    } as Parameters<typeof saveStoredState>[0]);
+    const raw = [...store.values()].join('\n');
+    expect(raw).not.toContain('secret-key');
+    expect(raw).not.toContain('obico-secret');
+    const loaded = loadStoredState();
+    expect(loaded.printers?.[0].kind).toBe('prusalink');
+    expect(loaded.printers?.[0].webcamStreamUrl).toBe('/webcam/?action=stream');
+  });
+});

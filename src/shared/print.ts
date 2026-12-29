@@ -13,6 +13,23 @@ export interface PrintJob {
   spoolId?: string;
   /** True after the filament used was subtracted from the Spoolman spool. */
   spoolDeducted?: boolean;
+  /** Id of the saved G-code in the local print library, when kept. */
+  fileId?: string;
+}
+
+/** One job waiting in the print queue. The G-code itself is kept in the print library. */
+export interface QueueJob {
+  id: string;
+  fileName: string;
+  /** Target printer id, or '' to use any idle printer. */
+  printerId: string;
+  createdAt: number;
+  grams: number | null;
+  cost: number | null;
+  /** Id of the G-code file in the local print library. */
+  fileId: string;
+  /** Last dispatch error, when sending failed. The job stays in the queue for a retry. */
+  error?: string;
 }
 
 /** File name for a plate, safe for printer SD cards and OctoPrint. */

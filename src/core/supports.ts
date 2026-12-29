@@ -39,7 +39,9 @@ export function planSupports(
   const supportRegions: (CrossSection | null)[] = new Array<CrossSection | null>(totalLayers).fill(null);
   const interfaceFlags: boolean[] = new Array<boolean>(totalLayers).fill(false);
   if (!s.support) return { supportRegions, interfaceFlags };
-  if (s.supportStyle === 'tree') return planTreeSupports(modelCs, totalLayers, s, heights, varyingLayers, mods);
+  if (s.supportStyle === 'tree' || s.supportStyle === 'organic') {
+    return planTreeSupports(modelCs, totalLayers, s, heights, varyingLayers, mods);
+  }
 
   const { overhangs, hasOverhang } = overhangLayers(modelCs, totalLayers, s, heights, mods);
   const blockCol = blockLayers(mods, totalLayers);
@@ -97,7 +99,7 @@ export function planSupports(
   if (blockCol) for (const b of blockCol) if (b) b.delete();
   for (const ov of overhangs) if (ov) ov.delete();
 
-  keepStanding(demand, modelCs, totalLayers, supportRegions);
+  keepStanding(demand, modelCs, totalLayers, supportRegions, s.supportPlacement === 'buildplate');
   const interfaceFlagsOut = markInterfaces(hasOverhang, supportRegions, totalLayers, s, heights, varyingLayers);
   return { supportRegions, interfaceFlags: interfaceFlagsOut };
 }
@@ -185,6 +187,7 @@ function keepStanding(
   modelCs: (CrossSection | null)[],
   totalLayers: number,
   supportRegions: (CrossSection | null)[],
+  buildplateOnly = false,
 ): void {
   let below: CrossSection | null = null;
   for (let li = 0; li < totalLayers; li++) {
@@ -195,7 +198,7 @@ function keepStanding(
     }
     let keep: CrossSection | null = d;
     if (li > 0) {
-      const m = modelCs[li - 1];
+      const m = buildplateOnly ? null : modelCs[li - 1];
       const a = m ? cloneSection(m) : null;
       const b = below ? cloneSection(below) : null;
       let base: CrossSection | null;
@@ -502,7 +505,7 @@ function planTreeSupports(
 
   // Tree regions are already top-down shapes; keep only the parts that stand on the bed or model.
   const kept: (CrossSection | null)[] = new Array<CrossSection | null>(totalLayers).fill(null);
-  keepStanding(supportRegions, modelCs, totalLayers, kept);
+  keepStanding(supportRegions, modelCs, totalLayers, kept, s.supportPlacement === 'buildplate');
   const interfaceFlags = markInterfaces(hasOverhang, kept, totalLayers, s, heights, varyingLayers);
   return { supportRegions: kept, interfaceFlags };
 }

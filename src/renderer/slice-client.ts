@@ -21,6 +21,11 @@ export interface SliceJob {
       color?: string;
       paint?: PaintTriangles[];
       supportPaint?: SupportPaintGroup[];
+      seamPaint?: Float32Array;
+      fuzzyPaint?: Float32Array;
+      negative?: boolean;
+      modifier?: boolean;
+      hostId?: string;
     }
   )[];
   blockers: MeshData[];
@@ -40,6 +45,8 @@ const rpc = createWorkerRpc<SliceJob, SliceReply>(
       transfer.push(o.positions.buffer, o.indices.buffer);
       for (const g of o.paint ?? []) transfer.push(g.positions.buffer);
       for (const g of o.supportPaint ?? []) transfer.push(g.positions.buffer);
+      if (o.seamPaint) transfer.push(o.seamPaint.buffer);
+      if (o.fuzzyPaint) transfer.push(o.fuzzyPaint.buffer);
     }
     for (const b of job.blockers) transfer.push(b.positions.buffer, b.indices.buffer);
     return { message: { wasmUrl, ...job }, transfer };

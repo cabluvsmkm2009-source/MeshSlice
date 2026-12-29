@@ -1,5 +1,5 @@
 import { useStore } from '../../store';
-import { BED_MESH_OPTIONS, GCODE_FLAVORS, type BedMesh, type GcodeFlavor } from '../../../core/types';
+import { BED_MESH_OPTIONS, GCODE_FLAVORS, PRINT_SEQUENCES, type BedMesh, type GcodeFlavor, type PrintSequence } from '../../../core/types';
 import { TEMPLATE_PLACEHOLDERS, mergeStartTemplate, planEndTemplateUpdate } from '../../../core/gcode';
 import { flavorTemplates, hasPrinterEndGcode, hasPrinterStartGcode, isStockEndGcode, stockEndGcode, stockStartGcode } from '../../../core/presets';
 import { Check, Group, Num, Select } from './controls';
@@ -29,6 +29,53 @@ export function GcodeGroup({ active }: { active: boolean }) {
           change. It needs two or more colors. Built-in engine only.
         </p>
       )}
+      <Select<PrintSequence>
+        label="Print sequence"
+        value={s.printSequence}
+        options={PRINT_SEQUENCES}
+        onChange={(v) => set({ printSequence: v })}
+      />
+      {s.printSequence === 'by-object' && (
+        <p className="muted small">
+          Prints all layers of one object before the next, with a safe Z lift between objects. With supports, raft or two
+          or more colors (tool changes) the built-in engine keeps by-layer order and notes the fallback in the G-code
+          header. Make sure the gantry and print head clear finished objects. Built-in engine only.
+        </p>
+      )}
+      <div className="band-box">
+        <div className="band-head">
+          <span>Per-extruder settings</span>
+          <button className="btn small" onClick={() => set({ extruderTemps: [], extruderFlows: [], extruderRetractions: [] })} title="Use the main settings for every tool">
+            Reset
+          </button>
+        </div>
+        {[0, 1, 2, 3].map((i) => {
+          const temp = s.extruderTemps[i] ?? s.nozzleTemp;
+          const flow = s.extruderFlows[i] ?? s.flow;
+          const retract = s.extruderRetractions[i] ?? s.retractLength;
+          const put = (key: 'extruderTemps' | 'extruderFlows' | 'extruderRetractions', value: number, fallback: number) => {
+            const arr = [...(s[key] ?? [])];
+            while (arr.length <= i) arr.push(fallback);
+            arr[i] = value;
+            set({ [key]: arr });
+          };
+          return (
+            <div key={i}>
+              <Num label={`T${i} temp`} value={temp} min={0} max={400} step={5} unit="°C" onChange={(v) => put('extruderTemps', v, s.nozzleTemp)} />
+              <Num label={`T${i} flow`} value={flow} min={50} max={150} step={1} unit="%" onChange={(v) => put('extruderFlows', v, s.flow)} />
+              <Num label={`T${i} retract`} value={retract} min={0} max={10} step={0.1} unit="mm" onChange={(v) => put('extruderRetractions', v, s.retractLength)} />
+            </div>
+          );
+        })}
+        <Num label="Purge length" value={s.purgeLength} min={0} max={100} step={1} unit="mm" onChange={(v) => set({ purgeLength: v })} />
+        <Check label="Ooze control" value={s.oozeControl} onChange={(v) => set({ oozeControl: v })} />
+        <p className="muted small">
+          Each color on the plate is one tool (T0, T1, ...). Per-extruder values override the main temp, flow and retract
+          length for that tool. Purge length adds a purge line on the prime tower after a tool change (a tower spot is
+          found when purge is above 0). Ooze control retracts and wipes the old tool before T and unretracts the new
+          tool. IDEX, IQEX and belt printers are not supported by the built-in engine. Built-in engine only.
+        </p>
+      </div>
       <Select<GcodeFlavor>
         label="Flavor"
         value={s.flavor}

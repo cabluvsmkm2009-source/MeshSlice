@@ -103,7 +103,10 @@ export function ObjectsSection({ active }: { active: boolean }) {
               </div>
               <div className="object-dims">
                 {formatDims(o.manifold)}
+                {o.negative ? ' · negative' : o.modifier ? ' · modifier' : o.blocker ? ' · support blocker' : ''}
                 {o.paint && o.paint.length > 0 ? ` · ${o.paint.length + 1} colors` : ''}
+                {o.seamPaint?.length ? ' · seam paint' : ''}
+                {o.fuzzyPaint?.length ? ' · fuzzy paint' : ''}
               </div>
             </div>
             <div className="object-actions" onClick={(e) => e.stopPropagation()}>

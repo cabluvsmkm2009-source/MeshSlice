@@ -398,6 +398,6 @@ describe('store variable layer height and height range slicing', () => {
       delete (globalThis as { window?: unknown }).window;
     }
     expect(s().notice?.kind).toBe('info');
-    expect(s().notice?.text).toContain('Variable layer height and height range modifiers work with the Built-in engine only');
+    expect(s().notice?.text).toContain('Variable layer height bands are approximated');
   });
 });

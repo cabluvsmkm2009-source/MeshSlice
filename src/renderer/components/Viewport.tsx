@@ -25,9 +25,12 @@ function snapshot(st: AppState): ViewportState {
     simTotal: st.simTotal,
     measurePoints: st.measurePoints,
     preflightMarkers: st.preflightMarkers,
+    preflightMap: st.preflightMapData,
     sketchPoints: st.sketchPoints,
     paintColor: st.paintColor,
     paintSupport: st.paintSupport,
+    paintFeature: st.paintFeature,
+    paintRadius: st.paintRadius,
     directSelection: st.directSelection,
     directAngle: st.directAngle,
     sculptBrush: st.sculptBrush,
@@ -55,6 +58,9 @@ export function Viewport() {
       onPaint: (id, tris, color, erase, stroke) => useStore.getState().paintTriangles(id, tris, color, erase, stroke),
       onSupportPaint: (id, tris, mode, erase, stroke) =>
         useStore.getState().paintSupportTriangles(id, tris, mode, erase, stroke),
+      onFeaturePaint: (id, tris, feature, erase, stroke) =>
+        useStore.getState().paintFeatureTriangles(id, tris, feature, erase, stroke),
+      onErasePaint: (id, tris, stroke) => useStore.getState().erasePaintTriangles(id, tris, stroke),
       onDirectPick: (id, faceIndex, point, preferEdge, additive) =>
         useStore.getState().pickDirect(id, faceIndex, point, preferEdge, additive),
       onSculptPointer: (p) => useStore.getState().sculptPointer(p),

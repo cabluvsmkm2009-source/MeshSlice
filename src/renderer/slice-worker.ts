@@ -22,6 +22,11 @@ interface SliceRequest {
       color?: string;
       paint?: PaintTriangles[];
       supportPaint?: SupportPaintGroup[];
+      seamPaint?: Float32Array;
+      fuzzyPaint?: Float32Array;
+      negative?: boolean;
+      modifier?: boolean;
+      hostId?: string;
     }
   )[];
   blockers: MeshData[];
@@ -63,6 +68,11 @@ self.onmessage = async (e: MessageEvent<SliceRequest>) => {
         color: o.color,
         paint: o.paint,
         supportPaint: o.supportPaint,
+        seamPaint: o.seamPaint,
+        fuzzyPaint: o.fuzzyPaint,
+        negative: o.negative,
+        modifier: o.modifier,
+        hostId: o.hostId,
       };
     });
     const blockers = req.blockers.map((b) => {

@@ -64,6 +64,7 @@ export function PartsSection({ active }: { active: boolean }) {
 
 export function CalibrationSection({ active }: { active: boolean }) {
   const addCalibration = useStore((s) => s.addCalibration);
+  const setSettings = useStore((s) => s.setSettings);
   const toolActive = useStore((s) => s.tool !== null);
   const [calId, setCalId] = useState(CALIBRATION_TOOLS[0].id);
   const calDef = CALIBRATION_TOOLS.find((c) => c.id === calId);
@@ -86,10 +87,16 @@ export function CalibrationSection({ active }: { active: boolean }) {
         </span>
       </label>
       <p className="muted small">{calDef?.description}</p>
+      {calDef?.recommended && (
+        <p className="muted small">Guided settings for this test are applied when you add it.</p>
+      )}
       <button
         className="btn wide"
         disabled={toolActive}
-        onClick={() => addCalibration(calId)}
+        onClick={() => {
+          if (calDef?.recommended) setSettings(calDef.recommended);
+          addCalibration(calId);
+        }}
         title="Add the calibration test to the center of the plate"
       >
         Add test

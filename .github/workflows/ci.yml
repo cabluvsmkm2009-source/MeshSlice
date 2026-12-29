@@ -20,4 +20,13 @@ jobs:
       - run: bun run build
       - name: Smoke test the built app under Xvfb
         run: xvfb-run -a bun run smoke
+      - name: Farm and Print UI check under Xvfb
+        run: xvfb-run -a bun run ui-check -- --shots ui-check-shots
+      - name: Upload UI check screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-check-screenshots
+          path: ui-check-shots
+          if-no-files-found: ignore
       - run: bun run package

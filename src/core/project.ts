@@ -27,10 +27,20 @@ export interface ProjectObjectRecord {
   heightRanges?: HeightRange[];
   /** True for a support blocker (not printed as a model). */
   blocker?: boolean;
+  /** Negative volume: cuts material away from the models. */
+  negative?: boolean;
+  /** Modifier part: applies its settings to the part of a model it overlaps. */
+  modifier?: boolean;
+  /** Printed model that owns this negative or modifier part. */
+  hostId?: string;
   /** Painted areas that use another color than the object (local geometry, base64 STL). */
   paint?: { color: string; stl: string }[];
   /** Support enforcer and blocker paint (local geometry, base64 STL). */
   supportPaint?: { mode: 'enforce' | 'block'; stl: string }[];
+  /** Seam paint triangles (local geometry, base64 STL). */
+  seamPaint?: string;
+  /** Fuzzy skin paint triangles (local geometry, base64 STL). */
+  fuzzyPaint?: string;
   /** Binary STL of the local geometry, base64 encoded. */
   stl: string;
   /** Box UV flag for OBJ export. */
@@ -81,10 +91,18 @@ export interface ProjectObjectInput {
   settings?: ObjectSettings;
   heightRanges?: HeightRange[];
   blocker?: boolean;
+  negative?: boolean;
+  modifier?: boolean;
+  /** Printed model that owns this negative or modifier part. */
+  hostId?: string;
   /** Painted areas with their own color (local space triangles). */
   paint?: { color: string; positions: Float32Array }[];
   /** Support enforcer and blocker paint (local space triangles). */
   supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[];
+  /** Seam paint (local space triangles). */
+  seamPaint?: Float32Array;
+  /** Fuzzy skin paint (local space triangles). */
+  fuzzyPaint?: Float32Array;
   uv?: string;
   base?: Manifold;
   features?: unknown[];
@@ -134,7 +152,12 @@ const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
   wallOrder: ['inner-first', 'outer-first'],
   seamPosition: ['aligned', 'nearest', 'random'],
   adhesion: ['skirt', 'brim', 'none'],
-  supportStyle: ['grid', 'tree'],
+  supportStyle: ['organic', 'snug', 'normal', 'hybrid', 'grid', 'tree'],
+  supportInterfacePattern: ['rectilinear', 'concentric', 'grid'],
+  supportPlacement: ['everywhere', 'buildplate'],
+  wallGenerator: ['classic', 'arachne'],
+  printSequence: ['by-layer', 'by-object'],
+  printerType: ['fdm', 'resin'],
   engine: ['builtin', 'orca', 'prusaslicer'],
   flavor: ['marlin', 'klipper', 'reprap'],
   bedMesh: ['off', 'load', 'probe'],
@@ -163,6 +186,34 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
   }));
   // Adaptive layers cannot be thinner than the layer height.
   if (s.minLayerHeight > s.layerHeight) s.minLayerHeight = Math.max(0.02, s.layerHeight);
+  s.fuzzySkinThickness = Math.max(0.01, Math.min(5, s.fuzzySkinThickness));
+  s.fuzzySkinPointDist = Math.max(0.1, Math.min(10, s.fuzzySkinPointDist));
+  s.printerName = String(s.printerName ?? '').trim().slice(0, 80);
+  s.scarfLength = Math.max(0, Math.min(50, s.scarfLength));
+  s.polyholeCompensation = Math.max(0, Math.min(1, s.polyholeCompensation));
+  s.raftLayers = Math.max(2, Math.min(10, Math.round(s.raftLayers)));
+  s.raftExpansion = Math.max(0, Math.min(20, s.raftExpansion));
+  s.purgeLength = Math.max(0, Math.min(100, s.purgeLength));
+  s.resinLayerHeight = Math.max(0.01, Math.min(0.5, s.resinLayerHeight));
+  s.resinExposure = Math.max(0.1, Math.min(120, s.resinExposure));
+  s.resinBaseLayers = Math.max(0, Math.min(50, Math.round(s.resinBaseLayers)));
+  s.resinBaseExposure = Math.max(1, Math.min(300, s.resinBaseExposure));
+  s.resinPixelSize = Math.max(0.005, Math.min(2, s.resinPixelSize));
+  s.resinLiftDistance = Math.max(0, Math.min(50, s.resinLiftDistance));
+  s.resinLiftSpeed = Math.max(1, Math.min(1000, s.resinLiftSpeed));
+  s.resinRetractSpeed = Math.max(1, Math.min(1000, s.resinRetractSpeed));
+  const toolList = (raw: unknown, lo: number, hi: number, fallback: number[]): number[] => {
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 16) return fallback;
+    const out: number[] = [];
+    for (const v of raw) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+      out.push(Math.max(lo, Math.min(hi, v)));
+    }
+    return out;
+  };
+  s.extruderTemps = toolList(src.extruderTemps, 0, 450, []);
+  s.extruderFlows = toolList(src.extruderFlows, 10, 300, []);
+  s.extruderRetractions = toolList(src.extruderRetractions, 0, 20, []);
   return s;
 }
 
@@ -271,6 +322,11 @@ function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
     ...(o.settings ? { settings: o.settings } : {}),
     ...(o.heightRanges && o.heightRanges.length ? { heightRanges: o.heightRanges } : {}),
     ...(o.blocker ? { blocker: true } : {}),
+    ...(o.negative ? { negative: true } : {}),
+    ...(o.modifier ? { modifier: true } : {}),
+    ...(o.hostId ? { hostId: o.hostId } : {}),
+    ...(o.seamPaint && o.seamPaint.length ? { seamPaint: bytesToBase64(trianglesToBinarySTL(o.seamPaint)) } : {}),
+    ...(o.fuzzyPaint && o.fuzzyPaint.length ? { fuzzyPaint: bytesToBase64(trianglesToBinarySTL(o.fuzzyPaint)) } : {}),
     ...(o.paint && o.paint.length
       ? { paint: o.paint.map((g) => ({ color: g.color, stl: bytesToBase64(trianglesToBinarySTL(g.positions)) })) }
       : {}),
@@ -385,6 +441,17 @@ function readSupportPaint(raw: unknown): { mode: 'enforce' | 'block'; positions:
   return out.length ? out : undefined;
 }
 
+/** Read one saved feature mask (seam or fuzzy paint) from base64 STL text. */
+function readMaskPaint(raw: unknown): Float32Array | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined;
+  try {
+    const positions = stlToPositions(base64ToBytes(raw));
+    return positions.length >= 9 ? positions : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Read the scene objects of one plate from an untrusted project file value. Throws clear errors. */
 function readProjectObjects(raw: unknown): LoadedProjectObject[] {
   if (!Array.isArray(raw)) throw new Error('The project file has no object list.');
@@ -403,6 +470,8 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
     const heightRanges = sanitizeHeightRanges(po.heightRanges);
     const paint = readPaint(po.paint);
     const supportPaint = readSupportPaint(po.supportPaint);
+    const seamPaint = readMaskPaint(po.seamPaint);
+    const fuzzyPaint = readMaskPaint(po.fuzzyPaint);
     // CAD history, feature list and base solid are optional; drop them if damaged.
     const features = Array.isArray(po.features)
       ? (po.features.map(readFeature).filter((f: unknown) => f !== null) as unknown[])
@@ -431,7 +500,12 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
       ...(heightRanges ? { heightRanges } : {}),
       ...(paint ? { paint } : {}),
       ...(supportPaint ? { supportPaint } : {}),
+      ...(seamPaint ? { seamPaint } : {}),
+      ...(fuzzyPaint ? { fuzzyPaint } : {}),
       ...(po.blocker === true ? { blocker: true } : {}),
+      ...(po.negative === true ? { negative: true } : {}),
+      ...(po.modifier === true ? { modifier: true } : {}),
+      ...(typeof po.hostId === 'string' && po.hostId ? { hostId: po.hostId } : {}),
       ...(po.uv === 'box' ? { uv: 'box' } : {}),
       ...(hasHistory ? { base, features, featureOrigin: readVec3(po.featureOrigin, [0, 0, 0]) } : {}),
       ...(cad !== undefined ? { cad } : {}),

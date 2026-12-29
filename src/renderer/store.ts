@@ -4,11 +4,13 @@ import { DEFAULT_SETTINGS } from '../core/types';
 import { MATERIAL_PRESETS, PRINTER_PRESETS } from '../core/presets';
 import { slicerBusyText } from '../shared/slicer';
 import { DEFAULT_UPDATE_FEED_URL } from '../shared/update';
-import { loadStoredState, saveStoredState } from './persist';
+import { loadStoredState, saveStoredState, setLegacyTokenPageStorage } from './persist';
+import { migratePrinterSecrets } from './printer-secrets';
 import { plateUid, SIM_OFF, type AppState } from './store-types';
 import { attachRecoveryAutosave, setRecoveryStore } from './recovery';
 import { createStoreCore } from './store-core';
 import { setPrintStatusHandler } from './store-print-runtime';
+import { createPrintHelpers } from './store-print-shared';
 import { trayStatusOf } from './print-status';
 import { createSettingsActions } from './store-settings';
 import { createImportActions } from './store-import';
@@ -21,6 +23,10 @@ import { createExportActions } from './store-export';
 import { createProjectActions } from './store-project';
 import { createAppActions } from './store-app';
 import { createPrintActions } from './store-print';
+import { createQueueActions } from './store-queue';
+import { createLibraryActions } from './store-library';
+import { createRetryActions } from './store-retry';
+import { createFarmControlActions } from './store-farm-controls';
 import { createOutcomeActions } from './store-outcomes';
 import { createCadActions } from './store-cad';
 import { defaultCadOperation } from '../core/cad';
@@ -51,6 +57,7 @@ const defaultMaterialId = MATERIAL_PRESETS[0].id;
 // export and project loading) live in store-core.ts; each group gets that context.
 export const useStore = create<AppState>((set, get) => {
   const core = createStoreCore(set, get);
+  const print = createPrintHelpers(core);
   return {
     objects: [],
     selectedId: null,
@@ -68,6 +75,7 @@ export const useStore = create<AppState>((set, get) => {
     ...SIM_OFF,
     simSpeed: 60,
     gcode: null,
+    resinJob: null,
     sliceStats: null,
     sliceSource: null,
     busy: false,
@@ -95,6 +103,11 @@ export const useStore = create<AppState>((set, get) => {
     updatePrompt: null,
     filamentPricePerKg: stored.filamentPricePerKg ?? 20,
     printHistory: stored.printHistory ?? [],
+    printerStatuses: {},
+    printQueue: stored.printQueue ?? [],
+    autoDispatch: stored.autoDispatch ?? false,
+    printLibrary: [],
+    printAlerts: {},
     printStatus: null,
     printWatching: false,
     printOutcomes: [],
@@ -116,11 +129,19 @@ export const useStore = create<AppState>((set, get) => {
     measurePoints: [],
     preflight: null,
     preflightMarkers: [],
+    preflightMap: 'none',
+    preflightMapData: null,
     sliceCompare: null,
+    gcodeCompare: null,
     sketchPoints: [],
     paintColor: '#e5484d',
     paintErase: false,
     paintSupport: null,
+    paintFeature: null,
+    paintRadius: 3,
+    cutJoint: 'none',
+    cutGap: 0.25,
+    cutJointSize: 6,
     sketchHeight: 10,
     directDist: 5,
     directSize: 2,
@@ -158,18 +179,22 @@ export const useStore = create<AppState>((set, get) => {
     ...createExportActions(core),
     ...createProjectActions(core),
     ...createAppActions(core),
-    ...createPrintActions(core),
+    ...createPrintActions(core, print),
+    ...createQueueActions(core, print),
+    ...createLibraryActions(core, print),
+    ...createRetryActions(core, print),
+    ...createFarmControlActions(core),
     ...createOutcomeActions(core),
     ...createCadActions(core),
   };
 });
 // A pre-slice check result belongs to the plate it was run on. Clear it when the plate or settings change.
 useStore.subscribe((s, prev) => {
-  if (s.preflight && (s.objects !== prev.objects || s.settings !== prev.settings)) {
-    useStore.setState({ preflight: null, preflightMarkers: [] });
+  if (s.objects !== prev.objects || s.settings !== prev.settings) {
+    if (s.preflight) useStore.setState({ preflight: null, preflightMarkers: [], preflightMapData: null });
   }
   if (s.sliceCompare && (s.objects !== prev.objects || s.settings !== prev.settings)) {
-    useStore.setState({ sliceCompare: null });
+    useStore.setState({ sliceCompare: null, gcodeCompare: null });
   }
 });
 
@@ -186,50 +211,111 @@ function startBackgroundPrintWatch(): void {
   if (st.printers.some((p) => p.id === st.activePrinterId)) st.startPrintWatch();
 }
 
+// Keep the Moonraker WebSocket push connections matched to the printer list.
+function syncPrinterPush(): void {
+  if (typeof window === 'undefined' || typeof window.api?.printerPushWatch !== 'function') return;
+  try {
+    window.api.printerPushWatch(useStore.getState().printers);
+  } catch {
+    // Push is optional; polling still runs.
+  }
+}
+
+// Rewrite page storage without tokens. Used after old page tokens move to the keychain.
+function scrubPageTokens(): void {
+  if (typeof localStorage === 'undefined') return;
+  const s = useStore.getState();
+  saveStoredState({
+    settings: s.settings,
+    printerPreset: s.printerPreset,
+    materialPreset: s.materialPreset,
+    userPrinterPresets: s.userPrinterPresets,
+    userMaterialPresets: s.userMaterialPresets,
+    recentPrinterPresets: s.recentPrinterPresets,
+    recentProjects: s.recentProjects,
+    printers: s.printers,
+    activePrinterId: s.activePrinterId,
+    userFonts: s.userFonts,
+    textFontId: s.textFontId,
+    filamentPricePerKg: s.filamentPricePerKg,
+    printHistory: s.printHistory,
+    printQueue: s.printQueue,
+    autoDispatch: s.autoDispatch,
+    openScadPath: s.openScadPath,
+    openScadParams: s.openScadParams,
+    updateFeedUrl: s.updateFeedUrl,
+    updateAutoCheck: s.updateAutoCheck,
+  });
+}
+
 if (typeof window !== 'undefined' && window.api && typeof window.api.secretsLoad === 'function') {
-  void window.api
-    .secretsLoad()
-    .then((raw) => {
-      const map = raw && typeof raw === 'object' ? raw : {};
-      const st = useStore.getState();
-      const pagePrinters = new Map(st.printers.map((p) => [p.id, p]));
-      // Older builds kept tokens in page storage. Move them into the keychain once;
-      // the new printers array also saves the page copy without tokens.
-      const printers = st.printers.map((p) => {
-        const saved = map[p.id] ?? {};
-        return {
-          ...p,
-          apiKey: p.apiKey || saved.apiKey || '',
-          obicoToken: p.obicoToken || saved.obicoToken || '',
-        };
-      });
-      if (printers.length) useStore.setState({ printers });
-      for (const p of printers) {
-        if (!(p.apiKey || p.obicoToken) || typeof window.api.secretsSave !== 'function') continue;
-        const page = pagePrinters.get(p.id);
-        const saved = map[p.id];
-        const legacyPageToken = !!(page?.apiKey || page?.obicoToken);
-        const differs = !saved || saved.apiKey !== p.apiKey || (saved.obicoToken ?? '') !== (p.obicoToken ?? '');
-        if (!legacyPageToken && !differs) continue;
-        void window.api
-          .secretsSave(p.id, { apiKey: p.apiKey, obicoToken: p.obicoToken ?? '' })
-          .then((res) => {
-            if (res && !res.ok) {
-              useStore.setState({
-                notice: {
-                  kind: 'error',
-                  text: res.error ?? 'The printer token was not saved in the operating system keychain.',
-                },
-              });
-            }
-          })
-          .catch(() => undefined);
+  void (async () => {
+    const st = useStore.getState();
+    const pagePrinters = st.printers;
+    const hasLegacyTokens = pagePrinters.some((p) => !!(p.apiKey || p.obicoToken));
+    let loaded: Record<string, unknown> | null = null;
+    try {
+      loaded = (await window.api.secretsLoad()) as Record<string, unknown>;
+    } catch {
+      loaded = null;
+      if (hasLegacyTokens) {
+        setLegacyTokenPageStorage(true);
+        useStore.setState({
+          notice: {
+            kind: 'error',
+            text: 'The operating system keychain could not be read. Old printer tokens stay in page storage for now; unlock the keychain and save the printer again.',
+          },
+        });
       }
       startBackgroundPrintWatch();
-    })
-    .catch(() => startBackgroundPrintWatch());
+      syncPrinterPush();
+      return;
+    }
+    const save =
+      typeof window.api.secretsSave === 'function'
+        ? (id: string, secrets: { apiKey?: string; obicoToken?: string }) => window.api.secretsSave(id, secrets)
+        : undefined;
+    const res = await migratePrinterSecrets(
+      pagePrinters,
+      loaded as Record<string, { apiKey?: string; obicoToken?: string }> | null,
+      save,
+    );
+    if (!res.migrated) {
+      // Keep the page tokens in memory and in page storage; a later start can try again.
+      setLegacyTokenPageStorage(true);
+      useStore.setState({
+        notice: { kind: 'error', text: res.error ?? 'The printer token was not saved in the operating system keychain.' },
+      });
+    } else {
+      setLegacyTokenPageStorage(false);
+      if (res.printers.length) useStore.setState({ printers: res.printers });
+      // Page storage must not keep a copy of any old token after a good migration.
+      if (res.needsScrub) scrubPageTokens();
+    }
+    startBackgroundPrintWatch();
+    syncPrinterPush();
+  })();
 } else {
   startBackgroundPrintWatch();
+  syncPrinterPush();
+}
+
+if (typeof window !== 'undefined' && window.api) {
+  void useStore.getState().loadLibrary();
+  if (typeof window.api.onPrinterPush === 'function') {
+    let pushTimer: ReturnType<typeof setTimeout> | null = null;
+    window.api.onPrinterPush(() => {
+      // A burst of Moonraker messages causes one coalesced status read.
+      if (pushTimer) return;
+      pushTimer = setTimeout(() => {
+        pushTimer = null;
+        void useStore.getState().refreshPrinterStatus();
+      }, 200);
+    });
+  }
+  useStore.subscribe((s, prev) => {
+    if (s.printers !== prev.printers) syncPrinterPush();
+  });
 }
 
 // Tell the main process what the tray indicator should show.
@@ -272,7 +358,9 @@ if (typeof localStorage !== 'undefined') {
       s.updateFeedUrl !== prev.updateFeedUrl ||
       s.updateAutoCheck !== prev.updateAutoCheck ||
       s.filamentPricePerKg !== prev.filamentPricePerKg ||
-      s.printHistory !== prev.printHistory
+      s.printHistory !== prev.printHistory ||
+      s.printQueue !== prev.printQueue ||
+      s.autoDispatch !== prev.autoDispatch
     ) {
       saveStoredState({
         settings: s.settings,
@@ -288,6 +376,8 @@ if (typeof localStorage !== 'undefined') {
         textFontId: s.textFontId,
         filamentPricePerKg: s.filamentPricePerKg,
         printHistory: s.printHistory,
+        printQueue: s.printQueue,
+        autoDispatch: s.autoDispatch,
         openScadPath: s.openScadPath,
         openScadParams: s.openScadParams,
         updateFeedUrl: s.updateFeedUrl,

@@ -31,6 +31,20 @@ import { repairSummary, sceneObjectFrom3mf } from './store-helpers';
 import { clearRecoveryCopy } from './recovery';
 import type { StoreApi } from './store-core';
 
+
+/** Tie imported role parts to the printed model that came from the same 3MF object. */
+function link3mfHosts(entries: { obj: SceneObject; hostKey?: string }[]): void {
+  const hostByKey = new Map<string, string>();
+  for (const e of entries) {
+    if (!e.obj.negative && !e.obj.modifier && e.hostKey && !hostByKey.has(e.hostKey)) hostByKey.set(e.hostKey, e.obj.id);
+  }
+  for (const e of entries) {
+    if (!e.obj.negative && !e.obj.modifier) continue;
+    const hostId = e.hostKey ? hostByKey.get(e.hostKey) : undefined;
+    if (hostId) e.obj.hostId = hostId;
+  }
+}
+
 export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'importFiles' | 'import3mfProject' | 'importSvg'> {
   const { set, get, placeAtCenter, addObjects, applyLoaded } = c;
   return {
@@ -98,6 +112,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           const parsed = parsed3mf.get(f);
           if (!parsed) continue;
           const objs: SceneObject[] = [];
+          const hostEntries: { obj: SceneObject; hostKey?: string }[] = [];
           let paints = 0;
           let supports = 0;
           for (const o of parsed.objects) {
@@ -127,10 +142,12 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
               paints += obj.paint?.length ?? 0;
               supports += obj.supportPaint?.length ?? 0;
               objs.push(obj);
+              hostEntries.push({ obj, hostKey: o.hostKey });
             } catch (err) {
               errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
             }
           }
+          link3mfHosts(hostEntries);
           if (objs.length) {
             // Put the imported models on the plate as one group, keeping their spacing. An empty plate gets the
             // group in the middle; when models are already there, the group goes to the first free spot in rows.
@@ -344,6 +361,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
         const base: PrintSettings = { ...DEFAULT_SETTINGS, ...data.settings };
         const plateList = data.plates.length ? data.plates : [{ name: 'Plate 1' }];
         const byPlate: SceneObject[][] = plateList.map(() => []);
+        const hostEntries: { obj: SceneObject; hostKey?: string }[] = [];
         const errors: string[] = [];
         let paintCount = 0;
         let supportCount = 0;
@@ -362,7 +380,9 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           paintCount += obj.paint?.length ?? 0;
           supportCount += obj.supportPaint?.length ?? 0;
           byPlate[Math.min(Math.max(0, Math.floor(o.plate)), byPlate.length - 1)].push(obj);
+          hostEntries.push({ obj, hostKey: o.hostKey });
         }
+        link3mfHosts(hostEntries);
         const total = byPlate.reduce((n, list) => n + list.length, 0);
         if (total === 0) throw new Error(errors.length ? errors.join('; ') : 'The 3MF file has no models.');
         // Ask only after the file proves usable, so a bad file never offers to throw work away.

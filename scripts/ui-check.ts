@@ -1,0 +1,853 @@
+// Live UI check for the Farm and Print dialogs, against local mock printers and cameras.
+// Builds the app, starts it with a temporary data folder, checks queue, Retry, locked controls,
+// library guard, live video and keychain storage, then closes the app and removes temp files.
+// Run: bun run ui-check            (add -- --keep-shots, or -- --shots <dir>, to keep screenshots)
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { connectCdp, electronArgs, freePort, poll, sleep, stopElectron, type CdpEvent } from './cdp';
+import { resolveElectron } from './electron-path';
+import { startUiMock } from './ui-mock';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function argValue(flag: string): string | undefined {
+  const index = process.argv.indexOf(flag);
+  const value = index >= 0 ? process.argv[index + 1] : undefined;
+  return value && !value.startsWith('--') ? value : undefined;
+}
+
+const shotsArg = argValue('--shots');
+const keepShots = process.argv.includes('--keep-shots') || !!shotsArg;
+let shotsDir = '';
+const failures: string[] = [];
+
+function check(ok: boolean, label: string, detail = ''): void {
+  console.log(ok ? `PASS  ${label}` : `FAIL  ${label}${detail ? `: ${detail}` : ''}`);
+  if (!ok) failures.push(`${label}${detail ? `: ${detail}` : ''}`);
+}
+
+const { server, base, mock } = startUiMock();
+console.log(`Mock printer server: ${base}`);
+
+let child: ChildProcess | null = null;
+let userData = '';
+let cdp: Awaited<ReturnType<typeof connectCdp>> | null = null;
+const consoleErrors: string[] = [];
+
+const onCdpEvent: CdpEvent = (method, params) => {
+  if (method === 'Runtime.exceptionThrown') {
+    consoleErrors.push(params.exceptionDetails?.exception?.description ?? params.exceptionDetails?.text ?? 'exception');
+  } else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
+    consoleErrors.push((params.args ?? []).map((a: any) => a.value ?? a.description ?? '').join(' '));
+  } else if (method === 'Log.entryAdded' && params.entry?.level === 'error') {
+    consoleErrors.push(params.entry.text ?? 'log error');
+  } else if (method === 'Network.loadingFailed' && params.type === 'Image') {
+    consoleErrors.push(`image failed: ${params.errorText} blocked=${params.blockedReason ?? ''} cors=${params.corsErrorStatus?.corsError ?? ''}`);
+  }
+};
+
+async function shot(name: string): Promise<void> {
+  const client = cdp;
+  if (!client) return;
+  const capture = async (params: Record<string, unknown>) => {
+    const res = await Promise.race([
+      client.send('Page.captureScreenshot', params),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('screenshot timeout')), 8000)),
+    ]);
+    return res as { data: string };
+  };
+  try {
+    let res: { data: string };
+    try {
+      res = await capture({ format: 'png' });
+    } catch {
+      console.log(`WARN  default screenshot timed out for ${name}; trying fromSurface=false`);
+      res = await capture({ format: 'png', fromSurface: false });
+    }
+    await fs.writeFile(path.join(shotsDir, name), Buffer.from(res.data, 'base64'));
+  } catch (err) {
+    console.log(`WARN  Could not save screenshot ${name}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function resizeWindow(width: number | null, height = 700): Promise<void> {
+  if (!cdp) return;
+  try {
+    if (width === null) await cdp.send('Emulation.clearDeviceMetricsOverride');
+    else await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await sleep(500);
+  } catch (err) {
+    console.log(`WARN  Could not resize viewport: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function sameLine(row: any): boolean {
+  const center = (k: any) => (k.top + k.bottom) / 2;
+  const c0 = center(row.kids[0]);
+  return row.kids.every((k: any) => Math.abs(center(k) - c0) <= 4);
+}
+
+async function cleanup(): Promise<void> {
+  try {
+    if (cdp) {
+      await cdp
+        .evaluate(`(() => { try { window.api?.setDirty?.(false); } catch {} window.__store?.setState({ dirty: false }); })()`)
+        .catch(() => {});
+    }
+    await sleep(150);
+  } catch {
+    // Best-effort cleanup.
+  }
+  cdp?.close();
+  cdp = null;
+  const proc = child;
+  child = null;
+  await stopElectron(proc);
+  try {
+    server.stop(true);
+  } catch {
+    // The mock server may already be stopped.
+  }
+  if (userData) {
+    const dir = userData;
+    userData = '';
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+  if (shotsDir) {
+    if (failures.length === 0 && !keepShots) {
+      const dir = shotsDir;
+      shotsDir = '';
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    } else {
+      console.log(`Screenshots kept: ${shotsDir}`);
+    }
+  }
+}
+
+process.once('SIGINT', () => {
+  void cleanup().finally(() => process.exit(130));
+});
+
+const HELPERS = String.raw`(() => {
+  window.__t = {
+    setValue(el, value) {
+      const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el, String(value));
+      el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+      return el.value;
+    },
+    buttons(root = document) { return [...root.querySelectorAll('button')]; },
+    button(match, root = document) {
+      const exact = this.buttons(root).find((b) => b.textContent.trim() === match);
+      if (exact) return exact;
+      return this.buttons(root).find((b) => b.textContent.includes(match)) || null;
+    },
+    click(match, root = document) {
+      const b = this.button(match, root);
+      if (!b) throw new Error('Button not found: ' + match);
+      b.scrollIntoView({ block: 'center' });
+      b.click();
+      return { text: b.textContent.trim(), disabled: b.disabled };
+    },
+    section(title) {
+      return [...document.querySelectorAll('.print-section')].find((s) => (s.querySelector('.print-section-title')?.textContent || '').trim().startsWith(title)) || null;
+    },
+    field(label) {
+      return [...document.querySelectorAll('.print-form .field')].find((f) => (f.querySelector('.field-label')?.textContent || '').trim().startsWith(label)) || null;
+    },
+    fill(label, value) {
+      const f = this.field(label);
+      if (!f) throw new Error('Field not found: ' + label);
+      const input = f.querySelector('input, select, textarea');
+      if (!input) throw new Error('Input not found: ' + label);
+      return this.setValue(input, value);
+    },
+    rows(title) {
+      const s = this.section(title);
+      if (!s) return [];
+      return [...s.querySelectorAll('.history-row')].map((r) => {
+        const rr = r.getBoundingClientRect();
+        return {
+          h: Math.round(rr.height),
+          top: Math.round(rr.top),
+          bottom: Math.round(rr.bottom),
+          clientW: r.clientWidth,
+          scrollW: r.scrollWidth,
+          kids: [...r.children].map((c) => {
+            const cr = c.getBoundingClientRect();
+            return {
+              tag: c.tagName,
+              text: (c.textContent || '').trim().slice(0, 42),
+              left: Math.round(cr.left),
+              right: Math.round(cr.right),
+              top: Math.round(cr.top),
+              bottom: Math.round(cr.bottom),
+              w: Math.round(cr.width),
+              h: Math.round(cr.height),
+            };
+          }),
+        };
+      });
+    },
+    modal() {
+      const m = document.querySelector('.modal-card');
+      if (!m) return null;
+      const r = m.getBoundingClientRect();
+      const body = m.querySelector('.modal-body');
+      const br = body ? body.getBoundingClientRect() : null;
+      return {
+        left: Math.round(r.left),
+        right: Math.round(r.right),
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        bodyClientW: body ? body.clientWidth : 0,
+        bodyScrollW: body ? body.scrollWidth : 0,
+        bodyClientH: body ? body.clientHeight : 0,
+        bodyScrollH: body ? body.scrollHeight : 0,
+        bodyBottom: br ? Math.round(br.bottom) : 0,
+      };
+    },
+    controls() {
+      return [...document.querySelectorAll('.printer-controls button')].map((b) => ({
+        text: b.textContent.trim(),
+        disabled: b.disabled,
+        title: b.title || '',
+      }));
+    },
+    controlOverflow() {
+      const el = document.querySelector('.printer-controls');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const bad = [...el.querySelectorAll('button,input,select')].filter((c) => {
+        const cr = c.getBoundingClientRect();
+        return cr.right > r.right + 1 || cr.left < r.left - 1;
+      }).map((c) => ({ text: (c.textContent || c.value || '').trim(), tag: c.tagName, right: Math.round(c.getBoundingClientRect().right) }));
+      return { clientW: el.clientWidth, scrollW: el.scrollWidth, right: Math.round(r.right), bad };
+    },
+    imgs() {
+      return [...document.querySelectorAll('img.webcam-shot')].map((i) => {
+        const r = i.getBoundingClientRect();
+        return {
+          alt: i.alt,
+          src: i.getAttribute('src'),
+          complete: i.complete,
+          naturalW: i.naturalWidth,
+          naturalH: i.naturalHeight,
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          top: Math.round(r.top),
+          bottom: Math.round(r.bottom),
+          visible: r.width > 0 && r.height > 0,
+        };
+      });
+    },
+    scrollTo(title) {
+      const s = typeof title === 'string' ? this.section(title) : null;
+      const target = s || document.querySelector(title);
+      if (!target) throw new Error('Scroll target not found: ' + title);
+      target.scrollIntoView({ block: 'start' });
+      return true;
+    },
+  };
+  window.confirm = () => true;
+  return true;
+})()`;
+
+async function waitForUi(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
+  const ok = await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 20000);
+  if (!ok) throw new Error('The app UI did not load.');
+  await evaluate(HELPERS);
+  await evaluate(`(() => {
+    window.__keychainNotice = '';
+    window.__store.subscribe((s) => {
+      const n = s.notice;
+      if (n && n.kind === 'error' && /keychain/i.test(n.text || '')) window.__keychainNotice = n.text;
+    });
+    return true;
+  })()`);
+}
+
+async function run(): Promise<void> {
+  console.log('Building...');
+  const build = spawnSync(process.execPath, [path.join(root, 'scripts/build.ts')], { cwd: root, stdio: 'inherit' });
+  if (build.status !== 0) throw new Error('The build failed.');
+
+  userData = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-ui-'));
+  if (shotsArg) {
+    shotsDir = path.resolve(root, shotsArg);
+    await fs.mkdir(shotsDir, { recursive: true });
+  } else {
+    shotsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-ui-shots-'));
+  }
+  const port = await freePort();
+  const electronPath = await resolveElectron();
+  console.log('Starting the app...');
+  child = spawn(electronPath, electronArgs(port, userData), {
+    cwd: root,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderrTail = '';
+  child.stderr?.on('data', (chunk: Buffer) => {
+    stderrTail = (stderrTail + chunk.toString()).slice(-5000);
+  });
+  const exitedEarly = new Promise<never>((_, reject) => {
+    child?.once('close', (code) => reject(new Error(`App closed during startup (${code}).\n${stderrTail}`)));
+  });
+  void exitedEarly.catch(() => {});
+
+  cdp = await Promise.race([connectCdp(port, 30000, onCdpEvent), exitedEarly]);
+  const { evaluate } = cdp;
+  await waitForUi(evaluate);
+  // Guard: the app must use the temporary data folder, not the real user data.
+  const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(() => true, () => false);
+  if (!isolated) throw new Error('The app did not use the temporary data folder.');
+  console.log(`Window: ${await evaluate<string>('`${window.innerWidth}x${window.innerHeight}`')}`);
+
+  // 1. Slice a default box.
+  const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {
+    const st = window.__store.getState();
+    st.addShape('box');
+    await window.__store.getState().sliceNow();
+    const s = window.__store.getState();
+    return { gcodeLen: s.gcode ? s.gcode.length : 0, error: s.notice?.kind === 'error' ? s.notice.text : null };
+  })()`);
+  check(sliced.gcodeLen > 0, 'slice default box', `${sliced.gcodeLen} bytes`);
+
+  // 2. Open Print dialog through the top bar.
+  await evaluate(`window.__t.click('Print…')`);
+  await sleep(250);
+  check(await evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Print"]')`), 'Print dialog opens');
+
+  // 3. Add OctoPrint through the form, with snapshot and live stream URLs.
+  await evaluate(`window.__t.click('Add printer')`);
+  await sleep(120);
+  await evaluate(`window.__t.fill('Name', 'Octo One')`);
+  await evaluate(`window.__t.fill('Address', ${JSON.stringify(base)})`);
+  await evaluate(`window.__t.fill('API key', 'octo-key')`);
+  await evaluate(`window.__t.fill('Webcam URL', '/webcam/?action=snapshot')`);
+  await evaluate(`window.__t.fill('Live stream URL', '/webcam/?action=stream')`);
+  await sleep(100);
+  const formOverflow = await evaluate<{ clientW: number; scrollW: number; fields: number }>(`(() => {
+    const f = document.querySelector('.print-form'); const r = f.getBoundingClientRect();
+    return { clientW: f.clientWidth, scrollW: f.scrollWidth, fields: document.querySelectorAll('.print-form .field').length, right: Math.round(r.right) };
+  })()`);
+  check(formOverflow.scrollW <= formOverflow.clientW + 1, 'printer form has no horizontal overflow', JSON.stringify(formOverflow));
+  await shot('01-print-form.png');
+  await evaluate(`window.__t.click('Test connection')`);
+  await poll(() => evaluate<boolean>(`!!document.querySelector('.print-result.ok')`), 4000);
+  const testText = await evaluate<string>(`document.querySelector('.print-result')?.textContent || ''`);
+  check(testText.includes('OctoPrint'), 'Test connection uses mock printer', testText);
+  await evaluate(`window.__t.click('Save')`);
+  await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 1`), 5000);
+  check(await evaluate<boolean>(`window.__store.getState().printers.length === 1`), 'OctoPrint printer saved');
+  check(await evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Print"]')`), 'Print dialog stays open after Save');
+
+  // 4. Wait for live stream and snapshot in the Print dialog.
+  const imgs = await poll(
+    () =>
+      evaluate<any[]>(`window.__t.imgs()`).then((list) =>
+        list.length >= 2 && list.every((i) => i.complete && i.naturalW > 0) ? list : false,
+      ),
+    8000,
+  );
+  check(!!imgs, 'live MJPEG stream and snapshot load', JSON.stringify(await evaluate(`window.__t.imgs()`)));
+  await evaluate(`window.__t.scrollTo('Webcam')`);
+  await sleep(700);
+  await shot('02-print-webcam-live.png');
+
+  // 5. Add Moonraker and PrusaLink through the same form.
+  await evaluate(`window.__t.click('Add printer')`);
+  await sleep(100);
+  await evaluate(`window.__t.fill('Name', 'Klipper One')`);
+  await evaluate(`window.__t.fill('Type', 'moonraker')`);
+  await evaluate(`window.__t.fill('Address', ${JSON.stringify(base)})`);
+  await evaluate(`window.__t.fill('API key', 'moon-key')`);
+  await evaluate(`window.__t.fill('Webcam URL', '/webcam/?action=snapshot')`);
+  await evaluate(`window.__t.fill('Live stream URL', '/webcam/?action=stream')`);
+  await evaluate(`window.__t.click('Save')`);
+  await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 2`), 5000);
+  await evaluate(`window.__t.click('Add printer')`);
+  await sleep(100);
+  await evaluate(`window.__t.fill('Name', 'Prusa Mini')`);
+  await evaluate(`window.__t.fill('Type', 'prusalink')`);
+  await evaluate(`window.__t.fill('Address', ${JSON.stringify(base)})`);
+  await evaluate(`window.__t.fill('API key', 'pl-key')`);
+  await evaluate(`window.__t.click('Save')`);
+  await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 3`), 5000);
+  const printers = await evaluate<any[]>(`window.__store.getState().printers.map((p) => ({ name: p.name, kind: p.kind, apiKey: p.apiKey }))`);
+  check(
+    printers.length === 3 && printers.some((p) => p.kind === 'moonraker') && printers.some((p) => p.kind === 'prusalink'),
+    'three printer kinds saved',
+    JSON.stringify(printers.map((p) => `${p.name}:${p.kind}`)),
+  );
+  const prusaControls = await evaluate<string>(`window.__t.section('Controls')?.textContent || ''`);
+  check(prusaControls.includes('PrusaLink supports status'), 'PrusaLink shows direct-control limit');
+  await evaluate<boolean>(`[...document.querySelectorAll('.chips .chip')].find((c) => c.textContent.includes('Prusa Mini'))?.click(), true`);
+  await sleep(300);
+  await poll(() => evaluate<boolean>(`window.__store.getState().printerStatuses[window.__store.getState().activePrinterId]?.stateText === 'IDLE'`), 5000);
+  const prusaState = await evaluate<any>(`(() => { const s = window.__store.getState(); return { chip: s.printers.find((p) => p.id === s.activePrinterId)?.name, kb: Object.values(s.printerStatuses).map((x) => x.state) }; })()`);
+  check(prusaState.chip === 'Prusa Mini', 'printer chip switches active printer', JSON.stringify(prusaState));
+
+  // 6. Queue two jobs for Octo One from the Print dialog.
+  await evaluate(`[...document.querySelectorAll('.chips .chip')].find((c) => c.textContent.includes('Octo One')).click()`);
+  await poll(
+    () =>
+      evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printers.find((p) => p.id === s.activePrinterId)?.name === 'Octo One'; })()`),
+    5000,
+  );
+  await evaluate(`window.__t.click('Add to queue')`);
+  await poll(() => evaluate<boolean>(`window.__store.getState().printQueue.length >= 1`), 5000);
+  await evaluate(`window.__t.click('Add to queue')`);
+  await poll(
+    () => evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 2 && s.printLibrary.length === 2; })()`),
+    5000,
+  );
+  await evaluate(`window.__t.scrollTo('Job')`);
+  await shot('03-print-job-queue.png');
+  const qAfter = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, lib: s.printLibrary.length, targets: s.printQueue.map((q) => q.printerId) }; })()`);
+  check(qAfter.queue === 2 && qAfter.lib === 2, 'Add to queue saves two queue jobs and library files', JSON.stringify(qAfter));
+  // Close the Print dialog.
+  await evaluate(`document.querySelector('[role="dialog"][aria-label="Print"] .modal-head .icon-btn').click()`);
+  await sleep(250);
+  check(await evaluate<boolean>(`document.querySelector('[role="dialog"][aria-label="Print"]') === null`), 'Print dialog closes');
+
+  // 7. Open Farm from top bar.
+  await evaluate(`window.__t.click('Farm…')`);
+  await sleep(700);
+  check(await evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Print farm"]')`), 'Farm dialog opens');
+  const farmModal = await evaluate<any>(`window.__t.modal()`);
+  check(farmModal.left >= 0 && farmModal.right <= farmModal.vw && farmModal.top >= 0 && farmModal.bottom <= farmModal.vh, 'Farm modal fits viewport', JSON.stringify(farmModal));
+  await shot('04-farm-default.png');
+  await poll(() => evaluate<boolean>(`window.__store.getState().printerStatuses[window.__store.getState().printers.find((p) => p.name === 'Octo One')?.id]?.state === 'idle'`), 5000);
+
+  // Add a third queue job for any idle printer from Farm.
+  await evaluate(`window.__t.click('Add current plate')`);
+  await poll(
+    () => evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 3 && s.printLibrary.length === 3; })()`),
+    5000,
+  );
+  await evaluate(`window.__t.scrollTo('Queue')`);
+  await sleep(200);
+  await shot('05-farm-queue.png');
+  const queueRows = await evaluate<any[]>(`window.__t.rows('Queue')`);
+  check(queueRows.length === 3, 'Farm queue shows three jobs', `rows=${queueRows.length}`);
+  for (const [i, row] of queueRows.entries()) {
+    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `queue row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+  }
+  const libRows = await evaluate<any[]>(`window.__t.rows('G-code library')`);
+  for (const [i, row] of libRows.entries()) {
+    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `library row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+  }
+  await evaluate(`window.__t.scrollTo('G-code library')`);
+  await shot('06-farm-library.png');
+
+  // Start the any-idle job (third row) -> picks Octo One.
+  const octoId = await evaluate<string>(`window.__store.getState().printers.find((p) => p.name === 'Octo One').id`);
+  const startThird = await evaluate<any>(`(() => {
+    const s = window.__t.section('Queue');
+    const rows = [...s.querySelectorAll('.history-row')];
+    const b = window.__t.button('Start now', rows[2]);
+    b.click();
+    return { found: !!b, count: rows.length };
+  })()`);
+  check(startThird.found, 'Start now button exists on queue row 3');
+  await poll(
+    () =>
+      evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 2 && s.printHistory.length === 1; })()`).then(
+        (ready) => ready && mock.octo.uploads.length === 1,
+      ),
+    8000,
+  );
+  const afterStart = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory.map((j) => ({ state: j.state, file: j.fileName, printer: j.printerId })) }; })()`);
+  check(afterStart.queue === 2 && afterStart.history.length === 1 && !!octoId, 'Start now removes job and creates history', JSON.stringify(afterStart));
+  check(mock.octo.uploads.length === 1, 'mock OctoPrint got one upload', JSON.stringify(mock.octo.uploads));
+  await evaluate(`window.__t.click('Refresh all')`);
+  const octoStatus = await poll(
+    () =>
+      evaluate<any>(`(() => { const s = window.__store.getState().printerStatuses[${JSON.stringify(octoId)}]; return s?.state === 'printing' ? s : false; })()`),
+    6000,
+  );
+  check(octoStatus?.state === 'printing', 'Octo One shows printing after Start now', `${octoStatus?.state} ${octoStatus?.fileName}`);
+  await evaluate(`window.__t.scrollTo('Queue')`);
+  await shot('07-farm-printing-queue.png');
+
+  // Try starting the targeted Octo One job while busy -> should refuse and keep it queued.
+  const beforeBusy = await evaluate<number>(`window.__store.getState().printQueue.length`);
+  await evaluate(`(() => {
+    const s = window.__t.section('Queue');
+    const row = [...s.querySelectorAll('.history-row')][0];
+    window.__t.button('Start now', row).click();
+  })()`);
+  const busyResult = await poll(
+    () =>
+      evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, notice: s.notice?.text || '' }; })()`).then(
+        (r) => (r.queue === beforeBusy && /not idle/i.test(r.notice) ? r : false),
+      ),
+    5000,
+  );
+  const busyFinal = busyResult ?? (await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, notice: s.notice?.text || '' }; })()`));
+  check(busyFinal.queue === beforeBusy && /not idle/i.test(busyFinal.notice), 'Start now refuses a busy target printer', JSON.stringify(busyFinal));
+  await evaluate(`(() => { const s = window.__t.section('Queue'); const row = [...s.querySelectorAll('.history-row')][0]; const b = window.__t.button('Remove', row); b.click(); })()`);
+  await poll(() => evaluate<boolean>(`window.__store.getState().printQueue.length === ${beforeBusy - 1}`), 5000);
+  check((await evaluate<number>(`window.__store.getState().printQueue.length`)) === beforeBusy - 1, 'Remove queue row removes the job');
+
+  // 8. Expand Farm controls for the printing Octo One card and check lock/layout.
+  const controlState = await evaluate<any>(`(() => {
+    const cards = [...document.querySelectorAll('.farm-card')];
+    const card = cards.find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One');
+    if (!card) return { found: false };
+    const det = card.querySelector('details');
+    det.open = true;
+    return { found: true };
+  })()`);
+  check(controlState.found, 'Octo One farm card exists');
+  await sleep(250);
+  const farmControls = await evaluate<any>(`(() => {
+    const cards = [...document.querySelectorAll('.farm-card')];
+    const card = cards.find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One');
+    const btns = [...card.querySelectorAll('.printer-controls button')].map((b) => ({ text: b.textContent.trim(), disabled: b.disabled }));
+    const pc = card.querySelector('.printer-controls');
+    const r = pc.getBoundingClientRect();
+    const over = [...pc.querySelectorAll('button,input,select')].filter((c) => c.getBoundingClientRect().right > r.right + 1).map((c) => c.textContent || c.value);
+    return { btns, clientW: pc.clientWidth, scrollW: pc.scrollWidth, over, cardW: Math.round(card.getBoundingClientRect().width) };
+  })()`);
+  await evaluate(`(() => { const card = [...document.querySelectorAll('.farm-card')].find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One'); card.scrollIntoView({ block: 'start' }); })()`);
+  await sleep(200);
+  await shot('08-farm-controls.png');
+  const lockedNames = ['X−', 'X+', 'Y−', 'Y+', 'Z−', 'Z+', 'Home all axes', 'Motors off', 'Run calibration', 'Firmware restart'];
+  const farmLocked = lockedNames.every((n) => farmControls.btns.find((b: any) => b.text === n)?.disabled === true);
+  const farmFree = ['Set nozzle', 'Set bed', 'Set fan', 'Set speed', 'Emergency stop'].every((n) => farmControls.btns.find((b: any) => b.text === n)?.disabled === false);
+  check(farmLocked, 'Farm motion/home/calibration/firmware controls are locked during print');
+  check(farmFree, 'Farm temperature/fan/speed/emergency controls stay enabled during print');
+  check(farmControls.scrollW <= farmControls.clientW + 1 && farmControls.over.length === 0, 'Farm controls fit the card', JSON.stringify({ w: farmControls.clientW, sw: farmControls.scrollW, over: farmControls.over }));
+  const cardHeights = await evaluate<any[]>(`[...document.querySelectorAll('.farm-card')].map((c) => ({ name: c.querySelector('.farm-card-head strong')?.textContent, h: Math.round(c.getBoundingClientRect().height) }))`);
+  const octoHeight = cardHeights.find((c: any) => c.name === 'Octo One')?.h ?? 0;
+  const otherHeights = cardHeights.filter((c: any) => c.name !== 'Octo One').map((c: any) => c.h);
+  check(otherHeights.every((h: number) => h < octoHeight - 40), 'expanded Farm controls do not stretch other cards', JSON.stringify(cardHeights));
+
+  // 9. Resize to minimum supported window and check Farm fit.
+  await resizeWindow(1100, 700);
+  await sleep(300);
+  const farmMin = await evaluate<any>(`window.__t.modal()`);
+  check(farmMin.left >= 0 && farmMin.right <= farmMin.vw && farmMin.top >= 0 && farmMin.bottom <= farmMin.vh, 'Farm modal fits at 1100x700', JSON.stringify(farmMin));
+  check(farmMin.vw === 1100 && farmMin.vh === 700, 'viewport is 1100x700 for minimum-size check', `${farmMin.vw}x${farmMin.vh}`);
+  await shot('09-farm-min-window.png');
+  await resizeWindow(null);
+  await sleep(300);
+
+  // 10. Close Farm, open Print on Octo One (now printing), test status, locked controls and live video.
+  await evaluate(`document.querySelector('[role="dialog"][aria-label="Print farm"] .modal-head .icon-btn').click()`);
+  await sleep(200);
+  await evaluate(`window.__t.click('Print…')`);
+  await sleep(500);
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(450);
+  const printStatusText = await evaluate<string>(`window.__t.section('Status')?.textContent || ''`);
+  check(/Printing/i.test(printStatusText) && printStatusText.includes('project-Plate 1.gcode'), 'Print status shows active print', printStatusText.slice(0, 120));
+  await evaluate(`window.__t.scrollTo('Status')`);
+  await shot('10-print-status-printing.png');
+  await evaluate(`window.__t.scrollTo('Controls')`);
+  await sleep(200);
+  await shot('11-print-controls-locked.png');
+  const printControls = await evaluate<any[]>(`window.__t.controls()`);
+  const overflow = await evaluate<any>(`window.__t.controlOverflow()`);
+  const pLocked = lockedNames.every((n) => printControls.find((b: any) => b.text === n)?.disabled === true);
+  const pFree = ['Set nozzle', 'Set bed', 'Set fan', 'Set speed', 'Emergency stop'].every((n) => printControls.find((b: any) => b.text === n)?.disabled === false);
+  check(pLocked, 'Print motion/home/calibration/firmware controls are locked during print');
+  check(pFree, 'Print temperature/fan/speed/emergency controls stay enabled during print');
+  check(overflow.scrollW <= overflow.clientW + 1, 'Print controls fit the modal', JSON.stringify({ w: overflow.clientW, sw: overflow.scrollW, bad: overflow.bad }));
+
+  // Empty number guard, then valid temperature command.
+  await evaluate(`(() => {
+    const sec = window.__t.section('Controls');
+    const f = [...sec.querySelectorAll('label.print-price')].find((l) => l.textContent.includes('Nozzle'));
+    window.__t.setValue(f.querySelector('input'), '');
+  })()`);
+  await sleep(120);
+  const emptyDisabled = await evaluate<boolean>(`window.__t.button('Set nozzle', window.__t.section('Controls')).disabled`);
+  check(emptyDisabled, 'Empty nozzle field disables Set nozzle');
+  const cmdBefore = mock.octo.commands.length;
+  await evaluate(`(() => {
+    const sec = window.__t.section('Controls');
+    const f = [...sec.querySelectorAll('label.print-price')].find((l) => l.textContent.includes('Nozzle'));
+    window.__t.setValue(f.querySelector('input'), '205');
+    window.__t.button('Set nozzle', sec).click();
+  })()`);
+  await sleep(500);
+  check(mock.octo.commands.length === cmdBefore + 1 && JSON.stringify(mock.octo.commands.at(-1)) === JSON.stringify(['M104 S205']), 'Set nozzle sends M104 during print', JSON.stringify(mock.octo.commands.at(-1)));
+
+  // Pause / Resume via Print dialog while confirming controls stay locked.
+  await evaluate(`(() => { const b = window.__t.button('Pause', window.__t.section('Status')); b.click(); })()`);
+  await sleep(450);
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(350);
+  const paused = await evaluate<any>(`(() => { const s = window.__store.getState(); return { state: s.printerStatuses[${JSON.stringify(octoId)}]?.state, locked: window.__t.controls().filter((b) => b.disabled).map((b) => b.text) }; })()`);
+  check(paused.state === 'paused' && paused.locked.includes('Home all axes') && paused.locked.includes('X+'), 'Controls stay locked while paused', JSON.stringify(paused));
+  await evaluate(`(() => { const b = window.__t.button('Resume', window.__t.section('Status')); b.click(); })()`);
+  await sleep(450);
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(350);
+  check(mock.octo.state === 'printing', 'Resume returns to printing');
+
+  // 11. Live video: working stream, no-frame timeout, load error, Refresh retry, sustained view.
+  await evaluate(`window.__t.scrollTo('Webcam')`);
+  await sleep(500);
+  const webcamState = await evaluate<any>(`window.__t.imgs()`);
+  check(webcamState.length === 2 && webcamState.every((i: any) => i.naturalW > 0), 'Print webcam shows live stream + snapshot for Octo One', JSON.stringify(webcamState.map((i: any) => ({ alt: i.alt, naturalW: i.naturalW }))));
+
+  // A stream that accepts the connection but sends no frame falls back after 8 seconds.
+  const consoleBeforeBroken = consoleErrors.length;
+  await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
+  await sleep(150);
+  await evaluate(`window.__t.fill('Live stream URL', '/hang?action=stream')`);
+  await evaluate(`window.__t.click('Save')`);
+  const timeoutText = await poll(() => evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`).then((t) => (/within 8 seconds/.test(t) ? t : false)), 11000);
+  const timeoutImgs = await evaluate<any[]>(`window.__t.imgs()`);
+  check(!!timeoutText && !timeoutImgs.some((i: any) => i.alt.includes('live')), 'No-frame live stream times out with a clear message', (timeoutText ?? '').slice(0, 220));
+
+  // A stream URL that returns 404 shows the load error and keeps the snapshot.
+  await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
+  await sleep(150);
+  await evaluate(`window.__t.fill('Live stream URL', '/missing?action=stream')`);
+  await evaluate(`window.__t.click('Save')`);
+  type BrokenWebcam = { text: string; imgs: any[] };
+  const readBrokenWebcam = `(() => { const text = window.__t.section('Webcam')?.textContent || ''; const imgs = window.__t.imgs(); return { text, imgs }; })()`;
+  const broken = await poll(
+    () =>
+      evaluate<BrokenWebcam>(readBrokenWebcam).then((r) =>
+        /did not load/i.test(r.text) && !r.imgs.some((i: any) => i.alt.includes('live')) ? r : false,
+      ),
+    6000,
+  );
+  const brokenState = broken ?? (await evaluate<BrokenWebcam>(readBrokenWebcam));
+  const brokenImgs = brokenState.imgs;
+  const webcamText = brokenState.text;
+  await evaluate(`window.__t.scrollTo('Webcam')`);
+  await sleep(200);
+  await shot('12-print-webcam-broken-stream.png');
+  const brokenLive = brokenImgs.find((i: any) => i.alt.includes('live'));
+  check(!brokenLive && /did not load/i.test(webcamText) && brokenImgs.some((i: any) => i.alt.includes('snapshot') && i.naturalW > 0), 'Broken live stream gives a clear message and keeps the snapshot', webcamText.slice(0, 220));
+  // Drop only the expected image/404 errors from the broken-stream cases; every other console error still fails the check.
+  const brokenStreamErrors = consoleErrors.splice(consoleBeforeBroken);
+  const unexpectedBrokenErrors = brokenStreamErrors.filter(
+    (text) =>
+      !/^image failed: net::ERR_ABORTED\b/.test(text) &&
+      !/Failed to load resource: the server responded with a status of 404 \(Not Found\)/.test(text),
+  );
+  if (unexpectedBrokenErrors.length) consoleErrors.push(...unexpectedBrokenErrors);
+
+  // Refresh retries the same URL without re-saving the printer.
+  mock.missingStreamOk = true;
+  await evaluate(`(() => { const sec = window.__t.section('Webcam'); window.__t.button('Refresh', sec).click(); })()`);
+  const recovered = await poll(() => evaluate<any[]>(`window.__t.imgs()`).then((list) => (list.length === 2 && list.every((i) => i.naturalW > 0) ? list : false)), 8000);
+  const recoveredText = await evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`);
+  check(!!recovered && !/did not load|did not send a picture|within 8 seconds/i.test(recoveredText), 'Webcam Refresh retries and recovers the live stream', recoveredText.slice(0, 160));
+  await evaluate(`window.__t.scrollTo('Webcam')`);
+  await shot('12b-print-webcam-recovered.png');
+
+  // Keep the recovered stream visible past the 8-second load timeout: the first frame counts as loaded.
+  await sleep(8500);
+  const sustained = await evaluate<any[]>(`window.__t.imgs()`);
+  check(sustained.some((i: any) => i.alt.includes('live') && i.naturalW > 0), 'Loaded live stream stays visible after the load timeout', JSON.stringify(sustained.map((i: any) => ({ alt: i.alt, naturalW: i.naturalW }))));
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(400);
+
+  // 12. Cancel print, verify controls unlock and history Retry exists and is laid out.
+  await evaluate(`window.__t.scrollTo('Status')`);
+  await sleep(150);
+  await evaluate(`(() => { window.__t.button('Cancel print', window.__t.section('Status')).click(); })()`);
+  await poll(async () => mock.octo.state === 'idle', 6000);
+  await poll(async () => {
+    await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+    return evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printerStatuses[${JSON.stringify(octoId)}]?.state === 'idle' && s.printHistory.some((j) => j.state === 'cancelled'); })()`);
+  }, 8000);
+  const afterCancel = await evaluate<any>(`(() => { const s = window.__store.getState(); return { state: s.printerStatuses[${JSON.stringify(octoId)}]?.state, history: s.printHistory.map((j) => ({ state: j.state, fileId: j.fileId, file: j.fileName })), controls: window.__t.controls().filter((b) => b.disabled).map((b) => b.text) }; })()`);
+  check(mock.octo.state === 'idle' && afterCancel.state === 'idle', 'Cancel makes printer idle', JSON.stringify({ mock: mock.octo.state, state: afterCancel.state }));
+  check(afterCancel.controls.length === 0, 'Controls unlock when print ends', JSON.stringify(afterCancel.controls));
+  check(afterCancel.history.some((j: any) => j.state === 'cancelled' && j.fileId), 'Cancelled history job has saved library file', JSON.stringify(afterCancel.history));
+  await evaluate(`window.__t.scrollTo('History')`);
+  await sleep(200);
+  await shot('13-print-history-retry.png');
+  const histRows = await evaluate<any[]>(`window.__t.rows('History')`);
+  for (const [i, row] of histRows.entries()) {
+    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `history row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+  }
+  const retryBtn = await evaluate<any>(`(() => {
+    const sec = window.__t.section('History');
+    const b = window.__t.button('Retry', sec);
+    return b ? { text: b.textContent.trim(), disabled: b.disabled, rect: (() => { const r = b.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), right: Math.round(r.right) }; })() } : null;
+  })()`);
+  check(!!retryBtn && !retryBtn.disabled, 'History has an enabled Retry button', JSON.stringify(retryBtn));
+  const uploadsBefore = mock.octo.uploads.length;
+  await evaluate(`window.__t.button('Retry', window.__t.section('History')).click()`);
+  await poll(
+    () =>
+      evaluate<boolean>(`(() => { const s = window.__store.getState(); return !s.busy && s.printHistory.length === 2; })()`).then(
+        (ready) => ready && mock.octo.uploads.length === uploadsBefore + 1,
+      ),
+    8000,
+  );
+  const afterRetry = await evaluate<any>(`(() => { const s = window.__store.getState(); return { history: s.printHistory.map((j) => ({ state: j.state, file: j.fileName })), busy: s.busy, notice: s.notice?.text || '' }; })()`);
+  check(mock.octo.uploads.length === uploadsBefore + 1 && afterRetry.history.length === 2, 'Retry uploads the saved G-code again', JSON.stringify({ uploads: mock.octo.uploads, history: afterRetry.history, notice: afterRetry.notice }));
+
+  // 13. Finish the retried job to check completed history row layout and Retry remains one line.
+  mock.octo.progress = 100;
+  mock.octo.state = 'idle';
+  mock.octo.file = '';
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(500);
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(300);
+  await evaluate(`window.__t.scrollTo('History')`);
+  await sleep(200);
+  await shot('14-print-history-completed.png');
+  const doneRows = await evaluate<any[]>(`window.__t.rows('History')`);
+  for (const [i, row] of doneRows.entries()) {
+    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `completed history row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+  }
+
+  // 13b. Long printer name plus Spoolman marker truncates without pushing Retry off the row.
+  await evaluate(`window.__store.setState((s) => ({ printHistory: s.printHistory.map((j, i) => i === 1 ? { ...j, printerName: 'Very Long Printer Name For Layout Test', spoolId: '12345678901234567890', spoolDeducted: true } : j) }))`);
+  await sleep(250);
+  await evaluate(`window.__t.scrollTo('History')`);
+  await sleep(150);
+  await shot('14b-print-history-spoolman.png');
+  const spoolRows = await evaluate<any[]>(`window.__t.rows('History')`);
+  for (const [i, row] of spoolRows.entries()) {
+    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `Spoolman history row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+  }
+  const spoolMeta = await evaluate<any>(`(() => { const row = [...window.__t.section('History').querySelectorAll('.history-row')][1]; const cell = row.children[2]; const r = cell.getBoundingClientRect(); return { title: cell.title, clientW: cell.clientWidth, scrollW: cell.scrollWidth, right: Math.round(r.right), rowRight: Math.round(row.getBoundingClientRect().right) }; })()`);
+  check(/Spoolman spool #12345678901234567890/.test(spoolMeta.title) && spoolMeta.scrollW > spoolMeta.clientW && spoolMeta.right <= spoolMeta.rowRight, 'Long Spoolman cell is truncated with a full tooltip', JSON.stringify(spoolMeta));
+  await evaluate(`window.__store.setState((s) => ({ printHistory: s.printHistory.map((j, i) => i === 1 ? { ...j, printerName: 'Octo One', spoolId: undefined, spoolDeducted: undefined } : j) }))`);
+
+  // 14. Check Print and Farm at the smallest supported window.
+  await resizeWindow(1100, 700);
+  await sleep(300);
+  const printMin = await evaluate<any>(`window.__t.modal()`);
+  check(printMin.left >= 0 && printMin.right <= printMin.vw && printMin.top >= 0 && printMin.bottom <= printMin.vh, 'Print modal fits at 1100x700', JSON.stringify(printMin));
+  await shot('15-print-min-window.png');
+  await resizeWindow(null);
+  await sleep(250);
+
+  // 15. Farm library delete guard and queue cleanup.
+  await evaluate(`document.querySelector('[role="dialog"][aria-label="Print"] .modal-head .icon-btn').click()`);
+  await sleep(200);
+  await evaluate(`window.__t.click('Farm…')`);
+  await sleep(500);
+  await evaluate(`window.__t.scrollTo('G-code library')`);
+  await sleep(200);
+  const libBefore = await evaluate<number>(`window.__store.getState().printLibrary.length`);
+  const deleteGuard = await evaluate<any>(`(() => {
+    const sec = window.__t.section('G-code library');
+    const rows = [...sec.querySelectorAll('.history-row')];
+    const target = rows.find((r) => window.__t.button('Delete', r)?.disabled);
+    if (!target) return { found: false };
+    const b = window.__t.button('Delete', target);
+    return { found: true, disabled: b.disabled, title: b.title, n: rows.length };
+  })()`);
+  await sleep(250);
+  const libAfter = await evaluate<number>(`window.__store.getState().printLibrary.length`);
+  check(deleteGuard.found && deleteGuard.disabled && /queued job/i.test(deleteGuard.title), 'Queued library file has disabled Delete with a reason', JSON.stringify(deleteGuard));
+  check(libBefore === libAfter, 'Protected library file is still present');
+  await shot('16-farm-library-queued.png');
+
+  // Clear queue, then verify library file deletion works.
+  await evaluate(`window.__t.scrollTo('Queue')`);
+  await sleep(150);
+  const remainingQueue = await evaluate<number>(`window.__store.getState().printQueue.length`);
+  if (remainingQueue > 0) {
+    await evaluate(`window.__t.click('Clear queue')`);
+    await sleep(250);
+  }
+  check((await evaluate<number>(`window.__store.getState().printQueue.length`)) === 0, 'Clear queue empties the queue');
+  await evaluate(`window.__t.scrollTo('G-code library')`);
+  await sleep(150);
+  const enabledDelete = await evaluate<boolean>(`(() => { const sec = window.__t.section('G-code library'); const b = window.__t.button('Delete', sec); return !!b && !b.disabled; })()`);
+  check(enabledDelete, 'Library Delete is enabled after the queue is cleared');
+  await evaluate(`(() => { const sec = window.__t.section('G-code library'); window.__t.button('Delete', sec).click(); })()`);
+  await sleep(350);
+  check((await evaluate<number>(`window.__store.getState().printLibrary.length`)) === libBefore - 1, 'Library file deletes after queue is cleared');
+
+  // 15b. Auto-dispatch checkbox: a queued job waits while the target is busy, then starts when it is idle.
+  mock.octo.state = 'printing';
+  mock.octo.file = 'other-job.gcode';
+  mock.octo.progress = 20;
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await sleep(400);
+  await evaluate(`(() => { const s = window.__t.section('Queue'); window.__t.setValue(s.querySelector('select'), ${JSON.stringify('')}); })()`);
+  await sleep(100);
+  const selectOcto = await evaluate<any>(`(() => { const s = window.__t.section('Queue'); const sel = s.querySelector('select'); const opt = [...sel.options].find((o) => o.textContent.trim() === 'Octo One'); if (!opt) return { found: false }; window.__t.setValue(sel, opt.value); return { found: true, value: sel.value, octoId: ${JSON.stringify('')} }; })()`);
+  check(selectOcto.found, 'Queue target select has Octo One');
+  await evaluate(`window.__t.click('Add current plate')`);
+  await poll(
+    () =>
+      evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 1 && s.printQueue.at(-1)?.printerId === s.printers.find((p) => p.name === 'Octo One')?.id; })()`),
+    5000,
+  );
+  const beforeAuto = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, auto: s.autoDispatch, target: s.printQueue.at(-1)?.printerId, octoId: s.printers.find((p) => p.name === 'Octo One')?.id }; })()`);
+  check(beforeAuto.queue === 1 && beforeAuto.target === beforeAuto.octoId, 'targeted queue job added for busy Octo One', JSON.stringify(beforeAuto));
+  const uploadsBeforeAuto = mock.octo.uploads.length;
+  await evaluate(`(() => { const s = window.__t.section('Queue'); const label = [...s.querySelectorAll('label')].find((l) => l.textContent.includes('Start queued jobs')); const cb = label.querySelector('input[type="checkbox"]'); cb.click(); })()`);
+  await sleep(500);
+  const autoOn = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, auto: s.autoDispatch }; })()`);
+  check(autoOn.auto === true && autoOn.queue === 1, 'Auto-dispatch checkbox turns on and waits while printer is busy', JSON.stringify(autoOn));
+  mock.octo.state = 'idle';
+  mock.octo.progress = 100;
+  mock.octo.file = '';
+  await evaluate(`window.__store.getState().refreshPrinterStatus()`);
+  await poll(
+    () =>
+      evaluate<boolean>(`window.__store.getState().printQueue.length === 0`).then(
+        (empty) => empty && mock.octo.uploads.length === uploadsBeforeAuto + 1,
+      ),
+    8000,
+  );
+  const afterAuto = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory[0]?.state || '', auto: s.autoDispatch }; })()`);
+  check(afterAuto.queue === 0 && mock.octo.uploads.length === uploadsBeforeAuto + 1, 'auto-dispatch starts the queued job when the printer becomes idle', JSON.stringify({ afterAuto, uploads: mock.octo.uploads.length }));
+
+  // 16. Keychain storage check: tokens are not in localStorage, app shows no keychain error.
+  const storage = await evaluate<any>(`(() => {
+    const raw = JSON.stringify(localStorage);
+    const s = window.__store.getState();
+    return {
+      hasOctoKey: raw.includes('octo-key'),
+      hasMoonKey: raw.includes('moon-key'),
+      hasPlKey: raw.includes('pl-key'),
+    };
+  })()`);
+  check(!storage.hasOctoKey && !storage.hasMoonKey && !storage.hasPlKey, 'Printer tokens are not in page storage', JSON.stringify(storage));
+  const keychainNotice = await evaluate<string>('window.__keychainNotice || ""');
+  const secretFile = path.join(userData, 'printer-secrets.json');
+  const secretExists = await fs
+    .readFile(secretFile, 'utf8')
+    .then((text) => ({ exists: true, size: text.length, hasPlain: text.includes('octo-key') || text.includes('moon-key') || text.includes('pl-key') }))
+    .catch(() => ({ exists: false, size: 0, hasPlain: false }));
+  if (keychainNotice && process.platform === 'linux' && /keychain is not available/i.test(keychainNotice)) {
+    console.log(`SKIP  Printer keychain file check: ${keychainNotice.slice(0, 160)}`);
+  } else {
+    check(!keychainNotice, 'Printer tokens saved to the OS keychain without an error', keychainNotice);
+    check(secretExists.exists && !secretExists.hasPlain, 'Printer keychain file exists and holds no plain-text tokens', JSON.stringify(secretExists));
+  }
+
+  check(consoleErrors.length === 0, 'No renderer console errors', consoleErrors.join(' | ').slice(0, 500));
+}
+
+try {
+  await run();
+} catch (err) {
+  console.error(`UI CHECK ERROR: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+  failures.push('exception');
+} finally {
+  await cleanup();
+}
+console.log(`\n${failures.length === 0 ? 'ALL PASS' : `${failures.length} FAILURE(S)`}`);
+for (const f of failures) console.log(` - ${f}`);
+process.exitCode = failures.length === 0 ? 0 : 1;

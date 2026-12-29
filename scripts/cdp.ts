@@ -1,0 +1,118 @@
+// Shared DevTools and process helpers for live Electron checks (smoke and UI check).
+import type { ChildProcess } from 'node:child_process';
+import net from 'node:net';
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Retry fn every 150 ms until it returns a truthy value or the time is out. */
+export async function poll<T>(fn: () => Promise<T | undefined | false>, timeoutMs: number): Promise<T | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await fn().catch(() => undefined);
+    if (value) return value;
+    await sleep(150);
+  }
+  return undefined;
+}
+
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+/** Electron arguments for the built app. Headless Linux (CI with Xvfb) needs no sandbox and software WebGL. */
+export function electronArgs(port: number, userData: string): string[] {
+  const linuxFlags =
+    process.platform === 'linux'
+      ? ['--no-sandbox', '--disable-gpu', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']
+      : [];
+  return [...linuxFlags, '.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+}
+
+/** Stop the app process: SIGTERM first, SIGKILL after 5 seconds. */
+export async function stopElectron(proc: ChildProcess | null): Promise<void> {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => proc.once('close', () => resolve()));
+  proc.kill('SIGTERM');
+  const force = setTimeout(() => {
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+  }, 5000);
+  await Promise.race([exited, sleep(6000)]);
+  clearTimeout(force);
+}
+
+type EvalReply = {
+  result?: { value?: unknown };
+  exceptionDetails?: { text?: string; exception?: { description?: string } };
+};
+
+export type CdpEvent = (method: string, params: Record<string, any>) => void;
+
+async function findPage(port: number): Promise<string | undefined> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json`);
+    const targets = (await res.json()) as Array<{ type?: string; url?: string; webSocketDebuggerUrl?: string }>;
+    return targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !t.url?.startsWith('devtools:'))
+      ?.webSocketDebuggerUrl;
+  } catch {
+    return undefined; // The app is not ready to answer yet.
+  }
+}
+
+/** Join the first app page over the DevTools protocol. Optional onEvent gets non-reply events. */
+export async function connectCdp(port: number, timeoutMs: number, onEvent?: CdpEvent) {
+  const wsUrl = await poll(() => findPage(port), timeoutMs);
+  if (!wsUrl) throw new Error(`The app did not open a window in ${timeoutMs / 1000} s.`);
+
+  const ws = new WebSocket(wsUrl);
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener('open', () => resolve(), { once: true });
+    ws.addEventListener('error', () => reject(new Error('Could not connect to the app DevTools port.')), { once: true });
+  });
+
+  let nextId = 1;
+  const pending = new Map<number, { resolve: (value: any) => void; reject: (err: Error) => void }>();
+  ws.addEventListener('message', (ev) => {
+    const msg = JSON.parse(String(ev.data)) as {
+      id?: number;
+      result?: unknown;
+      error?: { message?: string };
+      method?: string;
+      params?: Record<string, any>;
+    };
+    if (typeof msg.id === 'number') {
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error.message ?? 'DevTools call failed.'));
+      else p.resolve(msg.result);
+      return;
+    }
+    if (msg.method && onEvent) onEvent(msg.method, msg.params ?? {});
+  });
+
+  const send = (method: string, params: Record<string, unknown> = {}): Promise<any> =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+
+  const evaluate = async <T>(expression: string): Promise<T> => {
+    const reply = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })) as EvalReply;
+    if (reply.exceptionDetails) {
+      const text = reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text ?? 'Script error';
+      throw new Error(`App script failed: ${text}`);
+    }
+    return reply.result?.value as T;
+  };
+
+  return { evaluate, send, close: () => ws.close() };
+}

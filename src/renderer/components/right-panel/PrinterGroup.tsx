@@ -49,6 +49,16 @@ export function PrinterGroup({ active }: { active: boolean }) {
         onChange={(e) => setPrinterQuery(e.target.value)}
       />
       {printerQueryText && printerMatchCount === 0 && <p className="muted small">No printer matches “{printerQueryText}”.</p>}
+      <label className="field col">
+        <span className="field-label">Printer name for external engines</span>
+        <input
+          type="text"
+          value={s.printerName}
+          maxLength={80}
+          placeholder="MeshSlice"
+          onChange={(e) => set({ printerName: e.target.value })}
+        />
+      </label>
       <Select
         label="Printer"
         value={printerPreset}

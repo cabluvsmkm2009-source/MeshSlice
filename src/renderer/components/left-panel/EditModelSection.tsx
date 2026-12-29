@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SHAPE_LABELS, useStore, type BoolOp, type PatternOptions, type ShapeKind } from '../../store';
-import { JOINT_STYLES, type JointStyle } from '../../../core/split';
+import { BED_JOINT_STYLES, type JointStyle } from '../../../core/split';
 import { ActionTile, AXES, NumField } from './controls';
 import { MODEL_ACTIONS, OPS, SHAPES, type ModelAction } from './constants';
 
@@ -25,6 +25,9 @@ export function EditModelSection({ active }: { active: boolean }) {
   const chamfer = useStore((s) => s.chamfer);
   const applyPattern = useStore((s) => s.pattern);
   const splitForBed = useStore((s) => s.splitForBed);
+  const autoOrient = useStore((s) => s.autoOrient);
+  const makeOverhangsPrintable = useStore((s) => s.makeOverhangsPrintable);
+  const autoSplitConnect = useStore((s) => s.autoSplitConnect);
   const patternBedX = useStore((s) => s.settings.bedX);
   const patternBedY = useStore((s) => s.settings.bedY);
   const bedZ = useStore((s) => s.settings.bedZ);
@@ -136,6 +139,27 @@ export function EditModelSection({ active }: { active: boolean }) {
             if (tool?.kind === 'cut') cancelTool();
             else startTool({ kind: 'cut' });
           }}
+        />
+        <ActionTile
+          icon="layflat"
+          label="Auto-orient"
+          title="Turn the selected model so the face with the least overhang sits on the bed"
+          disabled={!hasSelection || toolActive}
+          onClick={() => selectedId && autoOrient(selectedId)}
+        />
+        <ActionTile
+          icon="bedfit"
+          label="Auto split"
+          title="Auto-orient, split to fit the bed with snap connectors and lay the parts out on the plate"
+          disabled={!hasSelection || toolActive}
+          onClick={() => selectedId && autoSplitConnect(selectedId)}
+        />
+        <ActionTile
+          icon="layer"
+          label="Overhang support"
+          title="Paint downward overhang faces as support enforcers and turn support on. This is support paint, not a model shape change."
+          disabled={!canEdit || selected?.negative === true || selected?.modifier === true}
+          onClick={() => selectedId && makeOverhangsPrintable(selectedId)}
         />
         <ActionTile
           icon="blocker"
@@ -330,7 +354,7 @@ export function EditModelSection({ active }: { active: boolean }) {
           </div>
           <div className="row-label">Joints</div>
           <div className="seg">
-            {JOINT_STYLES.map((j) => (
+            {BED_JOINT_STYLES.map((j) => (
               <button
                 key={j.id}
                 type="button"
@@ -374,7 +398,7 @@ export function EditModelSection({ active }: { active: boolean }) {
             onChange={setCutPosition}
           />
           <p className="muted small">
-            Cuts the selected model into parts that fit your {patternBedX} × {patternBedY} × {bedZ} mm bed, along the axes that are too long. A model that already fits an axis is not cut on it. Flat = plain cut faces. Pins = round pins in matching holes. Tabs = square tabs in matching slots. The parts are arranged on the plate (turned 90° when that helps them fit). Cut parts drop paint. One undo step.
+            Cuts the selected model into parts that fit your {patternBedX} × {patternBedY} × {bedZ} mm bed, along the axes that are too long. A model that already fits an axis is not cut on it. Flat = plain cut faces. Pins = round pins in matching holes. Tabs = square tabs in matching slots. Plug, dowel and snap add the named connectors. The parts are arranged on the plate (turned 90° when that helps them fit). Paint stays on the parts that own it. One undo step. Plane cut has dovetail connectors too.
           </p>
           <button
             type="button"
@@ -392,6 +416,17 @@ export function EditModelSection({ active }: { active: boolean }) {
             }}
           >
             Split to fit bed
+          </button>
+          <button
+            type="button"
+            className="btn wide"
+            title="Auto-orient the model, split it to fit the bed with snap connectors, and arrange the parts on the plate"
+            onClick={() => {
+              setModelAction(null);
+              if (selectedId) autoSplitConnect(selectedId);
+            }}
+          >
+            Auto split &amp; connect
           </button>
         </div>
       )}

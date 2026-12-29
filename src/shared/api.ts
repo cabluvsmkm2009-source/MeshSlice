@@ -103,7 +103,7 @@ export interface SlicerDownloadResult {
   error?: string;
 }
 
-export type PrinterKind = 'octoprint' | 'moonraker';
+export type PrinterKind = 'octoprint' | 'moonraker' | 'prusalink';
 
 /** Printer tokens kept encrypted by the operating system keychain, not in page storage. */
 export interface PrinterSecrets {
@@ -140,6 +140,11 @@ export interface PrinterConfig {
    * Empty means the default /webcam/?action=snapshot on the printer address.
    */
   webcamUrl?: string;
+  /**
+   * Live camera stream address (MJPEG, for example /webcam/?action=stream). Optional.
+   * The stream is shown directly in the app; it must not need the API key header.
+   */
+  webcamStreamUrl?: string;
   /** Obico server address (default https://app.obico.io). Empty when the printer is not linked to Obico. */
   obicoUrl?: string;
   /** Obico API token (OAuth access token or API key). */
@@ -255,6 +260,8 @@ export interface PrinterStatus {
   timeElapsed: number | null;
   timeRemaining: number | null;
   error?: string;
+  /** True when the printer is busy preparing (for example PrusaLink BUSY), so no job can start. */
+  busy?: boolean;
   /** Present when the printer is linked to Obico and the Obico answer was read. */
   obico?: PrinterObicoInfo;
   /** Present when the printer is linked to a Spoolman spool. */
@@ -266,6 +273,54 @@ export type PrinterAction = 'pause' | 'resume' | 'cancel';
 export interface PrinterActionResult {
   ok: boolean;
   error?: string;
+}
+
+/** A direct printer control, sent as standard G-code. */
+export type PrinterControl =
+  | { type: 'temperature'; heater: 'nozzle' | 'bed'; target: number }
+  | { type: 'fan'; percent: number }
+  | { type: 'speed'; percent: number }
+  | { type: 'jog'; axis: 'x' | 'y' | 'z'; distance: number; feed: number }
+  | { type: 'home' }
+  | { type: 'motors-off' }
+  | { type: 'calibrate'; target: 'pid-nozzle' | 'pid-bed' | 'bed-mesh' }
+  | { type: 'firmware-restart' }
+  | { type: 'emergency-stop' };
+
+/** One saved G-code file in the app's local print library. */
+export interface LibraryFile {
+  id: string;
+  name: string;
+  savedAt: number;
+  size: number;
+  grams: number | null;
+  cost: number | null;
+}
+
+export interface LibraryListResult {
+  ok: boolean;
+  files: LibraryFile[];
+  error?: string;
+}
+
+export interface LibrarySaveResult {
+  ok: boolean;
+  file?: LibraryFile;
+  error?: string;
+}
+
+export interface LibraryReadResult {
+  ok: boolean;
+  file?: LibraryFile;
+  gcode?: string;
+  error?: string;
+}
+
+/** Push event from a Moonraker WebSocket: the printer state changed. */
+export interface PrinterPushEvent {
+  printerId: string;
+  /** True when the WebSocket connected; false when it closed. */
+  connected?: boolean;
 }
 
 export interface Export3mfRequest {
@@ -340,6 +395,7 @@ export type MenuAction =
   | 'about'
   | 'check-updates'
   | 'import'
+  | 'open-gcode'
   | 'open-project'
   | 'save-project'
   | 'export-stl'
@@ -411,6 +467,8 @@ export interface FontFile {
 
 export interface MeshSliceApi {
   openModels(): Promise<OpenedFile[]>;
+  /** Pick one or two .gcode files from any slicer to view or compare. */
+  openGcode(): Promise<OpenedFile[]>;
   /** Pick one .svg logo file to extrude into a solid. */
   openSvg(): Promise<OpenedFile[]>;
   /** Pick one .scad file to render with OpenSCAD. */
@@ -425,7 +483,7 @@ export interface MeshSliceApi {
   saveBinary(
     defaultName: string,
     data: Uint8Array | string,
-    kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc',
+    kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc' | 'zip',
   ): Promise<string | null>;
   /** Save the plate as a 3MF file (PrusaSlicer-compatible settings, world-space meshes). */
   save3mf(defaultName: string, req: Export3mfRequest): Promise<string | null>;
@@ -465,6 +523,26 @@ export interface MeshSliceApi {
   printerPrint(cfg: PrinterConfig, fileName: string, gcode: string): Promise<PrinterActionResult>;
   /** Pause, resume or cancel the current print. */
   printerAction(cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult>;
+  /** Send one direct control (temperature, fan, speed, jog, calibration, firmware). */
+  printerControl(cfg: PrinterConfig, control: PrinterControl): Promise<PrinterActionResult>;
+  /** Keep WebSocket push updates open for these Moonraker printers. */
+  printerPushWatch(printers: PrinterConfig[]): void;
+  /** One push event from a watched Moonraker printer. Returns a function that stops listening. */
+  onPrinterPush(cb: (event: PrinterPushEvent) => void): () => void;
+  /** Save G-code in the local print library and return its entry. */
+  librarySave(
+    name: string,
+    gcode: string,
+    grams: number | null,
+    cost: number | null,
+    protectIds?: string[],
+  ): Promise<LibrarySaveResult>;
+  /** List the saved files in the local print library, newest first. */
+  libraryList(): Promise<LibraryListResult>;
+  /** Read one file from the local print library. */
+  libraryRead(id: string): Promise<LibraryReadResult>;
+  /** Delete one file from the local print library. */
+  libraryDelete(id: string): Promise<void>;
   /** List the printers in an Obico account (for the printer settings form). */
   obicoPrinters(url: string, token: string): Promise<ObicoListResult>;
   /** Check the Obico server address and token. */

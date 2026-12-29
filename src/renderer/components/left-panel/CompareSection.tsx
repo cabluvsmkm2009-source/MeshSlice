@@ -23,6 +23,9 @@ export function CompareSection({ active }: { active: boolean }) {
   const busy = useStore((s) => s.busy);
   const runSliceCompare = useStore((s) => s.runSliceCompare);
   const setSettings = useStore((s) => s.setSettings);
+  const gcodeCompare = useStore((s) => s.gcodeCompare);
+  const openGcodeFile = useStore((s) => s.openGcodeFile);
+  const compareGcodeFiles = useStore((s) => s.compareGcodeFiles);
   const [layerHeight, setLayerHeight] = useState(() => Math.round(Math.max(0.04, Math.min(1, settings.layerHeight * 1.5)) * 100) / 100);
   const [infill, setInfill] = useState(() => settings.infillDensity);
   const [support, setSupport] = useState(settings.support);
@@ -129,6 +132,40 @@ export function CompareSection({ active }: { active: boolean }) {
             </button>
           )}
         </>
+      )}
+      <div className="section-head" style={{ marginTop: 14 }}>
+        <h3>G-code files</h3>
+      </div>
+      <p className="muted small">
+        Open a G-code file from any slicer in Preview. You can also pick two files to compare their layer count, moves,
+        filament, print time and size. Time comes from the slicer time comment when the file has one.
+      </p>
+      <div className="btn-row">
+        <button type="button" className="btn small" onClick={() => void openGcodeFile()} title="Open a .gcode file in Preview">
+          Open G-code
+        </button>
+        <button type="button" className="btn small" onClick={() => void compareGcodeFiles()} title="Pick two .gcode files to compare">
+          Compare two files
+        </button>
+      </div>
+      {gcodeCompare && (
+        <table className="compare-table">
+          <thead>
+            <tr>
+              <th />
+              <th>{gcodeCompare.left.name}</th>
+              <th>{gcodeCompare.right.name}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Print time</td><td>{gcodeCompare.left.timeSec !== null ? formatDuration(gcodeCompare.left.timeSec) : '—'}</td><td>{gcodeCompare.right.timeSec !== null ? formatDuration(gcodeCompare.right.timeSec) : '—'}</td></tr>
+            <tr><td>Filament</td><td>{gcodeCompare.left.grams.toFixed(1)} g</td><td>{gcodeCompare.right.grams.toFixed(1)} g</td></tr>
+            <tr><td>Filament length</td><td>{(gcodeCompare.left.filamentMm / 1000).toFixed(2)} m</td><td>{(gcodeCompare.right.filamentMm / 1000).toFixed(2)} m</td></tr>
+            <tr><td>Layers</td><td>{gcodeCompare.left.layers}</td><td>{gcodeCompare.right.layers}</td></tr>
+            <tr><td>Extrusion moves</td><td>{gcodeCompare.left.segments}</td><td>{gcodeCompare.right.segments}</td></tr>
+            <tr><td>File size</td><td>{(gcodeCompare.left.bytes / 1024).toFixed(1)} KB</td><td>{(gcodeCompare.right.bytes / 1024).toFixed(1)} KB</td></tr>
+          </tbody>
+        </table>
       )}
     </div>
   );

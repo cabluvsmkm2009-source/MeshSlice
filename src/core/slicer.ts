@@ -1,12 +1,13 @@
 import type { CrossSection, Manifold } from 'manifold-3d';
 import { trianglesOfManifold } from './direct';
 import { analyzeMesh, meshIssueText, type MeshReport } from './repair';
-import { crossSectionPolygons, unionAll } from './crossSection';
+import { cloneSection, crossSectionPolygons, unionAll } from './crossSection';
 import { planSupports, type SupportModifiers } from './supports';
 import { getKernel } from './kernel';
 import {
   addBrimPaths,
   addModelLayerPaths,
+  addRaftPaths,
   addSkirtPaths,
   addSupportPaths,
   emptyBuckets,
@@ -40,6 +41,16 @@ export interface SliceObject {
   paint?: PaintTriangles[];
   /** Support enforcer and blocker paint in plate coordinates. */
   supportPaint?: SupportPaintGroup[];
+  /** Seam paint triangles in plate coordinates (9 floats per triangle). */
+  seamPaint?: Float32Array;
+  /** Fuzzy skin paint triangles in plate coordinates (9 floats per triangle). */
+  fuzzyPaint?: Float32Array;
+  /** Negative volume: subtract this object from the models instead of printing it. */
+  negative?: boolean;
+  /** Modifier part: apply this object's settings to the region of a model it overlaps. */
+  modifier?: boolean;
+  /** Printed model that owns this negative or modifier part. Missing applies it to every printed model. */
+  hostId?: string;
 }
 
 /**
@@ -463,6 +474,28 @@ function primeNozzle(
   return end;
 }
 
+/** Extra purge extrusion on the prime tower before a tool prints. */
+function purgeAtTower(
+  w: GcodeWriter,
+  tower: PrimeTowerPlace,
+  zTop: number,
+  h: number,
+  lw: number,
+  flow: number,
+  filamentArea: number,
+  purgeLength: number,
+  speed: number,
+  s: PrintSettings,
+): void {
+  const len = Math.min(purgeLength, tower.size - 2 * lw);
+  if (len <= 0) return;
+  const y = tower.y0 + tower.size / 2;
+  const x1 = tower.x0 + lw;
+  const x2 = x1 + len;
+  w.travelTo(x1, y, zTop, s);
+  w.extrudeTo(x2, y, (len * lw * h * flow) / filamentArea, speed * 60, speed);
+}
+
 /**
  * Slice solid objects into toolpaths and G-code.
  * All objects are in plate coordinates (origin at front-left plate corner, Z up).
@@ -474,7 +507,48 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   const filamentArea = Math.PI * Math.pow(Math.max(0.5, s.filamentDiameter) / 2, 2);
   const alignedSeam = s.seamPosition === 'aligned';
 
-  const objs = objects.filter((o) => o.manifold && !o.manifold.isEmpty());
+  const all = objects.filter((o) => o.manifold && !o.manifold.isEmpty());
+  const negatives = all.filter((o) => o.negative);
+  const modifiers = all.filter((o) => o.modifier);
+  const baseObjs = all.filter((o) => !o.negative && !o.modifier);
+  // Apply negative volumes (cut away) and modifier parts (settings regions) to the models.
+  const objs: SliceObject[] = [];
+  for (const base of baseObjs) {
+    let shape = base.manifold;
+    let owned = false;
+    for (const neg of negatives) {
+      if (shape.isEmpty()) break;
+      if (neg.hostId && neg.hostId !== base.id) continue;
+      const cut = shape.subtract(neg.manifold);
+      if (owned) shape.delete();
+      shape = cut;
+      owned = true;
+    }
+    if (shape.isEmpty()) continue;
+    const regions: SliceObject[] = [];
+    for (const mod of modifiers) {
+      if (shape.isEmpty()) break;
+      if (mod.hostId && mod.hostId !== base.id) continue;
+      const inter = shape.intersect(mod.manifold);
+      if (inter.isEmpty()) {
+        inter.delete();
+        continue;
+      }
+      regions.push({
+        ...base,
+        manifold: inter,
+        settings: { ...(base.settings ?? {}), ...(mod.settings ?? {}) },
+        ...(mod.heightRanges?.length ? { heightRanges: mod.heightRanges } : {}),
+        color: base.color,
+      });
+      const rest = shape.subtract(inter);
+      if (owned) shape.delete();
+      shape = rest;
+      owned = true;
+    }
+    if (!shape.isEmpty()) objs.push(owned ? { ...base, manifold: shape } : base);
+    for (const r of regions) objs.push(r);
+  }
   if (objs.length === 0) throw new Error('Nothing to slice: the plate is empty.');
 
   // Watertight check for every mesh. This runs inside slice(), so the worker path does it off
@@ -513,13 +587,29 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
     return new PaintSurface(o.paint);
   });
+  const seamSurfaces = objs.map((o) =>
+    new PaintSurface(o.seamPaint && o.seamPaint.length ? [{ color: '#000000', positions: o.seamPaint }] : undefined),
+  );
+  const fuzzySurfaces = objs.map((o) =>
+    new PaintSurface(o.fuzzyPaint && o.fuzzyPaint.length ? [{ color: '#000000', positions: o.fuzzyPaint }] : undefined),
+  );
   const toolCount = Math.max(1, toolColors.length);
+
+  // Raft: dense layers under the whole plate. The model then starts at raftZ;
+  // all model slices and modifiers stay in bed-relative coordinates.
+  const raftOn = s.raft;
+  const raftLayers = raftOn ? Math.max(2, Math.round(s.raftLayers)) : 0;
+  const raftFirst = Math.max(0.02, s.firstLayerHeight);
+  const raftStep = Math.max(0.02, s.layerHeight);
+  const raftZ = raftOn ? raftFirst + (raftLayers - 1) * raftStep : 0;
 
   const bboxes = objs.map((o) => o.manifold.boundingBox());
   // Prime tower: a small square in a free corner, used after each tool change.
-  const tower = s.primeTower && toolCount > 1 ? findPrimeTower(s, bboxes) : null;
+  const wantTower = toolCount > 1 && (s.primeTower || s.purgeLength > 0);
+  const tower = wantTower ? findPrimeTower(s, bboxes) : null;
   const maxZ = Math.max(...bboxes.map((b) => b.max[2]));
-  const plan = planLayers(maxZ, s, objs);
+  // Raft needs fixed layer heights so raftZ matches the layer grid.
+  const plan = planLayers(maxZ + raftZ, raftOn ? { ...s, adaptiveLayers: false, variableLayerHeight: false } : s, raftOn ? [] : objs);
   const tops = plan.tops;
   const heights = plan.heights;
   const totalLayers = tops.length;
@@ -531,7 +621,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   const objLast = bboxes.map((b) => {
     let last = -1;
     for (let li = 0; li < totalLayers; li++) {
-      const bottom = li === 0 ? 0 : tops[li - 1];
+      const bottom = (li === 0 ? 0 : tops[li - 1]) - raftZ;
       if (bottom >= b.max[2] - EPS) break;
       last = li;
     }
@@ -550,7 +640,9 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     for (let oi = 0; oi < objs.length; oi++) {
       if (li > objLast[oi]) continue;
       // Do not slice exactly on the object's top face: that section is empty.
-      const sliceZ = Math.min(zTop - h / 2, bboxes[oi].max[2] - 0.01);
+      const zRel = zTop - h / 2 - raftZ;
+      if (zRel < -1e-6) continue;
+      const sliceZ = Math.min(zRel, bboxes[oi].max[2] - 0.01);
       const cs = objs[oi].manifold.slice(sliceZ);
       if (cs.isEmpty()) {
         cs.delete();
@@ -572,6 +664,27 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     modelCsOwned[li] = mergedOwned;
   }
 
+  // Raft footprint: union of the first model layer, expanded by raftExpansion.
+  // It acts as the base below the first model layer so supports can stand on it.
+  let raftFoot: CrossSection | null = null;
+  if (raftOn && totalLayers > raftLayers) {
+    const base = unionAll(slices.map((arr) => arr[raftLayers] ?? null));
+    if (base) {
+      if (s.raftExpansion > 0) {
+        raftFoot = base.offset(s.raftExpansion, 'Round');
+        base.delete();
+      } else {
+        raftFoot = base;
+      }
+    }
+    const baseLayer = raftLayers - 1;
+    if (raftFoot && baseLayer >= 0 && baseLayer < totalLayers) {
+      if (modelCsOwned[baseLayer] && modelCs[baseLayer]) (modelCs[baseLayer] as CrossSection).delete();
+      modelCs[baseLayer] = cloneSection(raftFoot);
+      modelCsOwned[baseLayer] = true;
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Pass 2: plan supports, top-down from overhang regions to the bed.
   // -------------------------------------------------------------------------
@@ -591,6 +704,14 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
   }
   const supportOn = s.support;
+  if (raftOn) {
+    for (let li = 0; li < Math.min(raftLayers, totalLayers); li++) {
+      if (supportRegions[li]) {
+        supportRegions[li]!.delete();
+        supportRegions[li] = null;
+      }
+    }
+  }
 
   // Support blockers: remove support where a blocker solid sits.
   for (const blocker of blockers) {
@@ -651,8 +772,30 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
     return mask;
   });
+  // Sequential object printing: print all layers of one object before the next.
+  // Supports, raft and prime tower need plate-wide layers, so those keep by-layer order.
+  const seqRequested = s.printSequence === 'by-object' && objs.length > 1;
+  const seq = seqRequested && !s.support && !raftOn && toolCount <= 1;
+  const steps: { li: number; oi: number | null }[] = [];
+  if (seq) {
+    for (let oi = 0; oi < objs.length; oi++) {
+      if (firstPrinted[oi] < 0 || lastPrinted[oi] < 0) continue;
+      for (let li = firstPrinted[oi]; li <= lastPrinted[oi]; li++) steps.push({ li, oi });
+    }
+  } else {
+    for (let li = 0; li < totalLayers; li++) steps.push({ li, oi: null });
+  }
+
   const w = new GcodeWriter();
   w.accel = Math.max(100, s.acceleration);
+  if (seqRequested && !seq) {
+    const reasons: string[] = [];
+    if (s.support) reasons.push('support');
+    if (raftOn) reasons.push('raft');
+    if (toolCount > 1) reasons.push('tool changes');
+    const verb = reasons.length === 1 && reasons[0] !== 'tool changes' ? 'needs' : 'need';
+    w.comment(`print_sequence_fallback=by-layer (${reasons.join(', ')} ${verb} by-layer)`);
+  }
   w.comment('generated by MeshSlice (built-in engine)');
   w.comment(`layer_height=${s.layerHeight} first_layer_height=${s.firstLayerHeight} line_width=${s.lineWidth}`);
   if (s.adaptiveLayers) w.comment(`adaptive_layers=1 min_layer_height=${s.minLayerHeight}`);
@@ -664,15 +807,26 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   w.comment(`perimeters=${s.perimeters} top_layers=${s.topLayers} bottom_layers=${s.bottomLayers} wall_order=${s.wallOrder}`);
   w.comment(`infill_density=${s.infillDensity}% infill_pattern=${s.infillPattern} gap_fill=${s.gapFill}`);
   w.comment(`support=${s.support} adhesion=${s.adhesion}`);
-  if (s.support && s.supportStyle === 'tree') w.comment('support_style=tree');
+  if (s.support) w.comment(`support_style=${s.supportStyle} interface_pattern=${s.supportInterfacePattern} placement=${s.supportPlacement}`);
+  w.comment(`wall_generator=${s.wallGenerator} precise_walls=${s.preciseWalls} scarf_seam=${s.scarfSeam}${s.scarfSeam ? ` scarf_length=${s.scarfLength}` : ''}`);
+  if (raftOn) w.comment(`raft=1 layers=${raftLayers} expansion=${s.raftExpansion}`);
+  if (seq) w.comment(`print_sequence=by-object objects=${objs.length}`);
   if (s.layerTempStep && s.layerTempStepHeight > 0) {
     w.comment(`layer_temperature_step=${s.layerTempStep} every ${s.layerTempStepHeight} mm`);
   }
+  if (s.fuzzySkin && s.fuzzySkinThickness > 0) {
+    w.comment(`fuzzy_skin=1 thickness=${s.fuzzySkinThickness} point_dist=${s.fuzzySkinPointDist}`);
+  }
+  if (objs.some((o) => (o.seamPaint?.length ?? 0) > 0)) w.comment('seam_paint=1');
+  if (objs.some((o) => (o.fuzzyPaint?.length ?? 0) > 0)) w.comment('fuzzy_paint=1');
   if (toolCount > 1) {
     w.comment(`tools=${toolCount} (one per color)`);
-    for (let ti = 0; ti < toolColors.length; ti++) w.comment(`tool T${ti} color=${toolColors[ti]}`);
+    for (let ti = 0; ti < toolColors.length; ti++) {
+      w.comment(`tool T${ti} color=${toolColors[ti]} temp=${Math.round(s.extruderTemps[ti] ?? s.nozzleTemp)} flow=${s.extruderFlows[ti] ?? s.flow} retract=${s.extruderRetractions[ti] ?? s.retractLength}`);
+    }
+    if (s.purgeLength > 0 || s.oozeControl) w.comment(`tool_change purge=${s.purgeLength} ooze_control=${s.oozeControl ? 1 : 0}`);
   }
-  if (s.primeTower && toolCount > 1) {
+  if (wantTower) {
     if (tower) w.comment(`prime_tower=1 size=${tower.size} at=${f3(tower.x0)},${f3(tower.y0)}`);
     else w.comment('prime_tower=0 (no free spot on the plate)');
   }
@@ -689,15 +843,24 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     else if (s.flavor === 'marlin') w.cmd(`M900 K${f5(s.pressureAdvance)}`);
   }
   // Klipper shows the layer number on its screen and in Moonraker when the G-code sends it.
-  if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO TOTAL_LAYER=${totalLayers}`);
+  if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO TOTAL_LAYER=${steps.length}`);
+
+  // Per-tool temperature, flow and retraction. Empty lists use the plate settings.
+  const toolTemp = (tool: number) => Math.round(s.extruderTemps[tool] ?? s.nozzleTemp);
+  const toolFlow = (tool: number) => Math.max(0.05, (s.extruderFlows[tool] ?? s.flow) / 100);
+  const toolRetract = (tool: number) => Math.max(0, s.extruderRetractions[tool] ?? s.retractLength);
+  const baseFlow = Math.max(0.1, s.flow / 100);
 
   let pos: Pt = [s.bedX / 2, s.bedY / 2];
   let fanPct = 0;
   let activeTool = 0;
   let activePaint: string | null = null;
-  let layerTemp = Math.round(s.nozzleTemp);
+  let layerTemp = toolTemp(0);
+  w.toolRetract = toolRetract(0);
 
-  for (let li = 0; li < totalLayers; li++) {
+  for (let stepIdx = 0; stepIdx < steps.length; stepIdx++) {
+    const { li, oi: only } = steps[stepIdx];
+    const newObject = seq && only !== null && stepIdx > 0 && steps[stepIdx - 1].oi !== only;
     const zTop = tops[li];
     const h = heights[li];
     const wallSpeed = li === 0 ? Math.min(s.firstLayerSpeed, s.wallSpeed) : s.wallSpeed;
@@ -706,44 +869,54 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
 
     const buckets = emptyBuckets();
 
-    // ---- Adhesion: skirt (first layer only), around the whole plate. ----
-    if (li === 0 && s.adhesion === 'skirt' && s.skirtLoops > 0) {
-      const base = unionAll(slices.map((arr) => arr[0]));
-      if (base) {
-        addSkirtPaths(buckets, base, s, lw, alignedSeam);
-        base.delete();
+    // ---- Raft layers (dense pad under the model). ----
+    if (raftOn && li < raftLayers) {
+      if (raftFoot) addRaftPaths(buckets, raftFoot, li, raftLayers, s, lw, alignedSeam);
+    } else {
+      // ---- Adhesion: skirt (first layer only), around the whole plate or one sequential object. ----
+      const firstAdhesion = seq ? only !== null && li === firstPrinted[only] : li === 0;
+      if (firstAdhesion && s.adhesion === 'skirt' && s.skirtLoops > 0) {
+        const base = seq && only !== null ? (slices[only][li] ? cloneSection(slices[only][li] as CrossSection) : null) : unionAll(slices.map((arr) => arr[0]));
+        if (base) {
+          addSkirtPaths(buckets, base, s, lw, alignedSeam);
+          base.delete();
+        }
       }
-    }
 
-    // ---- Adhesion: brim (first layer only), around the whole print footprint. ----
-    if (li === 0 && s.adhesion === 'brim' && s.brimWidth > 0) {
-      // Merge all parts and bed supports into one footprint. Nearby or
-      // overlapping parts then share one set of loops: no brim inside a part
-      // and no doubled loops where two brims meet.
-      const footprint = unionAll([...slices.map((arr) => arr[0]), supportRegions[0] ?? null]);
-      if (footprint) {
-        addBrimPaths(buckets, footprint, s, lw, alignedSeam);
-        footprint.delete();
+      // ---- Adhesion: brim (first layer only), around the print footprint. ----
+      if (firstAdhesion && s.adhesion === 'brim' && s.brimWidth > 0) {
+        // Merge all parts and bed supports into one footprint. Nearby or
+        // overlapping parts then share one set of loops: no brim inside a part
+        // and no doubled loops where two brims meet.
+        const footprint = seq && only !== null
+          ? (slices[only][li] ? cloneSection(slices[only][li] as CrossSection) : null)
+          : unionAll([...slices.map((arr) => arr[0]), supportRegions[0] ?? null]);
+        if (footprint) {
+          addBrimPaths(buckets, footprint, s, lw, alignedSeam);
+          footprint.delete();
+        }
       }
-    }
 
-    // ---- Supports (touching the build plate; dense top interface layers). ----
-    if (supportOn) {
-      const region = supportRegions[li];
-      if (region && !region.isEmpty()) {
-        const speed = li === 0 ? Math.min(s.firstLayerSpeed, s.supportSpeed) : s.supportSpeed;
-        addSupportPaths(buckets, region, interfaceFlags[li], s, lw, speed);
+      // ---- Supports (touching the build plate; dense top interface layers). ----
+      if (supportOn) {
+        const region = supportRegions[li];
+        if (region && !region.isEmpty()) {
+          const speed = li === 0 ? Math.min(s.firstLayerSpeed, s.supportSpeed) : s.supportSpeed;
+          addSupportPaths(buckets, region, interfaceFlags[li], s, lw, speed, li);
+        }
       }
-    }
 
-    // ---- Model: walls, gap fill and infill for each object. ----
-    for (let oi = 0; oi < slices.length; oi++) {
-      const cs = slices[oi][li];
-      if (!cs) continue;
+      // ---- Model: walls, gap fill and infill for each object. ----
+      for (let oi = 0; oi < slices.length; oi++) {
+        if (only !== null && oi !== only) continue;
+        const cs = slices[oi][li];
+        if (!cs) continue;
       // Per-object settings; fields without an override use the plate settings.
       const ov = objs[oi].settings ?? {};
+      // Model-relative Z (raft layers are below the model).
+      const modelZ = zTop - h / 2 - raftZ;
       // A height range modifier beats the object settings; they beat the plate settings.
-      const hr = heightRangeAt(objs[oi].heightRanges, zTop - h / 2);
+      const hr = heightRangeAt(objs[oi].heightRanges, modelZ);
       const oPerimeters = Math.max(0, Math.round(hr?.perimeters ?? ov.perimeters ?? s.perimeters));
       const oDensity = Math.min(1, Math.max(0, (hr?.infillDensity ?? ov.infillDensity ?? s.infillDensity) / 100));
       const oPattern = hr?.infillPattern ?? ov.infillPattern ?? s.infillPattern;
@@ -761,10 +934,10 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       // Paint colors: side walls take the color of the painted side face at this layer; solid
       // layers take the color of the painted top or bottom face above or below them.
       const surface = surfaces[oi];
+      const sliceZ = Math.min(modelZ, bboxes[oi].max[2] - 0.01);
       let paint: LayerPaint | undefined;
       if (!surface.isEmpty || toolCount > 1) {
         const baseColor = normalizeHex(objs[oi].color);
-        const sliceZ = Math.min(zTop - h / 2, bboxes[oi].max[2] - 0.01);
         const segs = surface.sideSegments(sliceZ);
         // A thin object can sit in both bands: its lowest layer takes the bottom color.
         const face: 'top' | 'bottom' | null =
@@ -790,11 +963,21 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
           },
         };
       }
+      const seamSegs = seamSurfaces[oi].isEmpty ? [] : seamSurfaces[oi].sideSegments(sliceZ);
+      const seamAnchors: [number, number][] = seamSegs.map((seg) => [(seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2]);
+      const fuzzySegs = fuzzySurfaces[oi].isEmpty ? [] : fuzzySurfaces[oi].sideSegments(sliceZ);
+      const globalFuzzy = s.fuzzySkin && s.fuzzySkinThickness > 0;
+      const paintedFuzzy = fuzzySegs.length > 0;
       addModelLayerPaths(buckets, cs, {
         lineIndex: li,
         isSolid,
         lw,
         perimeters: oPerimeters,
+        wallGenerator: s.wallGenerator,
+        preciseWalls: s.preciseWalls,
+        outerWidth: s.preciseWalls ? Math.max(0.5 * lw, Math.min(1.5 * lw, s.nozzle)) : undefined,
+        polyhole: s.polyholeCorrection ? { compensation: Math.max(0, s.polyholeCompensation) } : undefined,
+        scarf: s.scarfSeam && s.scarfLength > 0 ? { length: s.scarfLength } : undefined,
         gapFill: s.gapFill,
         density: oDensity,
         infillPattern: oPattern,
@@ -811,11 +994,24 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
         topSurface: topBand && li === lastPrinted[oi],
         monotonicTop: s.monotonicTop,
         ironing: s.ironing ? { flow: Math.max(0, s.ironingFlow) / 100, speed: s.ironingSpeed, spacing: s.ironingSpacing } : undefined,
+        seamAnchors: seamAnchors.length ? seamAnchors : undefined,
+        fuzzy:
+          globalFuzzy || paintedFuzzy
+            ? {
+                thickness: Math.max(0.01, s.fuzzySkinThickness),
+                pointDist: Math.max(0.2, s.fuzzySkinPointDist),
+                seed: li * 131 + oi * 17,
+                ...(globalFuzzy
+                  ? {}
+                  : { painted: (x1: number, y1: number, x2: number, y2: number) => segmentColor(fuzzySegs, x1, y1, x2, y2, lw * 1.5) !== null }),
+              }
+            : undefined,
       });
+      }
     }
 
     // Print order within the layer.
-    const order: Feature[] = ['Skirt', 'Brim', 'Support'];
+    const order: Feature[] = ['Skirt', 'Brim', 'Raft', 'Support'];
     if (s.wallOrder === 'outer-first') order.push('Wall-Outer', 'Wall-Inner');
     else order.push('Wall-Inner', 'Wall-Outer');
     order.push('Gap-Fill', 'Solid', 'Ironing', 'Infill');
@@ -846,15 +1042,27 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
 
     w.comment('LAYER_CHANGE');
-    w.comment(`LAYER:${li}`);
+    w.comment(`LAYER:${seq ? stepIdx : li}`);
     w.comment(`Z:${f3(zTop)}`);
-    if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO CURRENT_LAYER=${li + 1}`);
-    w.setZ(zTop, s.travelSpeed * 60);
+    if (s.flavor === 'klipper') w.cmd(`SET_PRINT_STATS_INFO CURRENT_LAYER=${stepIdx + 1}`);
+    if (newObject) {
+      // Move to the next object at a height that clears every finished object, then lower.
+      let finishedTop = 0;
+      for (let pj = 0; pj < (only ?? 0); pj++) {
+        if (firstPrinted[pj] >= 0 && lastPrinted[pj] >= 0) finishedTop = Math.max(finishedTop, tops[lastPrinted[pj]]);
+      }
+      const clearZ = Math.max(finishedTop, zTop) + Math.max(1, s.zHop) + 2;
+      const start = ordered[0].points[0];
+      w.safeTravelTo(start[0], start[1], zTop, clearZ, s, toolRetract(activeTool));
+      pos = [start[0], start[1]];
+    } else {
+      w.setZ(zTop, s.travelSpeed * 60);
+    }
     // Per-layer temperature (temperature tower): change the nozzle temperature by one step
     // at the start of each height step, measured up from the bed.
     if (s.layerTempStep && s.layerTempStepHeight > 0 && li > 0) {
-      const steps = Math.floor((tops[li - 1] + 1e-6) / s.layerTempStepHeight);
-      const temp = Math.max(0, Math.min(400, Math.round(s.nozzleTemp + steps * s.layerTempStep)));
+      const tempSteps = Math.floor((tops[li - 1] + 1e-6) / s.layerTempStepHeight);
+      const temp = Math.max(0, Math.min(400, Math.round(toolTemp(activeTool) + tempSteps * s.layerTempStep)));
       if (temp !== layerTemp) {
         w.cmd(`M109 S${temp} ; layer temperature`);
         layerTemp = temp;
@@ -865,11 +1073,24 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     for (const path of ordered) {
       const tool = path.tool ?? 0;
       if (tool !== activeTool) {
+        // Ooze control: retract and wipe the old tool before the change, then unretract the new one.
+        if (s.oozeControl) w.retract({ ...s, wipeOnRetract: true }, toolRetract(activeTool), true);
         w.cmd(`T${tool} ; tool change`);
         activeTool = tool;
+        w.toolRetract = toolRetract(tool);
+        const nextTemp = toolTemp(tool);
+        if (nextTemp !== layerTemp) {
+          w.cmd(`M109 S${nextTemp} ; tool temperature`);
+          layerTemp = nextTemp;
+        }
+        if (s.oozeControl) w.unretract(s, toolRetract(tool), true);
         // Prime tower: clear the old color at the tower before this tool prints model lines.
         if (tower) {
-          pos = primeNozzle(w, tower, zTop, h, lw, flow, filamentArea, wallSpeed, s);
+          pos = primeNozzle(w, tower, zTop, h, lw, toolFlow(tool), filamentArea, wallSpeed, s);
+          if (s.purgeLength > 0) {
+            purgeAtTower(w, tower, zTop, h, lw, toolFlow(tool), filamentArea, s.purgeLength, wallSpeed, s);
+            pos = [tower.x0 + lw + Math.min(s.purgeLength, tower.size - 2 * lw), tower.y0 + tower.size / 2];
+          }
           activePaint = null;
           lastFeature = null;
         }
@@ -895,7 +1116,8 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
         const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
         if (len < 1e-5) continue;
         const width = path.width ?? lw;
-        const e = (len * width * h * flow * (path.flow ?? 1)) / filamentArea;
+        const segMul = path.segFlow?.[i] ?? 1;
+        const e = (len * width * h * toolFlow(tool) * (path.flow ?? 1) * segMul) / filamentArea;
         w.extrudeTo(b[0], b[1], e, feedRate, path.speed);
         pos = [b[0], b[1]];
       }
@@ -917,6 +1139,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     if (modelCsOwned[li] && modelCs[li]) toFree.add(modelCs[li] as CrossSection);
     if (supportRegions[li]) toFree.add(supportRegions[li] as CrossSection);
   }
+  if (raftFoot) toFree.add(raftFoot);
   for (const cs of toFree) cs.delete();
 
   return {

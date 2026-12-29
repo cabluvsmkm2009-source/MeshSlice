@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { useStore } from '../../store';
 import type { PreflightIssue } from '../../../core/preflight';
 
@@ -16,18 +15,13 @@ export function PreflightSection({ active }: { active: boolean }) {
   const autoOrient = useStore((s) => s.autoOrient);
   const setSettings = useStore((s) => s.setSettings);
   const select = useStore((s) => s.select);
-
-  // Live checks: run when the panel opens and whenever the models or any settings change
-  // (the store clears the old report on the same changes).
-  useEffect(() => {
-    if (!active) return;
-    const t = setTimeout(() => runPreflight(), 350);
-    return () => clearTimeout(t);
-  }, [active, objects, settings, runPreflight]);
+  const preflightMap = useStore((s) => s.preflightMap);
+  const preflightMapData = useStore((s) => s.preflightMapData);
+  const setPreflightMap = useStore((s) => s.setPreflightMap);
 
   if (!active) return null;
 
-  const visible = objects.filter((o) => o.visible && !o.blocker);
+  const visible = objects.filter((o) => o.visible && !o.blocker && !o.negative && !o.modifier);
   const selected = objects.find((o) => o.id === selectedId && !o.blocker);
   const multiple = visible.length > 1;
 
@@ -69,16 +63,46 @@ export function PreflightSection({ active }: { active: boolean }) {
           </button>
         )}
       </div>
+      <div className="row-label">Analysis maps</div>
+      <div className="seg compact tool-seg">
+        <button
+          type="button"
+          className={`seg-btn ${preflightMap === 'overhang' ? 'active' : ''}`}
+          onClick={() => setPreflightMap(preflightMap === 'overhang' ? 'none' : 'overhang')}
+          title="Color every face by how far it hangs over the bed"
+        >
+          Overhang map
+        </button>
+        <button
+          type="button"
+          className={`seg-btn ${preflightMap === 'thickness' ? 'active' : ''}`}
+          onClick={() => setPreflightMap(preflightMap === 'thickness' ? 'none' : 'thickness')}
+          title="Color every sampled face by the wall thickness behind it"
+        >
+          Wall thickness map
+        </button>
+      </div>
+      {preflightMap !== 'none' && preflightMapData && (
+        <div className="map-legend">
+          {preflightMapData.legend.map((item) => (
+            <span key={item.label} className="map-legend-item">
+              <span className="pf-dot" style={{ background: item.color }} />
+              {item.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {preflightMap !== 'none' && !preflightMapData && visible.length > 0 && <p className="muted small">Building map…</p>}
       {visible.length === 0 && <p className="muted small">Add a visible model to check it before slicing.</p>}
       {visible.length > 0 && !preflight && <p className="muted small">Checking the plate…</p>}
       {preflight && visible.length > 0 && preflight.ok && (
-        <p className="sim-result ok">No problems found. {preflight.triangles} triangles checked: walls, overhangs, sharp edges and mesh.</p>
+        <p className="sim-result ok">No problems found. {preflight.triangles} triangles checked: walls, overhangs, sharp edges, shells and mesh.</p>
       )}
       {preflight && preflight.issues.length > 0 && (
         <>
           <p className="muted small">
             Warning dots show on the model: <span className="pf-dot thin-wall" /> thin wall, <span className="pf-dot overhang" /> overhang,{' '}
-            <span className="pf-dot sharp-edge" /> sharp edge, <span className="pf-dot bad" /> mesh.
+            <span className="pf-dot sharp-edge" /> sharp edge, <span className="pf-dot shells" /> separate shells, <span className="pf-dot bad" /> mesh.
           </p>
           <div className="preflight-list">
             {preflight.issues.map((issue, i) => (
@@ -101,8 +125,9 @@ export function PreflightSection({ active }: { active: boolean }) {
         </>
       )}
       <p className="muted small">
-        Checks look for walls thinner than two line widths, downward faces past the support overhang angle, edges under 20°, faces that cross each
-        other and mesh defects. Warnings are guides, not a print guarantee.
+        Checks run while this panel is open, after a model or setting change. They look for walls thinner than two line widths, downward faces past the
+        support overhang angle, edges under 20°, faces that cross each other, separate shells and mesh defects. The maps show overhang angle and wall
+        thickness on the model before you slice. Warnings are guides, not a print guarantee.
       </p>
     </div>
   );

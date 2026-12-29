@@ -1,5 +1,5 @@
 // Split a model that is too large for the build volume into bed-sized parts, with optional joints.
-import type { Manifold } from 'manifold-3d';
+import type { Manifold, Mat4 } from 'manifold-3d';
 import { getKernel } from './kernel';
 import { crossSectionPolygons } from './crossSection';
 import type { Vec3 } from './types';
@@ -9,7 +9,7 @@ type Pt = [number, number];
 type Poly = Pt[];
 
 /** How two neighbor parts join at a cut: flat faces, pins, tabs, plugs, dowels or snap pins. */
-export type JointStyle = 'none' | 'pins' | 'tabs' | 'plug' | 'dowel' | 'snap';
+export type JointStyle = 'none' | 'pins' | 'tabs' | 'plug' | 'dowel' | 'snap' | 'dovetail';
 
 export const JOINT_STYLES: { id: JointStyle; label: string; title: string }[] = [
   { id: 'none', label: 'Flat', title: 'Plain cut faces. Glue the parts together.' },
@@ -18,7 +18,11 @@ export const JOINT_STYLES: { id: JointStyle; label: string; title: string }[] = 
   { id: 'plug', label: 'Plug', title: 'A plug with a collar in one part fits a hole in the other part.' },
   { id: 'dowel', label: 'Dowel', title: 'Loose round dowels join holes in both parts. Each dowel is printed as an extra part.' },
   { id: 'snap', label: 'Snap', title: 'A pin with a round snap head in one part fits a matching cavity in the other part.' },
+  { id: 'dovetail', label: 'Dovetail', title: 'A flared dovetail tab locks the parts together. Plane cut only.' },
 ];
+
+/** Joints that Fit to bed can add (dovetail works with Plane cut only). */
+export const BED_JOINT_STYLES = JOINT_STYLES.filter((j) => j.id !== 'dovetail');
 
 export interface BedSplitOptions {
   bedX: number;
@@ -175,6 +179,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   const { Manifold } = getKernel();
   const margin = Math.max(0, opts.margin ?? 2);
   const joint: JointStyle = opts.joint ?? 'none';
+  if (joint === 'dovetail') throw new Error('Dovetail joints work with the Plane cut tool. Pick another joint for Fit to bed.');
   const gap = Math.max(0, Math.min(5, Number.isFinite(opts.gap) ? (opts.gap as number) : 0.25));
   const jointSize = Math.max(1, Math.min(50, Number.isFinite(opts.jointSize) ? (opts.jointSize as number) : 6));
   const cutPosition = Math.max(0.2, Math.min(0.8, Number.isFinite(opts.cutPosition) ? (opts.cutPosition as number) : 0.5));
@@ -433,4 +438,261 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   const pieces = [...cells.filter((m): m is Manifold => m !== null), ...looseDowels];
   if (pieces.length === 0) throw new Error('The split left no parts. The model may be empty.');
   return { pieces, cuts: [cuts[0].length, cuts[1].length, cuts[2].length], joints, fits: false, size };
+}
+
+
+// ---------------------------------------------------------------------------
+// Plane cut with connectors, on any angled or planar cut.
+// ---------------------------------------------------------------------------
+
+export interface PlaneCutOptions {
+  joint?: JointStyle;
+  gap?: number;
+  jointSize?: number;
+}
+
+export interface PlaneCutResult {
+  /** World-space half on the + normal side. */
+  pos: Manifold;
+  /** World-space half on the - normal side. */
+  neg: Manifold;
+  /** Loose dowels to print (dowel joint only), in world space. */
+  dowels: Manifold[];
+  /** Number of joints that fit on the cut face. */
+  joints: number;
+}
+
+function vlen(v: Vec3): number {
+  return Math.hypot(v[0], v[1], v[2]);
+}
+
+function unit(v: Vec3): Vec3 {
+  const l = vlen(v) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
+
+/**
+ * Cut a solid with any plane and add matching connectors to both halves.
+ * The cut keeps the + side and the - side in the same frame as the input (plane: n . p = offset).
+ */
+export function splitPlaneWithJoints(
+  solid: Manifold,
+  normalIn: Vec3,
+  offset: number,
+  opts: PlaneCutOptions = {},
+): PlaneCutResult {
+  const { Manifold, CrossSection } = getKernel();
+  const n = unit(normalIn);
+  const joint: JointStyle = opts.joint ?? 'none';
+  const gap = Math.max(0, Math.min(5, Number.isFinite(opts.gap) ? (opts.gap as number) : 0.25));
+  const jointSize = Math.max(1, Math.min(50, Number.isFinite(opts.jointSize) ? (opts.jointSize as number) : 6));
+
+  const [posBase, negBase] = solid.splitByPlane(n, offset);
+  const empty = (m: Manifold) => m.isEmpty();
+  if (joint === 'none' || empty(posBase) || empty(negBase)) {
+    return { pos: posBase, neg: negBase, dowels: [], joints: 0 };
+  }
+
+  // Orthonormal frame: local X = u, local Y = v, local Z = n. Plane is local z = 0.
+  const up: Vec3 = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const u = unit([up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]]);
+  const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  // Matrix local -> world (column-major) with the plane origin at offset * n.
+  const toWorldM: Mat4 = [
+    u[0], u[1], u[2], 0,
+    v[0], v[1], v[2], 0,
+    n[0], n[1], n[2], 0,
+    n[0] * offset, n[1] * offset, n[2] * offset, 1,
+  ] as unknown as Mat4;
+  // Matrix world -> local (column-major).
+  const toLocalM: Mat4 = [
+    u[0], v[0], n[0], 0,
+    u[1], v[1], n[1], 0,
+    u[2], v[2], n[2], 0,
+    0, 0, -offset, 1,
+  ] as unknown as Mat4;
+  const toWorld = (m: Manifold): Manifold => m.transform(toWorldM);
+
+  const local = solid.transform(toLocalM);
+  const lb = local.boundingBox();
+  const cs = local.slice(0);
+  const polys = cs.isEmpty() ? [] : crossSectionPolygons(cs);
+  cs.delete();
+  const thick = Math.min(-lb.min[2], lb.max[2]);
+  local.delete();
+  if (polys.length === 0 || !(thick > 0)) {
+    return { pos: posBase, neg: negBase, dowels: [], joints: 0 };
+  }
+
+  const pinRadiusMax = jointSize / 2;
+  const pinDepthMax = jointSize;
+  const pinSpacing = Math.max(12, jointSize * 3);
+  const tabWidth = jointSize * 2;
+  const tabHeight = (jointSize * 4) / 3;
+  const tabDepthMax = (jointSize * 5) / 6;
+  const tabSpacing = Math.max(16, jointSize * 4);
+
+  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  for (const poly of polys) {
+    for (const p of poly) {
+      if (p[0] < minU) minU = p[0];
+      if (p[0] > maxU) maxU = p[0];
+      if (p[1] < minV) minV = p[1];
+      if (p[1] > maxV) maxV = p[1];
+    }
+  }
+  const rect = { u0: minU, u1: maxU, v0: minV, v1: maxV };
+
+  let pos: Manifold = posBase;
+  let neg: Manifold = negBase;
+  const dowels: Manifold[] = [];
+  let joints = 0;
+
+  const cyl = (height: number, radius: number): Manifold =>
+    Manifold.cylinder(height, radius, radius, PIN_SEGMENTS, true);
+
+  /** Trapezoid prism extruded across local Y (dovetail profile in X/Z). */
+  const dovetail = (profile: [number, number][], heightY: number): Manifold => {
+    const section = new CrossSection([profile], 'Positive');
+    const solidPrism = section.extrude(heightY, 1, 0, undefined, true).rotate([90, 0, 0]);
+    section.delete();
+    return solidPrism;
+  };
+
+  if (joint === 'tabs' || joint === 'dovetail') {
+    const depth = Math.min(tabDepthMax, 0.4 * thick);
+    if (depth >= 1) {
+      const isDove = joint === 'dovetail';
+      const clearance = isDove ? Math.max(tabWidth, tabHeight) * 0.5 + gap + 1.5 : Math.max(tabWidth, tabHeight) / 2 + gap + 1;
+      const pts = jointPoints(polys, rect, Math.max(tabSpacing, tabWidth + 6), clearance);
+      for (const [pu, pv] of pts) {
+        let tab: Manifold;
+        let slot: Manifold;
+        if (isDove) {
+          const baseW = tabWidth * 0.65;
+          const tipW = tabWidth * 1.15;
+          tab = dovetail(
+            [
+              [-baseW / 2, -depth],
+              [baseW / 2, -depth],
+              [tipW / 2, depth],
+              [-tipW / 2, depth],
+            ],
+            tabHeight,
+          ).translate([pu, pv, 0]);
+          const w0 = (baseW + tipW) / 2 + 2 * gap;
+          const w1 = tipW + 2 * gap;
+          slot = dovetail(
+            [
+              [-w0 / 2, -1],
+              [w0 / 2, -1],
+              [w1 / 2, depth + gap],
+              [-w1 / 2, depth + gap],
+            ],
+            tabHeight + 2 * gap,
+          ).translate([pu, pv, 0]);
+        } else {
+          tab = Manifold.cube([tabWidth, tabHeight, 2 * depth], true).translate([pu, pv, 0]);
+          slot = Manifold.cube([tabWidth + 2 * gap, tabHeight + 2 * gap, depth + gap + 1], true).translate([
+            pu,
+            pv,
+            (depth + gap - 1) / 2,
+          ]);
+        }
+        const wTab = toWorld(tab);
+        tab.delete();
+        const nextNeg: Manifold = neg.add(wTab);
+        wTab.delete();
+        if (neg !== negBase) neg.delete();
+        neg = nextNeg;
+        const wSlot = toWorld(slot);
+        slot.delete();
+        const nextPos: Manifold = pos.subtract(wSlot);
+        wSlot.delete();
+        if (pos !== posBase) pos.delete();
+        pos = nextPos;
+        joints++;
+      }
+    }
+  } else {
+    const depth = Math.min(pinDepthMax, 0.4 * thick);
+    const radius = Math.min(pinRadiusMax, 0.4 * thick);
+    if (depth >= 1 && radius >= 0.5) {
+      const collarRadius = joint === 'plug' ? radius * 1.4 : radius;
+      const headRadius = joint === 'snap' ? radius * 1.3 : radius;
+      const outer = Math.max(collarRadius, headRadius, radius);
+      const pts = jointPoints(polys, rect, Math.max(pinSpacing, outer * 2 + 4), outer + gap + 1);
+      for (const [pu, pv] of pts) {
+        if (joint === 'dowel') {
+          const holeHeight = depth + gap + 1;
+          const lowHole = toWorld(cyl(holeHeight, radius + gap).translate([pu, pv, -(depth + gap - 1) / 2]));
+          const nextNeg: Manifold = neg.subtract(lowHole);
+          lowHole.delete();
+          if (neg !== negBase) neg.delete();
+          neg = nextNeg;
+          const highHole = toWorld(cyl(holeHeight, radius + gap).translate([pu, pv, (depth + gap - 1) / 2]));
+          const nextPos: Manifold = pos.subtract(highHole);
+          highHole.delete();
+          if (pos !== posBase) pos.delete();
+          pos = nextPos;
+          const dowel = toWorld(cyl(Math.max(1, 2 * depth - gap), radius));
+          dowels.push(dowel);
+          joints++;
+          continue;
+        }
+        // Shaft from the - side through the cut into the + side.
+        const pin = toWorld(cyl(2 * depth, radius).translate([pu, pv, 0]));
+        let nextNeg: Manifold = neg.add(pin);
+        pin.delete();
+        if (joint === 'plug') {
+          const collarHeight = Math.max(0.8, Math.min(depth * 0.4, 2));
+          const collar = toWorld(cyl(collarHeight, collarRadius).translate([pu, pv, collarHeight / 2]));
+          const withCollar: Manifold = nextNeg.add(collar);
+          collar.delete();
+          nextNeg.delete();
+          nextNeg = withCollar;
+        } else if (joint === 'snap') {
+          const head = toWorld(Manifold.sphere(headRadius, 16).translate([pu, pv, depth * 0.75]));
+          const withHead: Manifold = nextNeg.add(head);
+          head.delete();
+          nextNeg.delete();
+          nextNeg = withHead;
+        }
+        if (neg !== negBase) neg.delete();
+        neg = nextNeg;
+        // Matching hole in the + side.
+        const holeHeight = depth + gap + 1;
+        const hole = toWorld(cyl(holeHeight, radius + gap).translate([pu, pv, (depth + gap - 1) / 2]));
+        let nextPos: Manifold = pos.subtract(hole);
+        hole.delete();
+        if (joint === 'plug') {
+          const collarHeight = Math.max(0.8, Math.min(depth * 0.4, 2));
+          const cbHeight = collarHeight + gap + 1;
+          const cb = toWorld(cyl(cbHeight, collarRadius + gap).translate([pu, pv, (cbHeight - 1) / 2]));
+          const cutPos: Manifold = nextPos.subtract(cb);
+          cb.delete();
+          nextPos.delete();
+          nextPos = cutPos;
+        }
+        if (joint === 'snap') {
+          const cavity = toWorld(Manifold.sphere(headRadius + gap, 16).translate([pu, pv, depth * 0.75]));
+          const cutPos: Manifold = nextPos.subtract(cavity);
+          cavity.delete();
+          nextPos.delete();
+          nextPos = cutPos;
+        }
+        if (pos !== posBase) pos.delete();
+        pos = nextPos;
+        joints++;
+      }
+    }
+  }
+
+  if (joints === 0) {
+    // pos and neg are still the base handles; hand them to the caller, do not delete them.
+    return { pos: posBase, neg: negBase, dowels: [], joints: 0 };
+  }
+  posBase.delete();
+  negBase.delete();
+  return { pos, neg, dowels, joints };
 }

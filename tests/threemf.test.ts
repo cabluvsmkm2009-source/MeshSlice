@@ -444,6 +444,51 @@ describe('OrcaSlicer / Bambu Studio project parsing', () => {
   });
 });
 
+describe('OrcaSlicer negative and modifier parts', () => {
+  test('negative and modifier volumes become separate parts with their role', () => {
+    const box = boxData();
+    const sub = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" ${CORE_NS}><resources>
+ <object id="1" type="model">${meshXml(box)}</object>
+ <object id="2" type="model">${meshXml(box)}</object>
+ <object id="3" type="model">${meshXml(box)}</object>
+</resources><build/></model>`;
+    const main = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" ${CORE_NS} ${PROD_NS} requiredextensions="p">
+ <metadata name="Application">BambuStudio-02.00.00</metadata>
+ <resources>
+  <object id="2" type="model"><components>
+   <component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 80 80 0"/>
+   <component p:path="/3D/Objects/object_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 70 80 0"/>
+   <component p:path="/3D/Objects/object_1.model" objectid="3" transform="1 0 0 0 1 0 0 0 1 90 80 0"/>
+  </components></object>
+ </resources>
+ <build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/></build>
+</model>`;
+    const modelSettings = `<config>
+ <object id="2">
+  <metadata key="name" value="RoleTest"/>
+  <metadata key="extruder" value="1"/>
+  <part id="1" subtype="normal_part"><metadata key="extruder" value="1"/></part>
+  <part id="2" subtype="negative_part"><metadata key="extruder" value="1"/></part>
+  <part id="3" subtype="modifier_part"><metadata key="extruder" value="1"/><metadata key="sparse_infill_density" value="80%"/></part>
+ </object>
+</config>`;
+    const zip = zipOf({
+      '3D/3dmodel.model': main,
+      '3D/Objects/object_1.model': sub,
+      'Metadata/model_settings.config': modelSettings,
+      'Metadata/project_settings.config': JSON.stringify({ printable_area: ['0x0', '256x0', '256x256', '0x256'], printable_height: '250' }),
+    });
+    const res = parse3mf(zip, 'roles.3mf');
+    expect(res.objects.length).toBe(3);
+    expect(res.objects.map((o) => o.role)).toEqual(['negative', 'modifier', undefined]);
+    expect(res.objects.map((o) => o.name)).toEqual(['RoleTest (negative)', 'RoleTest (modifier)', 'RoleTest']);
+    expect(res.objects[1].settings?.infillDensity).toBe(80);
+    // All three parts share one host key so import can tie them to the printed model.
+    expect(res.objects.every((o) => o.hostKey === res.objects[0].hostKey && !!o.hostKey)).toBe(true);
+  });
+});
+
 describe('PrusaSlicer project parsing', () => {
   test('keeps names, extruder colors, paint, object settings and print settings', () => {
     const res = parse3mf(prusaProject(), 'ps.3mf');

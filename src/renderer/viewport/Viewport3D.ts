@@ -4,7 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Manifold } from 'manifold-3d';
 import { manifoldPositions } from '../../core/stl';
-import { SUPPORT_PAINT_COLORS } from '../../core/paint';
+import { FEATURE_PAINT_COLORS, SUPPORT_PAINT_COLORS } from '../../core/paint';
 import { SHAPE_DIMS, type ShapeKind } from '../scene';
 import type { Vec3 } from '../../core/types';
 import type { GizmoMode, PendingXform, SceneObject, SculptPointer, SelectMode, TransformUpdate } from '../store-types';
@@ -71,6 +71,8 @@ interface MeshEntry {
   material: THREE.MeshStandardMaterial;
   paint?: SceneObject['paint'];
   supportPaint?: SceneObject['supportPaint'];
+  seamPaint?: Float32Array;
+  fuzzyPaint?: Float32Array;
   paintMeshes: THREE.Mesh[];
 }
 
@@ -418,17 +420,16 @@ export class Viewport3D {
     const rect = this.renderer.domElement.getBoundingClientRect();
     aimRay(this.raycaster, this.camera, rect, e.clientX, e.clientY);
     const support = st.paintSupport;
-    const hit = paintPick(
-      this.raycaster,
-      st.objects,
-      this.meshOf,
-      support ? `support:${support}` : st.paintColor,
-      support ? false : st.tool.erase,
-    );
+    const feature = st.paintFeature;
+    const erase = st.tool.erase;
+    const target = erase ? 'erase' : support ? `support:${support}` : feature ? `feature:${feature}` : st.paintColor;
+    const hit = paintPick(this.raycaster, st.objects, this.meshOf, target, erase, st.paintRadius);
     if (!hit || hit.key === this.lastPaintKey) return;
     this.lastPaintKey = hit.key;
-    if (support) this.callbacks.onSupportPaint(hit.id, hit.tris, support, false, this.paintStroke);
-    else this.callbacks.onPaint(hit.id, hit.tris, st.paintColor, st.tool.erase, this.paintStroke);
+    if (erase) this.callbacks.onErasePaint(hit.id, hit.tris, this.paintStroke);
+    else if (support) this.callbacks.onSupportPaint(hit.id, hit.tris, support, false, this.paintStroke);
+    else if (feature) this.callbacks.onFeaturePaint(hit.id, hit.tris, feature, false, this.paintStroke);
+    else this.callbacks.onPaint(hit.id, hit.tris, st.paintColor, false, this.paintStroke);
   }
 
   private endPaint(): void {
@@ -961,7 +962,12 @@ export class Viewport3D {
 
   /** Paint and support paint areas are child meshes of the object, drawn a little in front of its surface. */
   private syncPaint(entry: MeshEntry, obj: SceneObject, selected: boolean): void {
-    if (entry.paint !== obj.paint || entry.supportPaint !== obj.supportPaint) {
+    if (
+      entry.paint !== obj.paint ||
+      entry.supportPaint !== obj.supportPaint ||
+      entry.seamPaint !== obj.seamPaint ||
+      entry.fuzzyPaint !== obj.fuzzyPaint
+    ) {
       for (const child of entry.paintMeshes) {
         entry.mesh.remove(child);
         child.geometry.dispose();
@@ -970,6 +976,8 @@ export class Viewport3D {
       entry.paintMeshes = [];
       entry.paint = obj.paint;
       entry.supportPaint = obj.supportPaint;
+      entry.seamPaint = obj.seamPaint;
+      entry.fuzzyPaint = obj.fuzzyPaint;
       const overlays: { color: string; positions: Float32Array; layer: number }[] = [];
       for (const group of obj.paint ?? []) overlays.push({ color: group.color, positions: group.positions, layer: 2 });
       for (const group of obj.supportPaint ?? []) {
@@ -979,6 +987,8 @@ export class Viewport3D {
           layer: 3,
         });
       }
+      if (obj.seamPaint?.length) overlays.push({ color: FEATURE_PAINT_COLORS.seam, positions: obj.seamPaint, layer: 4 });
+      if (obj.fuzzyPaint?.length) overlays.push({ color: FEATURE_PAINT_COLORS.fuzzy, positions: obj.fuzzyPaint, layer: 5 });
       for (const group of overlays) {
         if (group.positions.length < 9) continue;
         const geometry = new THREE.BufferGeometry();

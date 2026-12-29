@@ -58,8 +58,8 @@ describe('title bar File menu', () => {
       const labels = items.filter((i) => i.type !== 'separator').map((i) => i.label ?? i.role);
       expect(labels).toEqual(
         isMac
-          ? ['Import model…', 'Open project…', 'Save project…', 'Export']
-          : ['Import model…', 'Open project…', 'Save project…', 'Export', 'quit'],
+          ? ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export']
+          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'quit'],
       );
       const exp = items.find((i) => i.label === 'Export');
       expect(exp).toBeDefined();
@@ -67,11 +67,13 @@ describe('title bar File menu', () => {
       expect(exportItems.map((i) => i.label)).toEqual(['STL', '3MF', 'OBJ', 'STEP (B-rep)', 'Selected as files…', 'G-code']);
       (items.find((i) => i.label === 'Import model…')!.click as () => void)();
       (items.find((i) => i.label === 'Open project…')!.click as () => void)();
+      (items.find((i) => i.label === 'Open G-code…')!.click as () => void)();
       (items.find((i) => i.label === 'Save project…')!.click as () => void)();
       for (const item of exportItems) (item.click as () => void)();
       expect(actions).toEqual([
         'import',
         'open-project',
+        'open-gcode',
         'save-project',
         'export-stl',
         'export-3mf',

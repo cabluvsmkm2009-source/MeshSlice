@@ -4,17 +4,18 @@ import type { Manifold } from 'manifold-3d';
 import {
   type Vec3,
 } from '../core/types';
-import { changePaint, changeSupportPaint, normalizeHex, triangleKey, type SupportPaintMode } from '../core/paint';
+import { changeMaskPaint, changePaint, changeSupportPaint, normalizeHex, type PaintFeature, type SupportPaintMode } from '../core/paint';
 import { trianglesOfManifold } from '../core/direct';
 import { analyzeMesh, meshProblemParts, solidFromTriangles } from '../core/repair';
-import { chooseOrientation, preflightMesh, type PreflightIssue, type PreflightReport } from '../core/preflight';
+import { analysisMap, chooseOrientation, preflightMesh, type AnalysisMapKind, type PreflightIssue, type PreflightMap, type PreflightReport } from '../core/preflight';
 import { cleanRotation, reflectFeature, repairSummary, replayFeatures, uniformScale } from './store-helpers';
 import { JOINT_STYLES, splitToFitBed, type BedSplitResult } from '../core/split';
 import {
+  mat4For,
   objectFromWorld,
+  transferPaintFromWorld,
   worldManifold,
-  worldPaint,
-  worldSupportPaint,
+  worldPaintData,
   worldTrianglePositions,
 } from './scene';
 import {
@@ -29,7 +30,7 @@ import {
 } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'clearPaint' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'repairMesh' | 'runPreflight' | 'autoOrient' | 'mirror' | 'pattern' | 'splitParts' | 'splitForBed'> {
+export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'paintFeatureTriangles' | 'erasePaintTriangles' | 'clearPaint' | 'setObjectRole' | 'setPreflightMap' | 'autoSplitConnect' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'repairMesh' | 'runPreflight' | 'autoOrient' | 'makeOverhangsPrintable' | 'mirror' | 'pattern' | 'splitParts' | 'splitForBed'> {
   const { set, get, hist, editObjects, replaceWorld } = c;
   const selectedObject = (): SceneObject | undefined => {
     const st = get();
@@ -123,12 +124,129 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
     clearPaint: (id) =>
       set((st) => {
         const obj = st.objects.find((o) => o.id === id);
-        if (!obj || (!obj.paint?.length && !obj.supportPaint?.length)) return {};
+        if (
+          !obj ||
+          (!obj.paint?.length && !obj.supportPaint?.length && !(obj.seamPaint?.length ?? 0) && !(obj.fuzzyPaint?.length ?? 0))
+        )
+          return {};
         return editObjects(st, (o) => {
           if (o.id !== id) return o;
-          const { paint: _paint, supportPaint: _supportPaint, ...rest } = o;
+          const { paint: _paint, supportPaint: _supportPaint, seamPaint: _seam, fuzzyPaint: _fuzzy, ...rest } = o;
           return rest;
         });
+      }),
+
+    paintFeatureTriangles: (id, tris, feature, erase = false, stroke) =>
+      set((st) => {
+        const obj = st.objects.find((o) => o.id === id);
+        if (!obj || obj.blocker || (feature !== 'seam' && feature !== 'fuzzy')) return {};
+        if (tris.length < 9 || tris.length % 9 !== 0) return {};
+        for (let i = 0; i < tris.length; i++) if (!Number.isFinite(tris[i])) return {};
+        const field: 'seamPaint' | 'fuzzyPaint' = feature === 'seam' ? 'seamPaint' : 'fuzzyPaint';
+        const next = changeMaskPaint(obj[field], tris, !erase);
+        if (next === null) return {};
+        return editObjects(
+          st,
+          (o) => {
+            if (o.id !== id) return o;
+            if (next) return { ...o, [field]: next };
+            const { seamPaint: _seam, fuzzyPaint: _fuzzy, ...rest } = o;
+            return rest;
+          },
+          stroke === undefined ? '' : `f${field}:${id}:${stroke}`,
+          {},
+          stroke !== undefined,
+        );
+      }),
+
+    erasePaintTriangles: (id, tris, stroke) =>
+      set((st) => {
+        const obj = st.objects.find((o) => o.id === id);
+        if (!obj || obj.blocker || tris.length < 9 || tris.length % 9 !== 0) return {};
+        for (let i = 0; i < tris.length; i++) if (!Number.isFinite(tris[i])) return {};
+        const paint = obj.paint?.length ? changePaint(obj.paint, tris, null) : null;
+        const support = obj.supportPaint?.length ? changeSupportPaint(obj.supportPaint, tris, null) : null;
+        const seam = obj.seamPaint?.length ? changeMaskPaint(obj.seamPaint, tris, false) : null;
+        const fuzzy = obj.fuzzyPaint?.length ? changeMaskPaint(obj.fuzzyPaint, tris, false) : null;
+        if (paint === null && support === null && seam === null && fuzzy === null) return {};
+        return editObjects(
+          st,
+          (o) => {
+            if (o.id !== id) return o;
+            const next: SceneObject = { ...o };
+            if (paint !== null) {
+              if (paint && paint.length) next.paint = paint;
+              else delete next.paint;
+            }
+            if (support !== null) {
+              if (support && support.length) next.supportPaint = support;
+              else delete next.supportPaint;
+            }
+            if (seam !== null) {
+              if (seam && seam.length) next.seamPaint = seam;
+              else delete next.seamPaint;
+            }
+            if (fuzzy !== null) {
+              if (fuzzy && fuzzy.length) next.fuzzyPaint = fuzzy;
+              else delete next.fuzzyPaint;
+            }
+            return next;
+          },
+          stroke === undefined ? '' : `erase:${id}:${stroke}`,
+          {},
+          stroke !== undefined,
+        );
+      }),
+
+    setObjectRole: (id, role) =>
+      set((st) => {
+        const obj = st.objects.find((o) => o.id === id);
+        if (!obj || obj.blocker) return {};
+        const current: 'model' | 'negative' | 'modifier' = obj.negative ? 'negative' : obj.modifier ? 'modifier' : 'model';
+        if (current === role) return {};
+        // A negative or modifier part belongs to one printed model: the one it overlaps,
+        // or the nearest printed model. A plain model has no host.
+        let hostId = role === 'model' ? undefined : obj.hostId;
+        if (role !== 'model') {
+          const kept = hostId && st.objects.some((o) => o.id === hostId && !o.blocker && !o.negative && !o.modifier);
+          if (!kept) {
+            const bb = worldManifold(obj).boundingBox();
+            let best: string | undefined;
+            let bestD = Infinity;
+            for (const o of st.objects) {
+              if (o.id === id || o.blocker || o.negative || o.modifier) continue;
+              const pb = worldManifold(o).boundingBox();
+              const hit =
+                bb.min[0] < pb.max[0] + 1e-6 && bb.max[0] > pb.min[0] - 1e-6 &&
+                bb.min[1] < pb.max[1] + 1e-6 && bb.max[1] > pb.min[1] - 1e-6 &&
+                bb.min[2] < pb.max[2] + 1e-6 && bb.max[2] > pb.min[2] - 1e-6;
+              const d = hit
+                ? -1
+                : Math.hypot(
+                    (bb.min[0] + bb.max[0] - pb.min[0] - pb.max[0]) / 2,
+                    (bb.min[1] + bb.max[1] - pb.min[1] - pb.max[1]) / 2,
+                  );
+              if (d < bestD) {
+                bestD = d;
+                best = o.id;
+              }
+            }
+            hostId = best;
+          }
+        }
+        return {
+          ...hist(st),
+          ...staleSlice(st),
+          objects: st.objects.map((o) => {
+            if (o.id !== id) return o;
+            const { negative: _negative, modifier: _modifier, hostId: _hostId, ...rest } = o;
+            const next: SceneObject = { ...rest };
+            if (role === 'negative') next.negative = true;
+            else if (role === 'modifier') next.modifier = true;
+            if (role !== 'model' && hostId) next.hostId = hostId;
+            return next;
+          }),
+        };
       }),
 
     toggleVisible: (id) =>
@@ -143,10 +261,19 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
         const removedSelected = st.selectedIds.some((x) => removeSet.has(x));
         if (objects.length === st.objects.length) return {};
+        // Roles whose host was removed go to the first remaining printed model.
+        const liveIds = new Set(objects.map((o) => o.id));
+        const firstPrinted = objects.find((o) => !o.blocker && !o.negative && !o.modifier)?.id;
+        const linked = objects.map((o) => {
+          if ((!o.negative && !o.modifier) || !o.hostId || liveIds.has(o.hostId)) return o;
+          if (firstPrinted) return { ...o, hostId: firstPrinted };
+          const { hostId: _host, ...rest } = o;
+          return rest;
+        });
         return {
           ...hist(st),
           ...staleSlice(st),
-          objects,
+          objects: linked,
           selectedIds,
           selectedId,
           tool: removedSelected ? null : st.tool,
@@ -340,38 +467,21 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         ) as SceneObject,
       );
       // Carry per-object data to the pieces. Paint follows the triangles each piece owns.
-      const paintWorld = worldPaint(obj);
-      const supportWorld = worldSupportPaint(obj);
+      const paintWorld = worldPaintData(obj);
       for (const piece of made) {
         piece.visible = obj.visible;
         if (obj.settings) piece.settings = { ...obj.settings };
         if (obj.heightRanges?.length) piece.heightRanges = obj.heightRanges.map((r) => ({ ...r }));
-        if (paintWorld.length === 0 && supportWorld.length === 0) continue;
-        const keys = new Set<string>();
-        const wt = worldTrianglePositions(piece);
-        for (let t = 0; t + 8 < wt.length; t += 9) keys.add(triangleKey(wt, t));
-        const [cx, cy, cz] = piece.position;
-        /** World triangles of a group that belong to this piece, moved into the piece's local space. */
-        const localPart = (positions: Float32Array): Float32Array => {
-          const out: number[] = [];
-          for (let t = 0; t + 8 < positions.length; t += 9) {
-            if (!keys.has(triangleKey(positions, t))) continue;
-            for (let n = 0; n < 9; n += 3) {
-              out.push(positions[t + n] - cx, positions[t + n + 1] - cy, positions[t + n + 2] - cz);
-            }
-          }
-          return Float32Array.from(out);
-        };
-        const paint = paintWorld
-          .map((g) => ({ color: g.color, positions: localPart(g.positions) }))
-          .filter((g) => g.positions.length > 0);
-        if (paint.length) piece.paint = paint;
-        const supportPaint = supportWorld
-          .map((g) => ({ mode: g.mode, positions: localPart(g.positions) }))
-          .filter((g) => g.positions.length > 0);
-        if (supportPaint.length) piece.supportPaint = supportPaint;
+        if (obj.negative) piece.negative = true;
+        if (obj.modifier) piece.modifier = true;
+        if (obj.hostId) piece.hostId = obj.hostId;
+        transferPaintFromWorld(piece, paintWorld);
       }
-      const objects = st.objects.flatMap((o) => (o.id === id ? made : [o]));
+      const objects = st.objects.flatMap((o) => {
+        if (o.id === id) return made;
+        if (o.hostId === id) return [{ ...o, hostId: made[0].id }];
+        return [o];
+      });
       set({
         ...hist(st),
         ...staleSlice(st),
@@ -387,6 +497,10 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       const st = get();
       const obj = st.objects.find((o) => o.id === id);
       if (!obj || obj.blocker) return;
+      if (obj.negative || obj.modifier) {
+        set({ notice: { kind: 'info', text: 'Negative and modifier parts are not printed. Split a printed model instead.' } });
+        return;
+      }
       const bed = st.settings;
       let res: BedSplitResult;
       try {
@@ -423,9 +537,12 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       let cursorY = 0;
       let rowDepth = 0;
       let overflow = false;
+      const sourcePaint = worldPaintData(obj);
       const made: SceneObject[] = res.pieces.map((piece, i) => {
         const color = i === 0 ? obj.color : PALETTE[i % PALETTE.length];
         const madeObj: SceneObject = objectFromWorld(`${obj.name} part ${i + 1}`, piece, color, uid());
+        // Paint follows the triangles each piece owns, before the piece is moved into the layout.
+        transferPaintFromWorld(madeObj, sourcePaint);
         const bb = madeObj.manifold.boundingBox();
         const w = bb.max[0] - bb.min[0];
         const d = bb.max[1] - bb.min[1];
@@ -455,7 +572,10 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         if (obj.heightRanges?.length) madeObj.heightRanges = obj.heightRanges.map((r) => ({ ...r }));
         return madeObj;
       });
-      const paintNote = obj.paint?.length || obj.supportPaint?.length ? ' Paint was removed from the parts.' : '';
+      const paintNote =
+        obj.paint?.length || obj.supportPaint?.length || obj.seamPaint?.length || obj.fuzzyPaint?.length
+          ? ' Paint stays on the parts that own it.'
+          : '';
       const axisNames = ['X', 'Y', 'Z'];
       const cutsText = res.cuts
         .map((n, a) => (n > 0 ? `${axisNames[a]} into ${n + 1}` : ''))
@@ -475,7 +595,11 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           : res.joints > 0
             ? `${res.joints} ${jointWord}`
             : `${jointWord} did not fit on this model, so the parts have flat cut faces`;
-      const objects = st.objects.flatMap((o) => (o.id === id ? made : [o]));
+      const objects = st.objects.flatMap((o) => {
+        if (o.id === id) return made;
+        if (o.hostId === id) return [{ ...o, hostId: made[0].id }];
+        return [o];
+      });
       set({
         ...hist(st),
         ...staleSlice(st),
@@ -527,7 +651,10 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       let cursorY = margin;
       let rowDepth = 0;
       let overflow = false;
-      const next = st.objects.map((o) => {
+      const hostDelta = new Map<string, Vec3>();
+      const laid = st.objects.map((o) => {
+        // Negative and modifier parts stay with their host; they do not take a layout slot.
+        if (o.negative || o.modifier) return o;
         const world = worldManifold(o);
         const bb = world.boundingBox();
         const w = bb.max[0] - bb.min[0];
@@ -545,10 +672,17 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         const dz = -bb.min[2];
         cursorX += w + gap;
         rowDepth = Math.max(rowDepth, d);
+        hostDelta.set(o.id, [dx, dy, dz]);
         return {
           ...moveFeatureOrigin(o, dx, dy, dz),
           position: [o.position[0] + dx, o.position[1] + dy, o.position[2] + dz] as Vec3,
         };
+      });
+      const next = laid.map((o) => {
+        if (!o.negative && !o.modifier) return o;
+        const d = o.hostId ? hostDelta.get(o.hostId) : undefined;
+        if (!d) return o;
+        return { ...o, position: [o.position[0] + d[0], o.position[1] + d[1], o.position[2] + d[2]] as Vec3 };
       });
       set({
         ...hist(st),
@@ -618,7 +752,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       const issues: PreflightIssue[] = [];
       let triangles = 0;
       for (const obj of st.objects) {
-        if (!obj.visible || obj.blocker) continue;
+        if (!obj.visible || obj.blocker || obj.negative || obj.modifier) continue;
         const report = preflightMesh(
           worldTrianglePositions(obj),
           {
@@ -642,12 +776,63 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         issues,
         triangles,
       };
+      // Analysis map (overhang or thickness) over all printed models, when one is turned on.
+      let mapData: PreflightMap | null = null;
+      if (st.preflightMap !== 'none') {
+        const posParts: Float32Array[] = [];
+        const colParts: Float32Array[] = [];
+        let legend: PreflightMap['legend'] = [];
+        let min = 0;
+        let max = 0;
+        for (const obj of st.objects) {
+          if (!obj.visible || obj.blocker || obj.negative || obj.modifier) continue;
+          const map = analysisMap(worldTrianglePositions(obj), st.preflightMap, {
+            lineWidth: st.settings.lineWidth,
+            supportOverhangAngle: st.settings.supportOverhangAngle,
+          });
+          if (!map) continue;
+          posParts.push(map.positions);
+          colParts.push(map.colors);
+          if (!legend.length) {
+            legend = map.legend;
+            min = map.min;
+            max = map.max;
+          }
+        }
+        if (posParts.length) {
+          const total = posParts.reduce((n, a) => n + a.length, 0);
+          const positions = new Float32Array(total);
+          const colors = new Float32Array(total);
+          let at = 0;
+          for (let i = 0; i < posParts.length; i++) {
+            positions.set(posParts[i], at);
+            colors.set(colParts[i], at);
+            at += posParts[i].length;
+          }
+          mapData = { kind: st.preflightMap, positions, colors, min, max, legend };
+        }
+      }
       set({
         preflight,
         preflightMarkers: issues.flatMap((issue) =>
           issue.points.map((point) => ({ kind: issue.kind, point: [point[0], point[1], point[2]] as Vec3 })),
         ),
+        preflightMapData: mapData,
       });
+    },
+
+    setPreflightMap: (kind) => {
+      set({ preflightMap: kind, preflightMapData: null });
+      if (kind !== 'none') get().runPreflight();
+    },
+
+    autoSplitConnect: (id) => {
+      const st = get();
+      const obj = st.objects.find((o) => o.id === id);
+      if (!obj || obj.blocker || obj.negative || obj.modifier) return;
+      // Turn the model to its best face first, then split to fit the bed with snap connectors.
+      get().autoOrient(id);
+      get().splitForBed(id, { joint: 'snap', gap: 0.25, jointSize: 6 });
     },
 
     autoOrient: (id) => {
@@ -668,6 +853,66 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         },
       });
     },
+
+    makeOverhangsPrintable: (id) =>
+      set((st) => {
+        const obj = st.objects.find((o) => o.id === id);
+        if (!obj || obj.blocker || obj.negative || obj.modifier) return {};
+        const angle = (Math.max(0, Math.min(85, st.settings.supportOverhangAngle)) * Math.PI) / 180;
+        const limit = -Math.sin(angle);
+        const tris = worldTrianglePositions(obj);
+        const inv = mat4For(obj).clone().invert();
+        const v = new Vector3();
+        const selected: number[] = [];
+        const toLocal = (x: number, y: number, z: number): [number, number, number] => {
+          v.set(x, y, z).applyMatrix4(inv);
+          return [v.x, v.y, v.z];
+        };
+        let faces = 0;
+        for (let i = 0; i + 8 < tris.length; i += 9) {
+          const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
+          const bx = tris[i + 3], by = tris[i + 4], bz = tris[i + 5];
+          const cx = tris[i + 6], cy = tris[i + 7], cz = tris[i + 8];
+          const ux = bx - ax, uy = by - ay, uz = bz - az;
+          const vx = cx - ax, vy = cy - ay, vz = cz - az;
+          const nx = uy * vz - uz * vy;
+          const ny = uz * vx - ux * vz;
+          const nz = ux * vy - uy * vx;
+          const len = Math.hypot(nx, ny, nz);
+          if (len < 1e-9) continue;
+          const height = (az + bz + cz) / 3;
+          if (nz / len >= limit || height <= 0.05) continue;
+          for (const [x, y, z] of [
+            [ax, ay, az],
+            [bx, by, bz],
+            [cx, cy, cz],
+          ]) {
+            const p = toLocal(x, y, z);
+            selected.push(p[0], p[1], p[2]);
+          }
+          faces++;
+        }
+        if (faces === 0) {
+          return { notice: { kind: 'info', text: `${obj.name}: no downward overhang faces flatter than ${st.settings.supportOverhangAngle}° were found.` } };
+        }
+        const painted = changeSupportPaint(obj.supportPaint, selected, 'enforce');
+        if (painted === null) return {};
+        return {
+          ...editObjects(
+            st,
+            (o) => {
+              if (o.id !== id) return o;
+              return painted ? { ...o, supportPaint: painted } : o;
+            },
+            '',
+            { settings: { ...st.settings, support: true } },
+          ),
+          notice: {
+            kind: 'info',
+            text: `${obj.name}: ${faces} overhang faces marked to enforce support and support turned on. Slice to see the support under them.`,
+          },
+        };
+      }),
 
     mirror: (id, axis) => {
       const obj = selectedObject();

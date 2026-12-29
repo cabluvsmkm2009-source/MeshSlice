@@ -1,6 +1,7 @@
 // Store actions for slicing and preview controls.
 import { slice, type SliceStats } from '../core/slicer';
 import { compareSlices } from '../core/compare';
+import { summarizeGcode } from '../core/gcodeFile';
 import type { PrintSettings } from '../core/types';
 import { parseGcode, type ParsedGcode } from '../core/parseGcode';
 import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
@@ -10,10 +11,13 @@ import type { Manifold } from 'manifold-3d';
 import { trianglesOfManifold } from '../core/direct';
 import { analyzeMesh, meshIssueText, type MeshReport } from '../core/repair';
 import { postProcessGcode } from '../core/gcode-post';
+import { resinJobFileName, resinSummary, sliceResin } from '../core/resin';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
 import {
+  worldFuzzyPaint,
   worldManifold,
   worldPaint,
+  worldSeamPaint,
   worldSupportPaint,
 } from './scene';
 import { SIM_OFF, type AppState } from './store-types';
@@ -31,6 +35,8 @@ export function createSliceActions(c: StoreApi): Pick<
   AppState,
   | 'sliceNow'
   | 'runSliceCompare'
+  | 'openGcodeFile'
+  | 'compareGcodeFiles'
   | 'setPreviewLayer'
   | 'toggleFeature'
   | 'setShowGhost'
@@ -61,11 +67,17 @@ export function createSliceActions(c: StoreApi): Pick<
           color: o.color,
           paint: worldPaint(o),
           supportPaint: worldSupportPaint(o),
+          seamPaint: worldSeamPaint(o),
+          fuzzyPaint: worldFuzzyPaint(o),
+          ...(o.negative ? { negative: true } : {}),
+          ...(o.modifier ? { modifier: true } : {}),
+          ...(o.hostId ? { hostId: o.hostId } : {}),
         }));
         const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
-        if (objs.length === 0) throw new Error('The plate is empty. Add or import a model first.');
+        const printable = objs.filter((o) => !o.negative && !o.modifier);
+        if (printable.length === 0) throw new Error('The plate is empty. Add or import a model first.');
         const settings = get().settings;
-        const issues = checkPlate(objs, settings.bedX, settings.bedY, settings.bedZ);
+        const issues = checkPlate(printable, settings.bedX, settings.bedY, settings.bedZ);
         if (issues.length) throw new Error(issues.map((i) => i.text).join(' '));
         const result = compareSlices(objs, blockers, settings, patch, label);
         set({ sliceCompare: result, busy: false, busyText: '' });
@@ -75,6 +87,66 @@ export function createSliceActions(c: StoreApi): Pick<
           busyText: '',
           notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) },
         });
+      }
+    },
+
+    openGcodeFile: async () => {
+      try {
+        const files = await window.api.openGcode();
+        if (!files || files.length === 0) return;
+        const file = files[0];
+        const text = new TextDecoder().decode(file.data);
+        const settings = get().settings;
+        const sum = summarizeGcode(file.name, text, settings.filamentDiameter);
+        if (sum.segments === 0) throw new Error(`${file.name} has no extrusion moves to preview.`);
+        const area = Math.PI * Math.pow(Math.max(0.5, settings.filamentDiameter) / 2, 2);
+        set({
+          gcode: text,
+          preview: sum.parsed,
+          sliceStats: {
+            layers: sum.layers,
+            filamentMm: sum.filamentMm,
+            filamentCm3: (sum.filamentMm * area) / 1000,
+            timeSec: sum.timeSec ?? 0,
+            extrudedMm: 0,
+            travelMm: 0,
+          },
+          sliceSource: `G-code file: ${file.name}`,
+          mode: 'preview',
+          previewLayer: Math.max(0, sum.layers - 1),
+          ...SIM_OFF,
+          busy: false,
+          busyText: '',
+          notice: {
+            kind: 'info',
+            text: `${file.name}: ${sum.layers} layers, ${sum.segments} extrusion moves, ${(sum.filamentMm / 1000).toFixed(2)} m filament (${sum.grams.toFixed(1)} g). Shown in Preview; the plate models were not changed.`,
+          },
+        });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
+      }
+    },
+
+    compareGcodeFiles: async () => {
+      try {
+        const files = await window.api.openGcode();
+        if (!files || files.length < 2) {
+          set({ notice: { kind: 'info', text: 'Pick two G-code files in the file dialog to compare them.' } });
+          return;
+        }
+        const settings = get().settings;
+        const dec = new TextDecoder();
+        const left = summarizeGcode(files[0].name, dec.decode(files[0].data), settings.filamentDiameter);
+        const right = summarizeGcode(files[1].name, dec.decode(files[1].data), settings.filamentDiameter);
+        set({
+          gcodeCompare: { left, right },
+          notice: {
+            kind: 'info',
+            text: `Compared ${files[0].name} with ${files[1].name}.`,
+          },
+        });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
       }
     },
 
@@ -95,14 +167,41 @@ export function createSliceActions(c: StoreApi): Pick<
           color: o.color,
           paint: worldPaint(o),
           supportPaint: worldSupportPaint(o),
+          seamPaint: worldSeamPaint(o),
+          fuzzyPaint: worldFuzzyPaint(o),
+          ...(o.negative ? { negative: true } : {}),
+          ...(o.modifier ? { modifier: true } : {}),
+          ...(o.hostId ? { hostId: o.hostId } : {}),
         }));
         const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
-        if (objs.length === 0) throw new Error('The plate is empty. Add or import a model first.');
+        const printable = objs.filter((o) => !o.negative && !o.modifier);
+        if (printable.length === 0) throw new Error('The plate is empty. Add or import a model first.');
         const settings = get().settings;
 
-        // Plate fit check: inside the bed, and no two models overlap.
-        const issues = checkPlate(objs, settings.bedX, settings.bedY, settings.bedZ);
+        // Plate fit check: inside the bed, and no two models overlap. Negative and modifier parts may overlap by design.
+        const issues = checkPlate(printable, settings.bedX, settings.bedY, settings.bedZ);
         if (issues.length) throw new Error(issues.map((i) => i.text).join(' '));
+
+        if (settings.printerType === 'resin') {
+          const res = sliceResin(objs, settings, blockers);
+          const fileName = resinJobFileName(settings.printerName || get().projectName || 'plate');
+          set({
+            resinJob: { fileName, zip: res.zip, manifest: res.manifest, stats: res.stats },
+            preview: null,
+            gcode: null,
+            sliceStats: null,
+            sliceSource: null,
+            mode: 'model',
+            ...SIM_OFF,
+            busy: false,
+            busyText: '',
+            notice: {
+              kind: 'info',
+              text: `Resin job ready: ${resinSummary(res.stats)}. Open Resin and click Save resin job (.zip).`,
+            },
+          });
+          return;
+        }
 
         let gcode: string;
         let stats: SliceStats | null = null;
@@ -120,6 +219,11 @@ export function createSliceActions(c: StoreApi): Pick<
               // fallback slice still needs the paint of this thread.
               paint: o.paint.map((g) => ({ color: g.color, positions: new Float32Array(g.positions) })),
               supportPaint: o.supportPaint.map((g) => ({ mode: g.mode, positions: new Float32Array(g.positions) })),
+              ...(o.seamPaint ? { seamPaint: new Float32Array(o.seamPaint) } : {}),
+              ...(o.fuzzyPaint ? { fuzzyPaint: new Float32Array(o.fuzzyPaint) } : {}),
+              negative: o.negative,
+              modifier: o.modifier,
+              ...(o.hostId ? { hostId: o.hostId } : {}),
               ...manifoldPositions(o.manifold),
             })),
             blockers: blockers.map((b) => manifoldPositions(b)),
@@ -152,7 +256,7 @@ export function createSliceActions(c: StoreApi): Pick<
           if (meshErrors.length) throw new Error(meshErrors.join(' '));
           // Objects stay in plate coordinates (0..bed). The external profiles set a
           // bed that starts at 0,0, and the slicers are told not to rearrange them.
-          const objects = objs.map((o) => ({
+          const objects = printable.map((o) => ({
             name: o.name,
             stl: manifoldsToBinarySTL([o.manifold]),
             settings: o.settings,
@@ -189,24 +293,37 @@ export function createSliceActions(c: StoreApi): Pick<
           }
         }
         if (settings.engine !== 'builtin' && settings.adaptiveLayers) {
-          notes.push('Adaptive layers work with the Built-in engine only. OrcaSlicer and PrusaSlicer print one layer height.');
+          notes.push(
+            `Adaptive layers are approximated for ${source}: it prints one layer height, the lowest adaptive height (${Math.max(0.04, Math.min(settings.layerHeight, settings.minLayerHeight))} mm). Use variable layer height in ${source} for per-layer changes.`,
+          );
         }
         const variableOn = settings.variableLayerHeight && settings.layerHeightBands.length > 0;
         const rangeOn = objs.some((o) => (o.heightRanges?.length ?? 0) > 0);
         if (settings.engine !== 'builtin' && (variableOn || rangeOn)) {
           notes.push(
-            'Variable layer height and height range modifiers work with the Built-in engine only. OrcaSlicer and PrusaSlicer print the plate layer height.',
+            `Variable layer height bands are approximated for ${source} with the lowest band layer height and layer height limits. Height range modifiers stay with the Built-in engine.`,
           );
         }
         if (settings.engine !== 'builtin') {
           const lost: string[] = [];
-          if (settings.primeTower) lost.push('prime tower');
           if (settings.ironing) lost.push('ironing');
           if (settings.monotonicTop) lost.push('monotonic top fill');
-          if (settings.support && settings.supportStyle === 'tree') lost.push('tree support style');
+          if (settings.fuzzySkin) lost.push('fuzzy skin');
+          if (objs.some((o) => o.seamPaint?.length || o.fuzzyPaint?.length)) lost.push('seam and fuzzy paint');
+          if (objs.some((o) => o.negative || o.modifier)) lost.push('negative and modifier parts');
           if (lost.length) {
             notes.push(
               `${lost.join(', ')} work${lost.length === 1 ? 's' : ''} with the Built-in engine only and did not transfer to ${source}. Check ${lost.length === 1 ? 'it' : 'them'} in ${source} if you need ${lost.length === 1 ? 'it' : 'them'}.`,
+            );
+          }
+          const toolColors = new Set<string>();
+          for (const o of modelObjects) {
+            toolColors.add(o.color.toLowerCase());
+            for (const g of o.paint ?? []) toolColors.add(g.color.toLowerCase());
+          }
+          if (toolColors.size > 1) {
+            notes.push(
+              'Per-extruder temperature, flow and retraction lengths are sent to the external profiles. Purge and ooze control depend on the printer preset in the external slicer. IDEX, IQEX and belt printers are not configured by MeshSlice.',
             );
           }
         }
@@ -215,6 +332,7 @@ export function createSliceActions(c: StoreApi): Pick<
         const externalNote = notes.length ? { kind: 'info' as const, text: notes.join(' ') } : null;
         set({
           gcode,
+          resinJob: null,
           preview: parsed,
           sliceStats: stats,
           sliceSource: source,

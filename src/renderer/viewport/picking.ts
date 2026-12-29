@@ -1,6 +1,6 @@
 // Pointer picking in the 3D view: paint faces, Face & edge, lay flat, measure/sketch and selection.
 import * as THREE from 'three';
-import { coplanarFace, triangleKey } from '../../core/paint';
+import { brushTriangles, coplanarFace, triangleKey } from '../../core/paint';
 import type { Vec3 } from '../../core/types';
 import type { SharpEdge } from '../../core/direct';
 import type { SceneObject } from '../store-types';
@@ -40,13 +40,17 @@ export interface PaintHit {
   key: string;
 }
 
-/** Raycast under the cursor and return the flat face around the hit triangle for the paint tool. */
+/**
+ * Raycast under the cursor for the paint tool. With radius > 0 (mm) the brush paints every
+ * triangle near the hit point. With radius 0 it paints the whole flat face around the hit.
+ */
 export function paintPick(
   raycaster: THREE.Raycaster,
   objects: SceneObject[],
   meshOf: MeshLookup,
   color: string,
   erase: boolean,
+  radius = 0,
 ): PaintHit | null {
   const hit = raycaster.intersectObjects(visibleMeshes(objects, meshOf, false), false)[0];
   if (!hit || hit.faceIndex == null) return null;
@@ -54,7 +58,21 @@ export function paintPick(
   const pos = mesh.geometry.getAttribute('position');
   const f = hit.faceIndex;
   if (!pos || f * 3 + 2 >= pos.count) return null;
-  const faces = coplanarFace(pos.array as ArrayLike<number>, f);
+  let faces: Float32Array[];
+  if (radius > 0) {
+    // Move the hit point into the mesh's local space; the mesh is in local coordinates.
+    const local = mesh.worldToLocal(hit.point.clone());
+    const scale = mesh.getWorldScale(new THREE.Vector3());
+    const avgScale = Math.max(0.01, (Math.abs(scale.x) + Math.abs(scale.y) + Math.abs(scale.z)) / 3);
+    faces = brushTriangles(pos.array as ArrayLike<number>, [local.x, local.y, local.z], radius / avgScale);
+    if (faces.length === 0) {
+      const one = new Float32Array(9);
+      for (let j = 0; j < 9; j++) one[j] = pos.array[f * 9 + j];
+      faces = [one];
+    }
+  } else {
+    faces = coplanarFace(pos.array as ArrayLike<number>, f);
+  }
   if (faces.length === 0) return null;
   const id = String(mesh.userData.objectId);
   const key = `${id}|${color}|${erase ? 1 : 0}|${faces.map((t) => triangleKey(t)).sort().join(';')}`;

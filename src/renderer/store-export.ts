@@ -11,7 +11,7 @@ import { type AppState, type SceneObject } from './store-types';
 import { exportName, pickExportModels } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj' | 'exportModel3mf' | 'exportSelectedFiles' | 'exportModelStl' | 'exportGcode' | 'exportSettingsProfile'> {
+export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj' | 'exportModel3mf' | 'exportSelectedFiles' | 'exportModelStl' | 'exportGcode' | 'exportResinJob' | 'exportSettingsProfile'> {
   const { set, get } = c;
   /** Export the models from pickExportModels, then show the saved path or the error. */
   const runExport = async (
@@ -96,6 +96,20 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
       if (!gcode) return;
       const saved = await window.api.saveGcode('model.gcode', gcode);
       if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}` } });
+    },
+
+    exportResinJob: async () => {
+      const job = get().resinJob;
+      if (!job) {
+        set({ notice: { kind: 'error', text: 'Slice a resin job first (Resin panel or Slice).' } });
+        return;
+      }
+      try {
+        const saved = await window.api.saveBinary(job.fileName, job.zip, 'zip');
+        if (saved) set({ notice: { kind: 'info', text: `Saved resin job to ${saved}` } });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Could not save the resin job.' } });
+      }
     },
 
     exportSettingsProfile: async () => {

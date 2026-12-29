@@ -60,7 +60,7 @@ const contourBoxes = (m: ReturnType<typeof buildCalibration>, z: number) =>
 
 describe('calibration test list', () => {
   test('every test builds one solid that sits on Z = 0 and fits a 120 mm bed', () => {
-    expect(CALIBRATION_TOOLS.length).toBe(6);
+    expect(CALIBRATION_TOOLS.length).toBe(11);
     const ids = new Set<string>();
     for (const def of CALIBRATION_TOOLS) {
       expect(def.id).not.toBe('');

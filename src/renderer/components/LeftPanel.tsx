@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { MenuGroupIcon } from './left-panel/controls';
 import { MENU_GROUPS, type MenuGroupId, type MenuItemId } from './left-panel/constants';
@@ -19,10 +19,21 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const selectedId = useStore((s) => s.selectedId);
   const selectedIds = useStore((s) => s.selectedIds);
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
+  const objects = useStore((s) => s.objects);
+  const settings = useStore((s) => s.settings);
+  const runPreflight = useStore((s) => s.runPreflight);
 
   // Group tiles (Scene, Add, Edit) open and close like the settings tiles; one group and one item show at a time.
   const [openGroup, setOpenGroup] = useState<MenuGroupId | null>('scene');
   const [openItem, setOpenItem] = useState<MenuItemId | null>('plates');
+  // Pre-slice analysis runs while the Checks panel is open, after a model or print-setting change.
+  // It stays off while the panel is closed, so paints and edits do not wait for mesh analysis.
+  useEffect(() => {
+    if (openItem !== 'preflight') return;
+    const t = setTimeout(() => useStore.getState().runPreflight(), 450);
+    return () => clearTimeout(t);
+  }, [objects, settings, runPreflight, openItem]);
+
   const chooseGroup = (g: MenuGroupId) => {
     if (openGroup === g) {
       setOpenGroup(null);

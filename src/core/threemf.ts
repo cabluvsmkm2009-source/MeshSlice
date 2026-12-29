@@ -30,6 +30,10 @@ export interface ThreeMfObject {
   settings?: Partial<ObjectSettings>;
   /** 0-based plate index. */
   plate: number;
+  /** Negative volumes cut material away; modifier parts give their region new settings. */
+  role?: 'negative' | 'modifier';
+  /** Group key that ties a role part to the printed model it belongs to. */
+  hostKey?: string;
 }
 
 export interface ThreeMfPlate {
@@ -879,7 +883,7 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
     colors: string[],
     base: string,
     plate: number,
-    meta: { name: string; settings: Partial<ObjectSettings> },
+    meta: { name: string; settings: Partial<ObjectSettings>; role?: 'negative' | 'modifier'; hostKey?: string },
   ): void => {
     const [ox, oy] = plateOrigin(plate);
     const positions = new Float32Array(keep.length * 9);
@@ -921,6 +925,8 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
       supportPaint: [...supportGroups].map(([mode, list]) => ({ mode, positions: Float32Array.from(list) })),
       ...(Object.keys(meta.settings).length ? { settings: meta.settings } : {}),
       plate,
+      ...(meta.role ? { role: meta.role } : {}),
+      ...(meta.hostKey ? { hostKey: meta.hostKey } : {}),
     });
   };
 
@@ -949,8 +955,10 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
     let name = top.name.trim() || stem;
     let objSettings: Partial<ObjectSettings> = {};
     let base: string;
+    let hostKey: string | undefined;
 
     if (orca) {
+      hostKey = `orca:${item.objectid}:${plate}`;
       const objMeta = orca.objects.get(item.objectid);
       const meta = objMeta?.meta ?? {};
       name = (meta.name ?? '').trim() || name;
@@ -995,10 +1003,42 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
         // A mesh material color is exact; the paint extruder state is the fallback.
         colors.push(flat.color[k] ?? (state > 0 ? colorForExtruder(state, base) : partColor));
       }
-      if (keep.length === 0) continue;
-      const first = colors[0];
-      if (!colors.some((c) => c === base) && colors.every((c) => c === first)) base = first;
+      if (keep.length > 0) {
+        const first = colors[0];
+        if (!colors.some((c) => c === base) && colors.every((c) => c === first)) base = first;
+      }
+      if (objMeta) {
+        const byRole = new Map<string, { role: 'negative' | 'modifier'; keep: number[]; colors: string[]; settings: Partial<ObjectSettings> }>();
+        for (let k = 0; k < count; k++) {
+          const part = objMeta.parts.get(flat.part[k]);
+          const sub = (part?.subtype ?? 'normal_part').toLowerCase();
+          if (sub === 'normal_part') continue;
+          const role = sub.includes('neg') ? 'negative' : sub.includes('modif') ? 'modifier' : null;
+          if (!role) continue;
+          const key = `${role}:${sub}`;
+          let g = byRole.get(key);
+          if (!g) {
+            g = { role, keep: [], colors: [], settings: {} };
+            byRole.set(key, g);
+          }
+          const ext = part?.meta.extruder;
+          const c = ext !== undefined ? colorForExtruder(ext, base) : (flat.color[k] ?? base);
+          const state = decodePaintState(flat.paint[k] ?? '');
+          g.keep.push(k);
+          g.colors.push(flat.color[k] ?? (state > 0 ? colorForExtruder(state, base) : c));
+          if (role === 'modifier') g.settings = { ...g.settings, ...settingsFromMeta(part?.meta ?? {}) };
+        }
+        for (const g of byRole.values()) {
+          buildObject(flat, g.keep, g.colors, base, plate, {
+            name: `${name} (${g.role})`,
+            settings: g.role === 'modifier' ? { ...objSettings, ...g.settings } : {},
+            role: g.role,
+            hostKey,
+          });
+        }
+      }
     } else if (prusa) {
+      hostKey = `prusa:${item.objectid}:${plate}`;
       const prusaMeta = prusa.objects.get(item.objectid);
       const meta = prusaMeta?.meta ?? {};
       name = (meta.name ?? '').trim() || name;
@@ -1048,9 +1088,38 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
         // A mesh material color is exact; the paint extruder state is the fallback.
         colors.push(flat.color[k] ?? (state > 0 ? colorForExtruder(state, base) : volColor));
       }
-      if (keep.length === 0) continue;
-      const first = colors[0];
-      if (!colors.some((c) => c === base) && colors.every((c) => c === first)) base = first;
+      if (keep.length > 0) {
+        const first = colors[0];
+        if (!colors.some((c) => c === base) && colors.every((c) => c === first)) base = first;
+      }
+      const byRole = new Map<string, { role: 'negative' | 'modifier'; keep: number[]; colors: string[]; settings: Partial<ObjectSettings> }>();
+      for (let k = 0; k < count; k++) {
+        const vol = volumeAt(flat.srcTri[k]);
+        if (!vol || vol.type === 'ModelPart') continue;
+        const low = vol.type.toLowerCase();
+        const role = low.includes('neg') ? 'negative' : low.includes('modif') ? 'modifier' : null;
+        if (!role) continue;
+        const key = `${role}:${low}`;
+        let g = byRole.get(key);
+        if (!g) {
+          g = { role, keep: [], colors: [], settings: {} };
+          byRole.set(key, g);
+        }
+        const ext = vol.meta.extruder ?? meta.extruder;
+        const c = ext !== undefined ? colorForExtruder(ext, base) : (flat.color[k] ?? base);
+        const state = decodePaintState(flat.paint[k] ?? '');
+        g.keep.push(k);
+        g.colors.push(flat.color[k] ?? (state > 0 ? colorForExtruder(state, base) : c));
+        if (role === 'modifier') g.settings = { ...g.settings, ...settingsFromMeta(vol.meta) };
+      }
+      for (const g of byRole.values()) {
+        buildObject(flat, g.keep, g.colors, base, plate, {
+          name: `${name} (${g.role})`,
+          settings: g.role === 'modifier' ? { ...objSettings, ...g.settings } : {},
+          role: g.role,
+          hostKey,
+        });
+      }
     } else {
       // Plain 3MF: use the material colors in the file.
       const counts = new Map<string, number>();
@@ -1074,7 +1143,7 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
       }
     }
 
-    buildObject(flat, keep, colors, base, plate, { name, settings: objSettings });
+    if (keep.length > 0) buildObject(flat, keep, colors, base, plate, { name, settings: objSettings, ...(hostKey ? { hostKey } : {}) });
   }
 
   if (objects.length === 0) throw new Error('The 3MF file has no models to import.');

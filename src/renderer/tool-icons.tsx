@@ -27,7 +27,8 @@ export type ToolIconName =
   | 'pattern'
   | 'split'
   | 'repair'
-  | 'bedfit';
+  | 'bedfit'
+  | 'layer';
 
 const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
   // Four-way arrows, like the move tool in Photoshop and Blender.
@@ -215,6 +216,15 @@ const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
       <path d="M12 3v18" strokeDasharray="2.2 2.6" />
       <path d="M10.2 12H6" />
       <path d="M13.8 12H18" />
+    </>
+  ),
+  // Stacked layers over a support post: make overhangs printable.
+  layer: (
+    <>
+      <path d="M4 8l8-4 8 4-8 4-8-4z" />
+      <path d="M4 12l8 4 8-4" />
+      <path d="M4 16l8 4 8-4" />
+      <path d="M12 16v5" />
     </>
   ),
   // Adhesive bandage: check and repair the mesh.

@@ -8,6 +8,7 @@ export function ObjectSettingsSection({ active }: { active: boolean }) {
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
   const toggleObjectCustom = useStore((s) => s.toggleObjectCustom);
   const patchObjectSettings = useStore((s) => s.patchObjectSettings);
+  const setObjectRole = useStore((s) => s.setObjectRole);
   const hasSelection = selectedIds.length === 1 && !!selectedId && !selected?.blocker;
   if (!active || !selected || !hasSelection) return null;
   return (
@@ -15,6 +16,36 @@ export function ObjectSettingsSection({ active }: { active: boolean }) {
       <div className="section-head">
         <h3>Object settings</h3>
       </div>
+      <div className="row-label">Part type</div>
+      <div className="seg compact tool-seg">
+        {(['model', 'negative', 'modifier'] as const).map((role) => {
+          const current = selected.negative ? 'negative' : selected.modifier ? 'modifier' : 'model';
+          return (
+            <button
+              key={role}
+              type="button"
+              className={`seg-btn ${current === role ? 'active' : ''}`}
+              onClick={() => setObjectRole(selected.id, role)}
+              title={
+                role === 'model'
+                  ? 'A normal printed model'
+                  : role === 'negative'
+                    ? 'Subtract this shape from the models it overlaps. It is not printed.'
+                    : 'Apply this part’s settings to the model area it overlaps. It is not printed on its own.'
+              }
+            >
+              {role === 'model' ? 'Model' : role === 'negative' ? 'Negative' : 'Modifier'}
+            </button>
+          );
+        })}
+      </div>
+      <p className="muted small">
+        {selected.negative
+          ? 'Negative part: its shape is cut away from every model it overlaps. Move, turn or resize it like a model.'
+          : selected.modifier
+            ? 'Modifier part: turn on custom settings below to set the walls, solid layers and infill for the model area it overlaps.'
+            : 'Models print normally. Negative parts cut material away; modifier parts give their region new settings.'}
+      </p>
       <label className="field check">
         <span className="field-label">Custom for this object</span>
         <input

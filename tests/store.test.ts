@@ -387,7 +387,7 @@ describe('slice checks', () => {
     expect(s().notice?.text).toContain('already fits');
   });
 
-  test('fit to bed warns when paint is removed from the parts', () => {
+  test('fit to bed keeps paint on the parts that own it', () => {
     const s = () => useStore.getState();
     useStore.setState({ settings: { ...DEFAULT_SETTINGS, bedX: 150, bedY: 150, bedZ: 100 } });
     s().addShape('box');
@@ -402,8 +402,8 @@ describe('slice checks', () => {
     s().splitForBed(id, { joint: 'pins', gap: 0.25 });
     expect(s().objects.length).toBe(2);
     expect(s().notice?.kind).toBe('info');
-    expect(s().notice?.text).toContain('Paint was removed');
-    expect(s().objects.every((o) => (o.paint?.length ?? 0) === 0)).toBe(true);
+    expect(s().notice?.text).toContain('Paint stays on the parts');
+    expect(s().objects.some((o) => (o.paint?.length ?? 0) > 0)).toBe(true);
   });
 
   test('fit to bed turns a part 90 degrees so a tight plate packs both parts', () => {

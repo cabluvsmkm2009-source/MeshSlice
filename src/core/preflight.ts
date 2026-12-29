@@ -4,7 +4,7 @@
 import { analyzeMesh, meshProblemParts } from './repair';
 import type { Vec3 } from './types';
 
-export type PreflightKind = 'thin-wall' | 'overhang' | 'sharp-edge' | 'self-intersection' | 'mesh';
+export type PreflightKind = 'thin-wall' | 'overhang' | 'sharp-edge' | 'self-intersection' | 'mesh' | 'shells';
 export type PreflightFix = 'repair' | 'supports' | 'orient' | 'gap-fill' | 'brim';
 
 export interface PreflightIssue {
@@ -44,7 +44,24 @@ export const PREFLIGHT_COLORS: Record<PreflightKind, string> = {
   'sharp-edge': '#22d3ee',
   'self-intersection': '#ef4444',
   mesh: '#ef4444',
+  shells: '#fb923c',
 };
+
+/** Analysis map color modes shown over the model before slicing. */
+export type AnalysisMapKind = 'overhang' | 'thickness';
+
+export interface PreflightMap {
+  kind: AnalysisMapKind;
+  /** World-space triangles (9 floats per triangle). */
+  positions: Float32Array;
+  /** RGB color per vertex (0 to 1, 3 floats per vertex, same order as positions). */
+  colors: Float32Array;
+  /** Lower and upper end of the color scale in mm (thickness) or degrees (overhang). */
+  min: number;
+  max: number;
+  /** Short scale labels for the legend, with one color each. */
+  legend: { color: string; label: string }[];
+}
 
 const MAX_MARKERS = 24;
 const MAX_ANALYZE_TRIANGLES = 30000;
@@ -297,6 +314,17 @@ function meshChecks(pos: Float32Array, objectId?: string, objectName?: string): 
       ...base,
     });
   }
+  if (r.shells > 1) {
+    issues.push({
+      kind: 'shells',
+      label: 'Separate shells',
+      count: r.shells - 1,
+      message: `${r.shells} separate closed shells were found. If this should be one solid, split it or check for loose parts inside it.`,
+      ...base,
+      fix: undefined,
+      fixLabel: undefined,
+    });
+  }
   return issues;
 }
 
@@ -450,4 +478,125 @@ export function chooseOrientation(pos: Float32Array, overhangAngleDeg = 50): Ori
   }
   if (!best) return null;
   return { normal: best.normal, overhangArea: best.overhangArea, height: best.height };
+}
+
+
+// ---- Analysis maps: overhang and wall thickness colors for the pre-slice view. ----
+
+function rgbColor(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+function mixColor(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+  const k = Math.max(0, Math.min(1, t));
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+/** Build the colored triangle map for one world-space mesh. Null when the mesh is empty. */
+export function analysisMap(
+  pos: Float32Array,
+  kind: AnalysisMapKind,
+  settings: Pick<PreflightSettings, 'lineWidth' | 'supportOverhangAngle'>,
+): PreflightMap | null {
+  const count = Math.floor(pos.length / 9);
+  if (count === 0) return null;
+  if (kind === 'overhang') {
+    const angle = Math.max(5, Math.min(85, settings.supportOverhangAngle));
+    const limit = Math.sin((angle * Math.PI) / 180);
+    const positions = new Float32Array(count * 9);
+    const colors = new Float32Array(count * 9);
+    const up = rgbColor('#64748b');
+    const safe = rgbColor('#38bdf8');
+    const warn = rgbColor('#f59e0b');
+    const bad = rgbColor('#ef4444');
+    for (let i = 0; i < count; i++) {
+      const t = triAt(pos, i);
+      const { n, area } = normalOf(t);
+      let c: [number, number, number] = up;
+      if (area > 1e-9 && n[2] < 0) {
+        const minZ = Math.min(t[0][2], t[1][2], t[2][2]);
+        const down = -n[2];
+        if (minZ <= 0.06) c = safe;
+        else if (down > limit) {
+          const k = Math.max(0, Math.min(1, (down - limit) / Math.max(1e-6, 1 - limit)));
+          c = mixColor(warn, bad, k);
+        } else {
+          // Below the overhang angle: show the margin before it needs support.
+          c = mixColor(safe, warn, down / Math.max(1e-6, limit));
+        }
+      }
+      positions.set(pos.subarray(i * 9, i * 9 + 9), i * 9);
+      for (let v = 0; v < 3; v++) {
+        colors[i * 9 + v * 3] = c[0];
+        colors[i * 9 + v * 3 + 1] = c[1];
+        colors[i * 9 + v * 3 + 2] = c[2];
+      }
+    }
+    return {
+      kind,
+      positions,
+      colors,
+      min: 0,
+      max: angle,
+      legend: [
+        { color: '#64748b', label: 'Up-facing' },
+        { color: '#38bdf8', label: 'Down, safe angle' },
+        { color: '#ef4444', label: `Overhang past ${angle}°` },
+      ],
+    };
+  }
+
+  // Thickness map: measure the solid along the inward normal of sampled triangles.
+  const minWall = Math.max(0.2, settings.lineWidth * 2);
+  const cap = Math.max(8, minWall * 3);
+  const stride = Math.max(1, Math.floor(count / 900));
+  const sampled: number[] = [];
+  for (let i = 0; i < count; i += stride) sampled.push(i);
+  const positions = new Float32Array(sampled.length * 9);
+  const colors = new Float32Array(sampled.length * 9);
+  const red = rgbColor('#ef4444');
+  const amber = rgbColor('#f59e0b');
+  const green = rgbColor('#22c55e');
+  for (let k = 0; k < sampled.length; k++) {
+    const i = sampled[k];
+    const t = triAt(pos, i);
+    const { n } = normalOf(t);
+    const c = centroid(t);
+    let thickness = cap;
+    if (len(n) >= 0.5) {
+      const origin: Vec3 = [c[0] - n[0] * 1e-4, c[1] - n[1] * 1e-4, c[2] - n[2] * 1e-4];
+      const dir: Vec3 = [-n[0], -n[1], -n[2]];
+      for (let j = 0; j < count; j++) {
+        if (j === i) continue;
+        const u = triAt(pos, j);
+        const hit = rayHit(origin, dir, u[0], u[1], u[2]);
+        if (hit !== null && hit < thickness) {
+          thickness = Math.min(cap, hit);
+          if (thickness <= minWall * 0.25) break;
+        }
+      }
+    }
+    positions.set(pos.subarray(i * 9, i * 9 + 9), k * 9);
+    let col: [number, number, number];
+    if (thickness <= minWall) col = mixColor(red, amber, Math.max(0, thickness / minWall) * 0.35);
+    else col = mixColor(amber, green, Math.min(1, (thickness - minWall) / Math.max(0.1, cap - minWall)));
+    for (let v = 0; v < 3; v++) {
+      colors[k * 9 + v * 3] = col[0];
+      colors[k * 9 + v * 3 + 1] = col[1];
+      colors[k * 9 + v * 3 + 2] = col[2];
+    }
+  }
+  return {
+    kind,
+    positions,
+    colors,
+    min: minWall,
+    max: cap,
+    legend: [
+      { color: '#ef4444', label: `< ${minWall.toFixed(2)} mm (thin)` },
+      { color: '#f59e0b', label: 'Medium' },
+      { color: '#22c55e', label: `≥ ${cap} mm` },
+    ],
+  };
 }

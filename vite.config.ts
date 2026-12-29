@@ -9,7 +9,8 @@ function contentSecurityPolicy(): Plugin {
       const dev = Boolean(ctx.server);
       const script = dev ? "'self' 'unsafe-inline' 'wasm-unsafe-eval'" : "'self' 'wasm-unsafe-eval'";
       const connect = dev ? "'self' ws://localhost:5173 http://localhost:5173" : "'self'";
-      const policy = `default-src 'self'; script-src ${script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ${connect}; worker-src 'self' blob:`;
+      // Webcam snapshots use data: URLs. Live MJPEG streams load directly from the printer's http/https address.
+      const policy = `default-src 'self'; script-src ${script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src ${connect}; worker-src 'self' blob:`;
       return html.replace(/<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>/, (tag) =>
         tag.replace(/content="[^"]*"/, `content="${policy}"`),
       );

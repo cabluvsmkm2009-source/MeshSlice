@@ -4,6 +4,7 @@ import type { Manifold, Mat4 } from 'manifold-3d';
 import { getKernel } from '../core/kernel';
 import { findSharpEdges, trianglesOfManifold, type SharpEdge } from '../core/direct';
 import type { Vec3 } from '../core/types';
+import { triangleKey } from '../core/paint';
 
 export type ShapeKind = 'box' | 'cylinder' | 'sphere' | 'cone';
 
@@ -115,6 +116,153 @@ export function worldPaint(obj: {
     out.push({ color: g.color, positions });
   }
   return out;
+}
+
+/** Seam paint triangles of an object, moved into plate coordinates. */
+export function worldSeamPaint(obj: { seamPaint?: Float32Array; position: Vec3; rotation: Vec3; scale: Vec3 }): Float32Array | undefined {
+  if (!obj.seamPaint || obj.seamPaint.length < 9) return undefined;
+  return trianglesToWorld([{ positions: obj.seamPaint }], mat4For(obj))[0];
+}
+
+/** Fuzzy skin paint triangles of an object, moved into plate coordinates. */
+export function worldFuzzyPaint(obj: { fuzzyPaint?: Float32Array; position: Vec3; rotation: Vec3; scale: Vec3 }): Float32Array | undefined {
+  if (!obj.fuzzyPaint || obj.fuzzyPaint.length < 9) return undefined;
+  return trianglesToWorld([{ positions: obj.fuzzyPaint }], mat4For(obj))[0];
+}
+
+/** All world-space paint of an object, for carrying paint to cut pieces. */
+export interface WorldPaintData {
+  paint: { color: string; positions: Float32Array }[];
+  supportPaint: { mode: 'enforce' | 'block'; positions: Float32Array }[];
+  seamPaint?: Float32Array;
+  fuzzyPaint?: Float32Array;
+}
+
+export function worldPaintData(obj: {
+  paint?: { color: string; positions: Float32Array }[];
+  supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[];
+  seamPaint?: Float32Array;
+  fuzzyPaint?: Float32Array;
+  position: Vec3;
+  rotation: Vec3;
+  scale: Vec3;
+}): WorldPaintData {
+  const seam = worldSeamPaint(obj);
+  const fuzzy = worldFuzzyPaint(obj);
+  return {
+    paint: worldPaint(obj),
+    supportPaint: worldSupportPaint(obj),
+    ...(seam ? { seamPaint: seam } : {}),
+    ...(fuzzy ? { fuzzyPaint: fuzzy } : {}),
+  };
+}
+
+/**
+ * Copy the world-space paint that falls on a freshly cut piece onto the piece, in its local space.
+ * Call this right after objectFromWorld, before the piece is moved or turned.
+ */
+export function transferPaintFromWorld(
+  piece: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3; paint?: { color: string; positions: Float32Array }[]; supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[]; seamPaint?: Float32Array; fuzzyPaint?: Float32Array },
+  src: WorldPaintData,
+): void {
+  const hasAny = src.paint.length > 0 || src.supportPaint.length > 0 || (src.seamPaint?.length ?? 0) > 0 || (src.fuzzyPaint?.length ?? 0) > 0;
+  if (!hasAny) return;
+  // The piece is new (no rotation or scale yet), so world = local + position.
+  const wt = worldTrianglePositions(piece);
+  const [cx, cy, cz] = piece.position;
+
+  /** True when point p is inside triangle abc (same plane, within tolerance). */
+  const inTri = (p: [number, number, number], o: number, s: Float32Array): boolean => {
+    const ax = s[o], ay = s[o + 1], az = s[o + 2];
+    const bx = s[o + 3], by = s[o + 4], bz = s[o + 5];
+    const cxx = s[o + 6], cyy = s[o + 7], czz = s[o + 8];
+    const v0x = bx - ax, v0y = by - ay, v0z = bz - az;
+    const v1x = cxx - ax, v1y = cyy - ay, v1z = czz - az;
+    const nx = v0y * v1z - v0z * v1y;
+    const ny = v0z * v1x - v0x * v1z;
+    const nz = v0x * v1y - v0y * v1x;
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl < 1e-9) return false;
+    const v2x = p[0] - ax, v2y = p[1] - ay, v2z = p[2] - az;
+    if (Math.abs(v2x * nx + v2y * ny + v2z * nz) / nl > 0.05) return false;
+    const d00 = v0x * v0x + v0y * v0y + v0z * v0z;
+    const d01 = v0x * v1x + v0y * v1y + v0z * v1z;
+    const d11 = v1x * v1x + v1y * v1y + v1z * v1z;
+    const d20 = v2x * v0x + v2y * v0y + v2z * v0z;
+    const d21 = v2x * v1x + v2y * v1y + v2z * v1z;
+    const den = d00 * d11 - d01 * d01;
+    if (Math.abs(den) < 1e-12) return false;
+    const u = (d11 * d20 - d01 * d21) / den;
+    const v = (d00 * d21 - d01 * d20) / den;
+    return u >= -1e-5 && v >= -1e-5 && u + v <= 1 + 1e-5;
+  };
+
+  /** Triangle corners (9 numbers) of one world triangle, moved back to piece-local space. */
+  const emit = (out: number[], t: number): void => {
+    for (let n = 0; n < 9; n += 3) {
+      out.push(wt[t + n] - cx, wt[t + n + 1] - cy, wt[t + n + 2] - cz);
+    }
+  };
+
+  /**
+   * World triangles of a painted group that are on this piece. A triangle that keeps its exact
+   * shape (same vertices) is found by key. A triangle cut into new shapes (by a plane cut) is found
+   * when the new triangle's centre lies on the painted face.
+   */
+  const localPart = (positions: Float32Array): Float32Array => {
+    const sourceKeys = new Set<string>();
+    const targetKeys = new Set<string>();
+    for (let t = 0; t + 8 < wt.length; t += 9) targetKeys.add(triangleKey(wt, t));
+    const boxes: { o: number; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }[] = [];
+    for (let o = 0; o + 8 < positions.length; o += 9) {
+      sourceKeys.add(triangleKey(positions, o));
+      const xs = [positions[o], positions[o + 3], positions[o + 6]];
+      const ys = [positions[o + 1], positions[o + 4], positions[o + 7]];
+      const zs = [positions[o + 2], positions[o + 5], positions[o + 8]];
+      boxes.push({
+        o,
+        minX: Math.min(...xs), maxX: Math.max(...xs),
+        minY: Math.min(...ys), maxY: Math.max(...ys),
+        minZ: Math.min(...zs), maxZ: Math.max(...zs),
+      });
+    }
+    if (boxes.length === 0) return new Float32Array(0);
+    const out: number[] = [];
+    // Exact triangles: keep the painted triangle as it is (same vertices, same order).
+    for (const b of boxes) {
+      if (!targetKeys.has(triangleKey(positions, b.o))) continue;
+      for (let n = 0; n < 9; n += 3) {
+        out.push(positions[b.o + n] - cx, positions[b.o + n + 1] - cy, positions[b.o + n + 2] - cz);
+      }
+    }
+    // New triangles from a cut or split: paint the new triangle when its centre lies on the painted face.
+    for (let t = 0; t + 8 < wt.length; t += 9) {
+      if (sourceKeys.has(triangleKey(wt, t))) continue;
+      const px = (wt[t] + wt[t + 3] + wt[t + 6]) / 3;
+      const py = (wt[t + 1] + wt[t + 4] + wt[t + 7]) / 3;
+      const pz = (wt[t + 2] + wt[t + 5] + wt[t + 8]) / 3;
+      for (const b of boxes) {
+        if (px < b.minX - 1e-4 || px > b.maxX + 1e-4 || py < b.minY - 1e-4 || py > b.maxY + 1e-4 || pz < b.minZ - 1e-4 || pz > b.maxZ + 1e-4) continue;
+        if (inTri([px, py, pz], b.o, positions)) {
+          emit(out, t);
+          break;
+        }
+      }
+    }
+    return Float32Array.from(out);
+  };
+  const paint = src.paint.map((g) => ({ color: g.color, positions: localPart(g.positions) })).filter((g) => g.positions.length > 0);
+  if (paint.length) piece.paint = paint;
+  const supportPaint = src.supportPaint.map((g) => ({ mode: g.mode, positions: localPart(g.positions) })).filter((g) => g.positions.length > 0);
+  if (supportPaint.length) piece.supportPaint = supportPaint;
+  if (src.seamPaint?.length) {
+    const seam = localPart(src.seamPaint);
+    if (seam.length) piece.seamPaint = seam;
+  }
+  if (src.fuzzyPaint?.length) {
+    const fuzzy = localPart(src.fuzzyPaint);
+    if (fuzzy.length) piece.fuzzyPaint = fuzzy;
+  }
 }
 
 /**

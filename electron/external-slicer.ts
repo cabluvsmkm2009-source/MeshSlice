@@ -122,6 +122,65 @@ const INFILL_NAME: Record<InfillPattern, string> = {
   lightning: 'lightning',
 };
 
+/** Lowest layer height when adaptive layers or variable layer bands are on. */
+function effectiveLayerHeight(s: PrintSettings): number {
+  if (s.adaptiveLayers) return Math.max(0.04, Math.min(s.layerHeight, s.minLayerHeight));
+  if (s.variableLayerHeight && s.layerHeightBands.length > 0) {
+    const low = Math.min(...s.layerHeightBands.map((b) => b.layerHeight));
+    return Math.max(0.04, Math.min(s.layerHeight, low));
+  }
+  return s.layerHeight;
+}
+
+/** Per-tool list value: tool index, else the plate setting. */
+function toolValue(list: number[], index: number, fallback: number): number {
+  const v = list[index];
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** Printer name for external profiles; never the empty placeholder. */
+function printerNameOf(s: PrintSettings): string {
+  const name = String(s.printerName ?? '').trim();
+  return name || 'MeshSlice';
+}
+
+/** Support style name for OrcaSlicer. */
+function orcaSupportStyle(s: PrintSettings): string {
+  switch (s.supportStyle) {
+    case 'snug': return 'snug';
+    case 'organic':
+    case 'tree': return 'organic';
+    case 'hybrid': return 'tree_hybrid';
+    default: return 'grid';
+  }
+}
+
+/** True when the support style is a tree type. */
+function isTreeSupport(s: PrintSettings): boolean {
+  return s.supportStyle === 'tree' || s.supportStyle === 'organic' || s.supportStyle === 'hybrid';
+}
+
+/** Support style name for PrusaSlicer. */
+function prusaSupportStyle(s: PrintSettings): string {
+  switch (s.supportStyle) {
+    case 'snug': return 'snug';
+    case 'organic':
+    case 'tree': return 'organic';
+    case 'hybrid': return 'tree';
+    default: return 'grid';
+  }
+}
+
+/** OrcaSlicer print sequence values. */
+function orcaPrintSequence(s: PrintSettings): string {
+  return s.printSequence === 'by-object' ? 'by object' : 'by layer';
+}
+
+/** PrusaSlicer interface pattern: grid is not a profile value there, use auto. */
+function prusaInterfacePattern(s: PrintSettings): string {
+  return s.supportInterfacePattern === 'grid' ? 'auto' : s.supportInterfacePattern;
+}
+
 export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?: string[]): string {
   const lines: string[] = [];
   const set = (k: string, v: string | number) => lines.push(`${k} = ${v}`);
@@ -133,7 +192,17 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   const multi = (v: string | number) => (nFil > 1 ? Array(nFil).fill(String(v)).join(',') : String(v));
   const skirt = s.adhesion === 'skirt';
   const brim = s.adhesion === 'brim';
-  set('layer_height', s.layerHeight);
+  const tempAt = (i: number) => Math.round(toolValue(s.extruderTemps, i, s.nozzleTemp));
+  const flowAt = (i: number) => toolValue(s.extruderFlows, i, s.flow) / 100;
+  const retractAt = (i: number) => (s.retract ? toolValue(s.extruderRetractions, i, s.retractLength) : 0);
+  const multiTool = (fn: (i: number) => string | number) =>
+    Array.from({ length: nFil }, (_, i) => String(fn(i))).join(',');
+  set('layer_height', effectiveLayerHeight(s));
+  if (s.adaptiveLayers || (s.variableLayerHeight && s.layerHeightBands.length > 0)) {
+    set('variable_layer_height', 1);
+    set('min_layer_height', multi(s.minLayerHeight));
+    set('max_layer_height', multi(s.layerHeight));
+  }
   set('first_layer_height', s.firstLayerHeight);
   set('line_width', s.lineWidth);
   set('top_solid_layers', Math.round(s.topLayers));
@@ -143,8 +212,8 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   set('fill_pattern', INFILL_NAME[s.infillPattern]);
   set('nozzle_diameter', multi(s.nozzle));
   set('filament_diameter', multi(s.filamentDiameter));
-  set('temperature', multi(Math.round(s.nozzleTemp)));
-  set('first_layer_temperature', multi(Math.round(s.nozzleTemp)));
+  set('temperature', multiTool(tempAt));
+  set('first_layer_temperature', multiTool(tempAt));
   set('bed_temperature', multi(Math.round(s.bedTemp)));
   set('first_layer_bed_temperature', multi(Math.round(s.bedTemp)));
   set('perimeter_speed', s.wallSpeed);
@@ -185,26 +254,42 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
     set('enable_arc_fitting', 0);
     set('machine_start_gcode', startGcode);
     set('machine_end_gcode', endGcode);
+    set('wall_generator', s.wallGenerator);
+    set('precise_outer_wall', s.preciseWalls ? 1 : 0);
+    set('seam_slope_type', s.scarfSeam ? 'external' : 'none');
+    if (s.scarfSeam) set('seam_slope_min_length', s.scarfLength);
     set('enable_support', s.support ? 1 : 0);
+    set('support_type', isTreeSupport(s) ? 'tree(auto)' : 'normal(auto)');
+    set('support_style', orcaSupportStyle(s));
     set('support_threshold_angle', Math.round(s.supportOverhangAngle));
-    set('support_base_pattern_sparse', 'grid');
+    set('support_interface_pattern', s.supportInterfacePattern);
+    set('support_on_build_plate_only', s.supportPlacement === 'buildplate' ? 1 : 0);
+    set('support_base_pattern_sparse', s.supportStyle === 'snug' ? 'snug' : 'grid');
     set('support_interface_top_layers', Math.round(s.supportInterfaceLayers));
     set('support_object_xy_distance', s.supportGap);
     set('support_line_width', s.lineWidth);
     set('support_speed', s.supportSpeed);
+    set('raft_layers', s.raft ? Math.round(s.raftLayers) : 0);
+    set('raft_first_layer_expansion', s.raft ? s.raftExpansion : 0);
     set('brim_type', brim ? 'outer_only' : 'no_brim');
     set('brim_width', brim ? s.brimWidth : 0);
+    set('print_sequence', orcaPrintSequence(s));
+    set('enable_prime_tower', s.primeTower || s.purgeLength > 0 ? 1 : 0);
+    if (s.purgeLength > 0) set('prime_tower_width', 20);
+    set('retract_length_toolchange', multiTool(retractAt));
   } else {
     // Bed starts at 0,0 so object plate coordinates are kept as they are.
     set('bed_shape', `0x0,${s.bedX}x0,${s.bedX}x${s.bedY},0x${s.bedY}`);
-    // Classic walls: gap_fill_enabled only has an effect with this generator.
-    set('perimeter_generator', 'classic');
+    // Classic or Arachne variable-width walls.
+    set('perimeter_generator', s.wallGenerator);
     set('external_perimeters_first', s.wallOrder === 'outer-first' ? 1 : 0);
     set('seam_position', s.seamPosition);
+    set('seam_slope_type', s.scarfSeam ? 'external' : 'none');
+    if (s.scarfSeam) set('seam_slope_min_length', s.scarfLength);
     set('gap_fill_enabled', s.gapFill ? 1 : 0);
-    set('extrusion_multiplier', multi(s.flow / 100));
+    set('extrusion_multiplier', multiTool(flowAt));
     set('skirts', skirt ? Math.round(s.skirtLoops) : 0);
-    set('retract_length', multi(s.retract ? s.retractLength : 0));
+    set('retract_length', multiTool(retractAt));
     set('retract_speed', multi(s.retractSpeed));
     set('retract_lift', multi(s.retract ? s.zHop : 0));
     set('retract_before_travel', multi(s.retract ? s.retractMinTravel : 0));
@@ -220,8 +305,15 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
     set('start_gcode', startGcode);
     set('end_gcode', endGcode);
     set('support_material', s.support ? 1 : 0);
+    set('support_material_style', prusaSupportStyle(s));
     set('support_material_threshold', Math.round(s.supportOverhangAngle));
+    set('support_material_interface_pattern', prusaInterfacePattern(s));
+    set('support_material_buildplate_only', s.supportPlacement === 'buildplate' ? 1 : 0);
     set('support_material_interface_layers', Math.round(s.supportInterfaceLayers));
+    set('raft_layers', s.raft ? Math.round(s.raftLayers) : 0);
+    set('raft_first_layer_expansion', s.raft ? s.raftExpansion : 0);
+    set('complete_objects', s.printSequence === 'by-object' ? 1 : 0);
+    set('ooze_prevention', s.oozeControl ? 1 : 0);
     set('support_material_spacing', supportSpacing);
     set('support_material_xy_spacing', s.supportGap);
     set('support_material_speed', s.supportSpeed);
@@ -256,15 +348,22 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
   // One filament per color, so the templates get one tool per color (see buildConfigIni).
   const nFil = colors && colors.length > 1 ? colors.length : 1;
   const toolValues = toolTemplateValues(s, nFil);
+  const printerName = printerNameOf(s);
+  const tempAt = (i: number) => String(Math.round(toolValue(s.extruderTemps, i, s.nozzleTemp)));
+  const flowAt = (i: number) => String(toolValue(s.extruderFlows, i, s.flow) / 100);
+  const retractAt = (i: number) => String(s.retract ? toolValue(s.extruderRetractions, i, s.retractLength) : 0);
   const machine: Record<string, unknown> = {
     type: 'machine',
-    name: 'MeshSlice',
+    name: printerName,
+    printer_settings_id: printerName,
     from: 'User',
     instantiation: '1',
     printer_model: '',
     printable_area: ['0x0', `${s.bedX}x0`, `${s.bedX}x${s.bedY}`, `0x${s.bedY}`],
     max_print_height: String(s.bedZ),
-    nozzle_diameter: [String(s.nozzle)],
+    nozzle_diameter: Array.from({ length: nFil }, () => String(s.nozzle)),
+    min_layer_height: [String(s.adaptiveLayers ? s.minLayerHeight : 0.04)],
+    max_layer_height: [String(s.layerHeight)],
     use_relative_e_distances: '0',
     machine_start_gcode: startGcodeLines(s, toolValues).join('\n'),
     machine_end_gcode: endGcodeLines(s, toolValues).join('\n'),
@@ -277,13 +376,13 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     filament_type: ['PLA'],
     filament_diameter: [String(s.filamentDiameter)],
     filament_density: ['1.24'],
-    filament_flow_ratio: [String(s.flow / 100)],
-    nozzle_temperature: [String(Math.round(s.nozzleTemp))],
-    nozzle_temperature_initial_layer: [String(Math.round(s.nozzleTemp))],
+    filament_flow_ratio: Array.from({ length: nFil }, (_, i) => flowAt(i)),
+    nozzle_temperature: Array.from({ length: nFil }, (_, i) => tempAt(i)),
+    nozzle_temperature_initial_layer: Array.from({ length: nFil }, (_, i) => tempAt(i)),
     hot_plate_temp: [String(Math.round(s.bedTemp))],
     hot_plate_temp_initial_layer: [String(Math.round(s.bedTemp))],
     fan_max_speed: [String(Math.round(s.fanPercent))],
-    retraction_length: [String(s.retract ? s.retractLength : 0)],
+    retraction_length: Array.from({ length: nFil }, (_, i) => retractAt(i)),
     retraction_speed: [String(s.retractSpeed)],
     retraction_minimum_travel: [String(s.retract ? s.retractMinTravel : 0)],
     z_hop: [String(s.retract ? s.zHop : 0)],
@@ -291,10 +390,10 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
   };
   const process: Record<string, unknown> = {
     type: 'process',
-    name: 'MeshSlice',
+    name: `${printerName} - MeshSlice`,
     from: 'User',
     instantiation: '1',
-    layer_height: String(s.layerHeight),
+    layer_height: String(effectiveLayerHeight(s)),
     initial_layer_print_height: String(s.firstLayerHeight),
     line_width: String(s.lineWidth),
     wall_loops: String(Math.round(s.perimeters)),
@@ -304,15 +403,28 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     bottom_shell_layers: String(Math.round(s.bottomLayers)),
     sparse_infill_density: `${Math.round(s.infillDensity)}%`,
     sparse_infill_pattern: INFILL_NAME[s.infillPattern],
+    wall_generator: s.wallGenerator,
+    precise_outer_wall: s.preciseWalls ? '1' : '0',
     seam_position: s.seamPosition,
+    seam_slope_type: s.scarfSeam ? 'external' : 'none',
+    ...(s.scarfSeam ? { seam_slope_min_length: String(s.scarfLength) } : {}),
     gap_fill_target: s.gapFill ? 'everywhere' : 'nowhere',
     gap_infill_speed: String(s.solidSpeed),
     enable_support: s.support ? '1' : '0',
+    support_type: isTreeSupport(s) ? 'tree(auto)' : 'normal(auto)',
+    support_style: orcaSupportStyle(s),
     support_threshold_angle: String(Math.round(s.supportOverhangAngle)),
+    support_interface_pattern: s.supportInterfacePattern,
+    support_on_build_plate_only: s.supportPlacement === 'buildplate' ? '1' : '0',
     support_interface_top_layers: String(Math.round(s.supportInterfaceLayers)),
     support_object_xy_distance: String(s.supportGap),
     support_line_width: String(s.lineWidth),
     support_speed: String(s.supportSpeed),
+    raft_layers: String(s.raft ? Math.round(s.raftLayers) : 0),
+    raft_first_layer_expansion: String(s.raft ? s.raftExpansion : 0),
+    print_sequence: orcaPrintSequence(s),
+    enable_prime_tower: s.primeTower || s.purgeLength > 0 ? '1' : '0',
+    ...(s.purgeLength > 0 ? { prime_tower_width: '20' } : {}),
     independent_support_layer_height: '0',
     skirt_loops: s.adhesion === 'skirt' ? String(Math.round(s.skirtLoops)) : '0',
     skirt_distance: String(s.skirtDistance),
@@ -337,7 +449,15 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
   };
   const filaments =
     colors && colors.length > 1
-      ? colors.map((hex, i) => ({ ...filament, name: `MeshSlice ${i + 1}`, filament_colour: [hex] }))
+      ? colors.map((hex, i) => ({
+          ...filament,
+          name: `MeshSlice ${i + 1}`,
+          filament_colour: [hex],
+          nozzle_temperature: [tempAt(i)],
+          nozzle_temperature_initial_layer: [tempAt(i)],
+          filament_flow_ratio: [flowAt(i)],
+          retraction_length: [retractAt(i)],
+        }))
       : [filament];
   return { machine, process, filament, filaments };
 }

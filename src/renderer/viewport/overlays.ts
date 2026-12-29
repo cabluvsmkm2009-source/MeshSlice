@@ -1,7 +1,11 @@
 // Tool overlays in the 3D view: measure and sketch points, the picked face sheet and edge chain bars.
 import * as THREE from 'three';
+import type { PreflightMap } from '../../core/preflight';
 import type { ViewportState } from './types';
 import { disposeChildren } from './dispose';
+
+const mapIds = new WeakMap<PreflightMap, number>();
+let nextMapId = 1;
 
 /** Redraw the overlays when the tool, its points or the pick changed. */
 export function syncOverlays(group: THREE.Group, state: ViewportState): void {
@@ -10,11 +14,34 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
   const sketchPts = state.tool?.kind === 'sketch' ? state.sketchPoints : [];
   const direct = state.tool?.kind === 'direct' ? state.directSelection : null;
   const preflight = state.preflightMarkers;
-  const key = JSON.stringify([measurePts, sketchPts, direct ? direct.token : 0, preflight]);
+  const map = state.preflightMap;
+  if (map && !mapIds.has(map)) mapIds.set(map, nextMapId++);
+  const mapId = map ? mapIds.get(map) : 0;
+  const key = JSON.stringify([measurePts, sketchPts, direct ? direct.token : 0, preflight, map ? [mapId, map.positions.length] : 0]);
   if (key === group.userData.overlayKey) return;
   group.userData.overlayKey = key;
   disposeChildren(group);
-  if (measurePts.length === 0 && sketchPts.length === 0 && preflight.length === 0 && !direct) return;
+  if (measurePts.length === 0 && sketchPts.length === 0 && preflight.length === 0 && !direct && !map) return;
+
+  if (map && map.positions.length >= 9) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(map.positions, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(map.colors, 3));
+    const mat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.renderOrder = 15;
+    mesh.raycast = () => {};
+    group.add(mesh);
+  }
 
   const marker = (p: THREE.Vector3, color: string, radius: number) => {
     const dot = new THREE.Mesh(
@@ -49,6 +76,7 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
       'sharp-edge': '#22d3ee',
       'self-intersection': '#ef4444',
       mesh: '#ef4444',
+      shells: '#fb923c',
     };
     for (const m of preflight) {
       marker(new THREE.Vector3(m.point[0], m.point[1], m.point[2]), colors[m.kind] ?? '#ef4444', 0.85);

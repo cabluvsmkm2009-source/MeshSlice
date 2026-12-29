@@ -2,12 +2,15 @@
 // Each tool is one solid, ready to center on the plate.
 import type { Manifold } from 'manifold-3d';
 import { getKernel } from './kernel';
+import type { PrintSettings } from './types';
 
 export interface CalibrationDef {
   id: string;
   label: string;
   /** What the test is for and how to read the result. */
   description: string;
+  /** Guided settings applied when the test is added (optional). */
+  recommended?: Partial<PrintSettings>;
   build: () => Manifold;
 }
 
@@ -86,6 +89,57 @@ function temperatureTower(): Manifold {
   return parts.reduce((a, b) => a.add(b));
 }
 
+/** Thin square frame (1 mm walls) to measure wall width for the flow ratio. */
+function flowRatioFrame(): Manifold {
+  const outer = boxAt(-20, -15, 0, 40, 30, 2);
+  const inner = boxAt(-19, -14, -1, 38, 28, 4);
+  return outer.subtract(inner);
+}
+
+/** Six sharp-cornered tower sections (alternating 0/45 degrees) for pressure advance. */
+function pressureAdvanceTower(): Manifold {
+  const { Manifold } = getKernel();
+  const widths = [16, 15, 14, 13, 12, 11];
+  const parts = widths.map((w, i) =>
+    Manifold.cube([w, w, 10], true)
+      .rotate([0, 0, i % 2 === 0 ? 0 : 45])
+      .translate([0, 0, i * 10 + 5]),
+  );
+  return parts.reduce((a, b) => a.add(b));
+}
+
+/** Tall 10 x 10 x 50 mm tower for the maximum volumetric flow test. */
+function maxFlowTower(): Manifold {
+  return boxAt(-6, -6, 0, 12, 12, 50);
+}
+
+/** Five 4 mm pins with holes that grow by 0.1 mm clearance per pair. */
+function toleranceGauge(): Manifold {
+  const { Manifold } = getKernel();
+  const clearances = [0.1, 0.2, 0.3, 0.4, 0.5];
+  let solid: Manifold | null = null;
+  clearances.forEach((c, i) => {
+    const x = -44 + i * 22;
+    const block = boxAt(x - 7, -16, 0, 14, 14, 6);
+    const hole = Manifold.cylinder(8, 2 + c / 2, 2 + c / 2, 40, true).translate([x, -9, 3]);
+    const pin = Manifold.cylinder(10, 2, 2, 40, true).translate([x, 9, 5]);
+    const part = block.subtract(hole).add(pin);
+    solid = solid ? solid.add(part) : part;
+  });
+  return solid!.translate([0, 2.5, 0]);
+}
+
+/** Stepped tower with sharp corners and ring ledges for the input shaping test. */
+function inputShapingTower(): Manifold {
+  const widths = [22, 21, 20, 19, 18, 17];
+  const parts = widths.map((w, i) => {
+    const ledge = boxAt(-w / 2, -w / 2, i * 10, w, w, 8);
+    const neck = boxAt(-(w - 6) / 2, -(w - 6) / 2, i * 10 + 8, w - 6, w - 6, 2);
+    return ledge.add(neck);
+  });
+  return parts.reduce((a, b) => a.add(b));
+}
+
 export const CALIBRATION_TOOLS: CalibrationDef[] = [
   {
     id: 'flow-block',
@@ -128,6 +182,46 @@ export const CALIBRATION_TOOLS: CalibrationDef[] = [
     description:
       'Five thin pads (20 × 20 × 0.2 mm) at the corners and center of a 90 mm square. The first layer of the pads is limited to 0.2 mm, so the test prints as one thin layer with your normal settings. Check that each pad sticks and looks smooth. Adjust the bed level or the Z offset where a pad is thin or loose.',
     build: firstLayerPads,
+  },
+  {
+    id: 'flow-ratio',
+    label: 'Flow ratio (wall)',
+    description:
+      'A thin 40 × 30 mm frame with 1 mm walls. Print it and measure the wall thickness with calipers at four sides. Flow ratio % = (average measured wall width ÷ Line width) × 100. Enter that value in Flow and print again to check. The guided settings use two perimeters, solid layers and no infill so the walls are clean to measure.',
+    recommended: { perimeters: 2, infillDensity: 100, infillPattern: 'grid', bottomLayers: 4, topLayers: 4, support: false, adhesion: 'none' },
+    build: flowRatioFrame,
+  },
+  {
+    id: 'pressure-advance',
+    label: 'Pressure advance tower',
+    description:
+      'Six 10 mm tall sharp-cornered sections, alternate sections turned 45°, total height 60 mm. Print it with Pressure advance at 0 and look at the corners. Then raise Pressure advance in steps (for example 0.02 for direct drive, 0.4 for Bowden) and print again. Keep the value where corners are sharp without gaps at the seam. For Klipper use the tower with the built-in tower test: set Temp step 0, and add height ranges in a modifier if you want to test several values on one print.',
+    recommended: { pressureAdvance: 0, support: false, adhesion: 'none', infillDensity: 15 },
+    build: pressureAdvanceTower,
+  },
+  {
+    id: 'max-flow',
+    label: 'Maximum flow tower',
+    description:
+      'A tall 12 × 12 × 50 mm tower printed at 100% infill. Print it at your normal speed, then raise Infill speed in steps and print again. When the top surface shows gaps, under-extrusion or the extruder skips, you are past the maximum flow. Max volumetric flow (mm³/s) ≈ speed (mm/s) × Line width (mm) × Layer height (mm).',
+    recommended: { infillDensity: 100, infillPattern: 'grid', bottomLayers: 6, topLayers: 0, support: false, adhesion: 'none' },
+    build: maxFlowTower,
+  },
+  {
+    id: 'tolerance-gauge',
+    label: 'Tolerance gauge',
+    description:
+      'Five 4 mm pins next to blocks with holes that grow by 0.1, 0.2, 0.3, 0.4 and 0.5 mm clearance. Print it, then try each pin in its hole. The smallest clearance that fits freely is the tolerance of your printer. Use it to set hole and peg sizes in your own parts.',
+    recommended: { support: false, adhesion: 'none', perimeters: 2, infillDensity: 20 },
+    build: toleranceGauge,
+  },
+  {
+    id: 'input-shaping',
+    label: 'Input shaping tower',
+    description:
+      'A stepped tower with sharp corners and ring ledges (about 60 mm tall). Print it at the speed and acceleration you use, then look at the corners for ringing or ghosting lines. Lower Acceleration or add input shaping in the printer firmware. Print again to compare. MeshSlice does not run an accelerometer test automatically.',
+    recommended: { support: false, adhesion: 'skirt', infillDensity: 15 },
+    build: inputShapingTower,
   },
 ];
 

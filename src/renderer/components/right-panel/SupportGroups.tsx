@@ -1,5 +1,14 @@
 import { useStore, worldDims } from '../../store';
-import { SUPPORT_STYLES, type AdhesionType, type SupportStyle, type Vec3 } from '../../../core/types';
+import {
+  SUPPORT_INTERFACE_PATTERNS,
+  SUPPORT_PLACEMENTS,
+  SUPPORT_STYLES,
+  type AdhesionType,
+  type SupportInterfacePattern,
+  type SupportPlacement,
+  type SupportStyle,
+  type Vec3,
+} from '../../../core/types';
 import { defaultSupportDensity } from '../../../shared/support';
 import { Check, Group, Num, Select } from './controls';
 
@@ -54,16 +63,38 @@ export function SupportGroup({ active }: { active: boolean }) {
         onChange={(v) => set({ supportStyle: v })}
       />
       <Num label="Overhang angle" value={s.supportOverhangAngle} min={5} max={85} step={5} unit="°" onChange={(v) => set({ supportOverhangAngle: v })} />
+      <Select<SupportPlacement>
+        label="Placement"
+        value={s.supportPlacement}
+        options={SUPPORT_PLACEMENTS}
+        onChange={(v) => set({ supportPlacement: v })}
+      />
       <Num label="Density" value={s.supportDensity} min={5} max={100} step={5} unit="%" onChange={(v) => set({ supportDensity: v })} />
       <Num label="Wall gap" value={s.supportGap} min={0} max={5} step={0.1} unit="mm" onChange={(v) => set({ supportGap: v })} />
       <Num label="Top layers" value={s.supportInterfaceLayers} min={0} max={10} step={1} onChange={(v) => set({ supportInterfaceLayers: v })} />
+      <Select<SupportInterfacePattern>
+        label="Interface pattern"
+        value={s.supportInterfacePattern}
+        options={SUPPORT_INTERFACE_PATTERNS}
+        onChange={(v) => set({ supportInterfacePattern: v })}
+      />
       <Num label="Speed" value={s.supportSpeed} min={5} max={300} step={5} unit="mm/s" onChange={(v) => set({ supportSpeed: v })} />
+      <Check label="Raft" value={s.raft} onChange={(v) => set({ raft: v })} />
+      {s.raft && (
+        <>
+          <Num label="Raft layers" value={s.raftLayers} min={2} max={10} step={1} onChange={(v) => set({ raftLayers: v })} />
+          <Num label="Raft expansion" value={s.raftExpansion} min={0} max={20} step={0.5} unit="mm" onChange={(v) => set({ raftExpansion: v })} />
+        </>
+      )}
       <p className="muted small">
-        Support grows from the build plate or from the model top up to overhangs that are flatter than the overhang
-        angle. The top layers print solid and sit one layer below the overhang. When you turn support on, Density
-        starts at 50%, or 60% for an object 80 mm or larger. <strong>Grid</strong> prints columns under the whole
-        overhang. <strong>Tree</strong> prints thin round branches that grow down from the overhang, merge into
-        thicker trunks and find a free spot on the bed or the model (built-in engine only).
+        Support grows up to overhangs that are flatter than the overhang angle. <strong>Normal</strong> prints one
+        direction per layer; <strong>Grid</strong> prints two crossing directions; <strong>Snug</strong> adds a wall
+        around the support region; <strong>Organic</strong> prints thin round tree branches that merge into trunks;{' '}
+        <strong>Tree</strong> adds one outline with a coarse branch lattice; <strong>Hybrid</strong> combines tree walls
+        with grid fill. Placement <strong>Build plate only</strong> stops support columns standing on the model.
+        Paint the support brushes to enforce or block support on a model. Top layers print with the interface pattern
+        (rectilinear, concentric or grid) and sit one layer below the overhang. Raft prints dense base layers under the
+        whole plate; it replaces skirt and brim. Built-in engine only.
       </p>
     </Group>
   );

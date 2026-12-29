@@ -29,6 +29,7 @@ export function normalizeFeature(raw: string): Feature | null {
   if (n.includes('prime tower')) return 'Prime tower';
   if (n.includes('brim')) return 'Brim';
   if (n.includes('skirt')) return 'Skirt';
+  if (n.includes('raft')) return 'Raft';
   if (n.includes('gap fill') || n.includes('gap-fill') || n.includes('gapfill')) return 'Gap-Fill';
   if (n.includes('support')) return 'Support';
   if (n.includes('wall-outer') || n.includes('external perimeter') || n.includes('outer wall')) return 'Wall-Outer';

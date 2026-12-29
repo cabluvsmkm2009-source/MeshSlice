@@ -4,11 +4,13 @@ import type {
   PrinterAction,
   PrinterActionResult,
   PrinterConfig,
+  PrinterControl,
   PrinterStatus,
   PrinterTestResult,
   PrinterWebcamResult,
 } from '../src/shared/api';
 
+import { controlGcode } from '../src/core/printerControls';
 import { fetchObicoInfo, listObicoPrinters, runObicoAction, testObico } from './obico';
 import { fetchSpoolmanInfo } from './spoolman';
 
@@ -57,11 +59,15 @@ async function send(
 }
 
 async function failText(cfg: PrinterConfig, res: Response): Promise<string> {
-  const label = cfg.kind === 'octoprint' ? 'OctoPrint' : 'Moonraker';
+  const label = cfg.kind === 'octoprint' ? 'OctoPrint' : cfg.kind === 'prusalink' ? 'PrusaLink' : 'Moonraker';
   if (res.status === 401 || res.status === 403) {
-    return cfg.kind === 'octoprint'
-      ? 'The API key was refused. Copy the API key from OctoPrint settings and try again.'
-      : 'The printer refused the request. Check the address and any key or password in front of it.';
+    if (cfg.kind === 'octoprint') {
+      return 'The API key was refused. Copy the API key from OctoPrint settings and try again.';
+    }
+    if (cfg.kind === 'prusalink') {
+      return 'PrusaLink refused the API key. Copy the API key from the printer web page and try again.';
+    }
+    return 'The printer refused the request. Check the address and any key or password in front of it.';
   }
   let detail = '';
   try {
@@ -80,6 +86,15 @@ export async function testPrinter(cfg: PrinterConfig): Promise<PrinterTestResult
       if (!res.ok) return { ok: false, error: await failText(cfg, res) };
       const v = (await res.json()) as { text?: string; server?: string; api?: string };
       return { ok: true, version: `OctoPrint ${v.text ?? v.server ?? v.api ?? ''}`.trim() };
+    }
+    if (cfg.kind === 'prusalink') {
+      const res = await send(cfg, '/api/version');
+      if (!res.ok) return { ok: false, error: await failText(cfg, res) };
+      const v = (await res.json()) as { api?: string; server?: string; text?: string; firmware?: string; hostname?: string };
+      return {
+        ok: true,
+        version: `PrusaLink ${v.api ?? v.server ?? v.firmware ?? v.text ?? ''}`.trim(),
+      };
     }
     const res = await send(cfg, '/server/info');
     if (!res.ok) return { ok: false, error: await failText(cfg, res) };
@@ -154,6 +169,72 @@ interface MoonStatus {
   };
 }
 
+interface PrusaStatus {
+  printer?: {
+    state?: string;
+    temp_nozzle?: number;
+    target_nozzle?: number;
+    temp_bed?: number;
+    target_bed?: number;
+    status_printer?: { ok?: boolean; message?: string };
+  };
+  job?: {
+    id?: number;
+    progress?: number;
+    time_printing?: number;
+    time_remaining?: number;
+    file?: { name?: string; display_name?: string };
+  };
+}
+
+interface PrusaJob {
+  id?: number;
+  progress?: number;
+  time_printing?: number;
+  time_remaining?: number;
+  file?: { name?: string; display_name?: string };
+}
+
+/** Read a PrusaLink status document and map it to PrinterStatus. Pure. */
+export function mapPrusaLinkStatus(body: PrusaStatus): PrinterStatus {
+  const p = body.printer ?? {};
+  const raw = String(p.state ?? '').toUpperCase();
+  let state: PrinterStatus['state'] = 'idle';
+  if (raw === 'PRINTING') state = 'printing';
+  else if (raw === 'PAUSED' || raw === 'ATTENTION') state = 'paused';
+  else if (raw === 'ERROR') state = 'error';
+  else if (raw === 'IDLE' || raw === 'READY' || raw === 'FINISHED' || raw === 'STOPPED' || raw === 'BUSY') state = 'idle';
+  const j = body.job ?? {};
+  const progress = typeof j.progress === 'number' && Number.isFinite(j.progress) ? Math.max(0, Math.min(100, j.progress)) : 0;
+  const problem = p.status_printer && p.status_printer.ok === false ? String(p.status_printer.message ?? '') : '';
+  return {
+    state,
+    stateText: raw || p.state || '',
+    fileName: j.file?.display_name ?? j.file?.name ?? '',
+    progress,
+    layer: null,
+    layers: null,
+    nozzleTemp: typeof p.temp_nozzle === 'number' ? p.temp_nozzle : null,
+    nozzleTarget: typeof p.target_nozzle === 'number' ? p.target_nozzle : null,
+    bedTemp: typeof p.temp_bed === 'number' ? p.temp_bed : null,
+    bedTarget: typeof p.target_bed === 'number' ? p.target_bed : null,
+    timeElapsed: typeof j.time_printing === 'number' ? j.time_printing : null,
+    timeRemaining: typeof j.time_remaining === 'number' ? j.time_remaining : null,
+    error: state === 'error' ? problem || 'The printer reported an error.' : undefined,
+    ...(raw === 'BUSY' ? { busy: true } : {}),
+  };
+}
+
+/** Read the current PrusaLink job. Returns null when the printer is idle (204). */
+async function readPrusaJob(cfg: PrinterConfig): Promise<PrusaJob | null> {
+  const res = await send(cfg, '/api/v1/job');
+  if (res.status === 204) return null;
+  if (!res.ok) throw new Error(await failText(cfg, res));
+  const text = await res.text();
+  if (!text.trim()) return null;
+  return JSON.parse(text) as PrusaJob;
+}
+
 /** Read the current job, progress and temperatures. Never throws. */
 async function readPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
   try {
@@ -193,6 +274,26 @@ async function readPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
         timeElapsed: job.progress?.printTime ?? null,
         timeRemaining: job.progress?.printTimeLeft ?? null,
       };
+    }
+
+    if (cfg.kind === 'prusalink') {
+      const res = await send(cfg, '/api/v1/status');
+      if (!res.ok) return emptyStatus(await failText(cfg, res));
+      const body = (await res.json()) as PrusaStatus;
+      // The status page does not always carry the job file. Read the job when it is missing.
+      const rawState = String(body.printer?.state ?? '').toUpperCase();
+      if (
+        (!body.job || (!body.job.file?.name && !body.job.file?.display_name)) &&
+        (rawState === 'PRINTING' || rawState === 'PAUSED')
+      ) {
+        try {
+          const job = await readPrusaJob(cfg);
+          if (job) body.job = { ...body.job, ...job };
+        } catch {
+          // The main status is still useful without the file name.
+        }
+      }
+      return mapPrusaLinkStatus(body);
     }
 
     const res = await send(
@@ -275,6 +376,57 @@ export async function printGcode(cfg: PrinterConfig, fileName: string, gcode: st
         }
       } catch {
         // Some versions and proxies send no body. The upload itself worked.
+      }
+      return { ok: true };
+    }
+    if (cfg.kind === 'prusalink') {
+      // PrusaLink: choose a writable storage, PUT the file, then POST to start it.
+      // Print-After-Upload is not sent: older firmware read any value as true and started early.
+      let storage = 'usb';
+      try {
+        const list = await send(cfg, '/api/v1/storage');
+        if (list.ok) {
+          const body = (await list.json()) as {
+            storage_list?: { path?: string; name?: string; read_only?: boolean; available?: boolean }[];
+          };
+          const raw = Array.isArray(body) ? body : body.storage_list;
+          if (Array.isArray(raw) && raw.length > 0) {
+            const usable = raw
+              .filter((x) => x && typeof x === 'object' && x.read_only !== true && x.available !== false)
+              .map((x) => String(x.path ?? x.name ?? '').trim())
+              .filter(Boolean);
+            storage = usable.find((x) => x === 'usb') ?? usable.find((x) => x === 'local') ?? usable[0] ?? '';
+            if (!storage) return { ok: false, error: 'PrusaLink has no writable storage. Insert a USB drive and try again.' };
+          }
+        } else if (list.status !== 404) {
+          return { ok: false, error: await failText(cfg, list) };
+        }
+      } catch {
+        // A printer with no storage endpoint uses the USB storage path.
+      }
+      const filePath = `/api/v1/files/${encodeURIComponent(storage)}/${encodeURIComponent(name)}`;
+      const put = await send(
+        cfg,
+        filePath,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/octet-stream', Overwrite: '?1' },
+          body: gcode,
+        },
+        UPLOAD_TIMEOUT_MS,
+      );
+      if (!put.ok) {
+        if (put.status === 409) {
+          return { ok: false, error: 'The printer is busy or the file name is already in use. Try again when the printer is idle.' };
+        }
+        return { ok: false, error: await failText(cfg, put) };
+      }
+      const start = await send(cfg, filePath, { method: 'POST' });
+      if (!start.ok) {
+        return {
+          ok: false,
+          error: `The file was uploaded, but PrusaLink did not start the print: ${await failText(cfg, start)}`,
+        };
       }
       return { ok: true };
     }
@@ -429,6 +581,23 @@ export async function runPrinterAction(cfg: PrinterConfig, action: PrinterAction
       if (!res.ok) return { ok: false, error: await failText(cfg, res) };
       return { ok: true };
     }
+    if (cfg.kind === 'prusalink') {
+      let job: PrusaJob | null;
+      try {
+        job = await readPrusaJob(cfg);
+      } catch (err) {
+        return { ok: false, error: msg(err) };
+      }
+      if (!job || typeof job.id !== 'number') {
+        return { ok: false, error: 'PrusaLink has no active job to control.' };
+      }
+      const path = `/api/v1/job/${job.id}`;
+      const init: RequestInit =
+        action === 'cancel' ? { method: 'DELETE' } : { method: 'PUT' };
+      const res = await send(cfg, action === 'cancel' ? path : `${path}/${action}`, init);
+      if (!res.ok) return { ok: false, error: await failText(cfg, res) };
+      return { ok: true };
+    }
     const path =
       action === 'pause' ? '/printer/print/pause' : action === 'resume' ? '/printer/print/resume' : '/printer/print/cancel';
     const res = await send(cfg, path, { method: 'POST' });
@@ -437,4 +606,48 @@ export async function runPrinterAction(cfg: PrinterConfig, action: PrinterAction
   } catch (err) {
     return { ok: false, error: msg(err) };
   }
+}
+
+/** Send one direct control as G-code. Never throws. */
+export async function runPrinterControl(cfg: PrinterConfig, control: PrinterControl): Promise<PrinterActionResult> {
+  const built = controlGcode(cfg.kind, control);
+  if (!built.ok || !built.commands || built.commands.length === 0) {
+    return { ok: false, error: built.error ?? 'The printer control is not valid.' };
+  }
+  try {
+    if (cfg.kind === 'octoprint') {
+      const res = await send(cfg, '/api/printer/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commands: built.commands }),
+      });
+      if (!res.ok) return { ok: false, error: await failText(cfg, res) };
+      return { ok: true };
+    }
+    if (cfg.kind === 'moonraker') {
+      const script = built.commands.join('\n');
+      const res = await send(cfg, `/printer/gcode/script?script=${encodeURIComponent(script)}`, { method: 'POST' });
+      if (!res.ok) return { ok: false, error: await failText(cfg, res) };
+      return { ok: true };
+    }
+    return { ok: false, error: 'PrusaLink does not offer direct G-code controls.' };
+  } catch (err) {
+    return { ok: false, error: msg(err) };
+  }
+}
+
+/** Live stream address: the saved webcam stream URL, or /webcam/?action=stream on the printer address. */
+export function webcamStreamUrlFor(cfg: PrinterConfig): string {
+  const root = baseUrl(cfg);
+  const raw = String(cfg.webcamStreamUrl ?? '').trim() || '/webcam/?action=stream';
+  let url: URL;
+  try {
+    url = new URL(raw, root + '/');
+  } catch {
+    throw new Error('The live stream address is not valid. Use http://, https:// or a path such as /webcam/?action=stream.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('The live stream address must start with http:// or https://.');
+  }
+  return url.toString();
 }

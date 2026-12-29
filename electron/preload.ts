@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ExternalSliceRequest, MenuAction, MeshSliceApi, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
+import type { ExternalSliceRequest, MenuAction, MeshSliceApi, PrinterPushEvent, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
 
 // Menu picks can arrive before the page has mounted (for example right after a new window opens).
 let menuActionCb: ((action: MenuAction) => void) | null = null;
@@ -11,6 +11,7 @@ ipcRenderer.on('menu:action', (_e, action: MenuAction) => {
 
 const api: MeshSliceApi = {
   openModels: () => ipcRenderer.invoke('dialog:openModels'),
+  openGcode: () => ipcRenderer.invoke('dialog:openGcode'),
   openScad: () => ipcRenderer.invoke('dialog:openScad'),
   openSvg: () => ipcRenderer.invoke('dialog:openSvg'),
   detectOpenScad: (userPath) => ipcRenderer.invoke('openscad:detect', userPath),
@@ -39,6 +40,20 @@ const api: MeshSliceApi = {
   printerWebcam: (cfg) => ipcRenderer.invoke('printer:webcam', cfg),
   printerPrint: (cfg, fileName, gcode) => ipcRenderer.invoke('printer:print', cfg, fileName, gcode),
   printerAction: (cfg, action) => ipcRenderer.invoke('printer:action', cfg, action),
+  printerControl: (cfg, control) => ipcRenderer.invoke('printer:control', cfg, control),
+  printerPushWatch: (printers) => ipcRenderer.send('printer:pushWatch', printers),
+  onPrinterPush: (cb) => {
+    const listener = (_e: unknown, event: PrinterPushEvent) => cb(event);
+    ipcRenderer.on('printer:push', listener);
+    return () => {
+      ipcRenderer.removeListener('printer:push', listener);
+    };
+  },
+  librarySave: (name, gcode, grams, cost, protectIds) =>
+    ipcRenderer.invoke('library:save', name, gcode, grams, cost, protectIds),
+  libraryList: () => ipcRenderer.invoke('library:list'),
+  libraryRead: (id) => ipcRenderer.invoke('library:read', id),
+  libraryDelete: (id) => ipcRenderer.invoke('library:delete', id),
   obicoPrinters: (url, token) => ipcRenderer.invoke('obico:printers', url, token),
   obicoTest: (url, token) => ipcRenderer.invoke('obico:test', url, token),
   obicoAction: (cfg, action) => ipcRenderer.invoke('obico:action', cfg, action),

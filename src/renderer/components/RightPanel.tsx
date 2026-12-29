@@ -6,9 +6,11 @@ import { InfillGroup, QualityGroup, TempGroup, WallsGroup } from './right-panel/
 import { AdhesionGroup, SupportGroup } from './right-panel/SupportGroups';
 import { RetractionGroup, SpeedGroup } from './right-panel/MotionGroups';
 import { GcodeGroup, PostGroup } from './right-panel/GcodeGroups';
+import { ResinGroup } from './right-panel/ResinGroup';
 
 type SettingsGroupId =
   | 'printer'
+  | 'resin'
   | 'engine'
   | 'temp'
   | 'quality'
@@ -23,6 +25,7 @@ type SettingsGroupId =
 
 const SETTINGS_GROUPS: { id: SettingsGroupId; tile: string; title: string }[] = [
   { id: 'printer', tile: 'Printer', title: 'Printer' },
+  { id: 'resin', tile: 'Resin', title: 'Resin slicing' },
   { id: 'engine', tile: 'Engine', title: 'Slicing engine' },
   { id: 'temp', tile: 'Temp', title: 'Temp settings' },
   { id: 'quality', tile: 'Quality', title: 'Quality' },
@@ -45,6 +48,12 @@ function GroupIcon({ id }: { id: SettingsGroupId }) {
         <path d="M18 3v18" />
         <rect x="9" y="8" width="6" height="4" rx="1" />
         <path d="M4 21h16" />
+      </>
+    ),
+    resin: (
+      <>
+        <path d="M8 3h8l2 5v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8l2-5z" />
+        <path d="M6 9h12M10 13h4M10 16h4" />
       </>
     ),
     engine: (
@@ -165,6 +174,7 @@ export function RightPanel({ collapsed, onToggle }: { collapsed: boolean; onTogg
           <p className="muted small right-group-hint">Click a tile to open its settings. Click the same tile again to close them.</p>
         )}
         <PrinterGroup active={openGroup === 'printer'} />
+        <ResinGroup active={openGroup === 'resin'} />
         <EngineGroup active={openGroup === 'engine'} />
         <TempGroup active={openGroup === 'temp'} />
         <QualityGroup active={openGroup === 'quality'} />

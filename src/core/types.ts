@@ -35,10 +35,40 @@ export function isInfillPattern(v: unknown): v is InfillPattern {
 export type ExternalEngine = 'orca' | 'prusaslicer';
 export type SliceEngine = 'builtin' | ExternalEngine;
 export type AdhesionType = 'skirt' | 'brim' | 'none';
-export type SupportStyle = 'grid' | 'tree';
+export type SupportStyle = 'organic' | 'snug' | 'normal' | 'hybrid' | 'grid' | 'tree';
 export const SUPPORT_STYLES: { id: SupportStyle; label: string }[] = [
-  { id: 'grid', label: 'Grid' },
+  { id: 'organic', label: 'Organic' },
   { id: 'tree', label: 'Tree' },
+  { id: 'snug', label: 'Snug' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'hybrid', label: 'Hybrid' },
+  { id: 'grid', label: 'Grid' },
+];
+export type SupportInterfacePattern = 'rectilinear' | 'concentric' | 'grid';
+export const SUPPORT_INTERFACE_PATTERNS: { id: SupportInterfacePattern; label: string }[] = [
+  { id: 'rectilinear', label: 'Rectilinear' },
+  { id: 'concentric', label: 'Concentric' },
+  { id: 'grid', label: 'Grid' },
+];
+export type SupportPlacement = 'everywhere' | 'buildplate';
+export const SUPPORT_PLACEMENTS: { id: SupportPlacement; label: string }[] = [
+  { id: 'everywhere', label: 'Everywhere' },
+  { id: 'buildplate', label: 'Build plate only' },
+];
+export type WallGenerator = 'classic' | 'arachne';
+export const WALL_GENERATORS: { id: WallGenerator; label: string }[] = [
+  { id: 'classic', label: 'Classic' },
+  { id: 'arachne', label: 'Arachne (variable width)' },
+];
+export type PrinterType = 'fdm' | 'resin';
+export const PRINTER_TYPES: { id: PrinterType; label: string }[] = [
+  { id: 'fdm', label: 'Filament (FDM)' },
+  { id: 'resin', label: 'Resin (mask job)' },
+];
+export type PrintSequence = 'by-layer' | 'by-object';
+export const PRINT_SEQUENCES: { id: PrintSequence; label: string }[] = [
+  { id: 'by-layer', label: 'By layer' },
+  { id: 'by-object', label: 'One object at a time' },
 ];
 export type WallOrder = 'inner-first' | 'outer-first';
 export type SeamPosition = 'aligned' | 'nearest' | 'random';
@@ -63,6 +93,7 @@ export type Feature =
   | 'Travel'
   | 'Skirt'
   | 'Brim'
+  | 'Raft'
   | 'Wall-Inner'
   | 'Wall-Outer'
   | 'Gap-Fill'
@@ -76,6 +107,7 @@ export const FEATURES: Feature[] = [
   'Travel',
   'Skirt',
   'Brim',
+  'Raft',
   'Wall-Inner',
   'Wall-Outer',
   'Gap-Fill',
@@ -90,6 +122,7 @@ export const FEATURE_COLORS: Record<Feature, string> = {
   Travel: '#4f6690',
   Skirt: '#2ec4b6',
   Brim: '#84cc16',
+  Raft: '#10b981',
   'Wall-Inner': '#ff9f1c',
   'Wall-Outer': '#ffd166',
   'Gap-Fill': '#f59e0b',
@@ -104,6 +137,7 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   Travel: 'Travel',
   Skirt: 'Skirt',
   Brim: 'Brim',
+  Raft: 'Raft',
   'Wall-Inner': 'Inner wall',
   'Wall-Outer': 'Outer wall',
   'Gap-Fill': 'Gap fill',
@@ -259,6 +293,26 @@ export function objectSettingsFrom(s: PrintSettings): ObjectSettings {
 }
 
 export interface PrintSettings {
+  /** Printer name sent to external slicer profiles (empty uses "MeshSlice"). */
+  printerName: string;
+  /** Filament G-code output, or a resin mask job ZIP (PNG layers + manifest). */
+  printerType: PrinterType;
+  /** Resin layer height (mm). */
+  resinLayerHeight: number;
+  /** Normal resin layer exposure (s). */
+  resinExposure: number;
+  /** Number of long-exposure base layers. */
+  resinBaseLayers: number;
+  /** Base layer exposure (s). */
+  resinBaseExposure: number;
+  /** Resin mask pixel size (mm); capped so a mask side is at most 4096 px. */
+  resinPixelSize: number;
+  /** Resin lift distance (mm). */
+  resinLiftDistance: number;
+  /** Resin lift speed (mm/min). */
+  resinLiftSpeed: number;
+  /** Resin retract speed (mm/min). */
+  resinRetractSpeed: number;
   // Printer
   bedX: number;
   bedY: number;
@@ -289,7 +343,19 @@ export interface PrintSettings {
   topLayers: number;
   bottomLayers: number;
   wallOrder: WallOrder;
+  /** Classic fixed-width walls, or variable-width walls that fill thin sections (Arachne style). */
+  wallGenerator: WallGenerator;
+  /** Tool path used for the outer wall. Precise walls keep the set outer wall width and corner shape. */
+  preciseWalls: boolean;
+  /** Polyhole correction: make small round holes a little larger to offset shrinkage. */
+  polyholeCorrection: boolean;
+  /** Extra hole radius for polyhole correction (mm). */
+  polyholeCompensation: number;
   seamPosition: SeamPosition;
+  /** Scarf seam: taper the outer wall flow at the seam over a short length. */
+  scarfSeam: boolean;
+  /** Length of the scarf seam taper (mm). */
+  scarfLength: number;
   gapFill: boolean;
   /** Monotonic top fill: print top solid lines in one direction and keep them in order. */
   monotonicTop: boolean;
@@ -301,6 +367,12 @@ export interface PrintSettings {
   ironingSpeed: number;
   /** Distance between ironing lines (mm). */
   ironingSpacing: number;
+  /** Fuzzy skin: add small random bumps to outer walls (all outer walls; painted areas always use it). */
+  fuzzySkin: boolean;
+  /** How far fuzzy skin bumps stick out from the wall (mm). */
+  fuzzySkinThickness: number;
+  /** Distance between fuzzy skin bumps along the wall (mm). */
+  fuzzySkinPointDist: number;
   // Infill
   infillDensity: number; // percent
   infillPattern: InfillPattern;
@@ -311,6 +383,10 @@ export interface PrintSettings {
   supportOverhangAngle: number; // degrees from vertical
   supportDensity: number; // percent
   supportGap: number; // mm between support and model walls
+  /** Pattern of the dense support interface layers. */
+  supportInterfacePattern: SupportInterfacePattern;
+  /** Where support may stand: on the model too, or on the build plate only. */
+  supportPlacement: SupportPlacement;
   supportInterfaceLayers: number;
   supportSpeed: number; // mm/s
   /** Support interface (dense) layer speed (mm/s). */
@@ -320,6 +396,12 @@ export interface PrintSettings {
   skirtLoops: number;
   skirtDistance: number;
   brimWidth: number; // mm
+  /** Raft: dense base and interface layers under the whole model. */
+  raft: boolean;
+  /** Number of raft layers (base and interface). */
+  raftLayers: number;
+  /** How far the raft extends past the model outline (mm). */
+  raftExpansion: number;
   // Speeds (mm/s)
   wallSpeed: number;
   infillSpeed: number;
@@ -367,12 +449,34 @@ export interface PrintSettings {
   pauseAtZ: number;
   /** Prime tower (built-in engine): print a small tower after each tool change to clear the old color. */
   primeTower: boolean;
+  /** Per-extruder nozzle temperatures (°C). Empty uses Nozzle temp for every tool. */
+  extruderTemps: number[];
+  /** Per-extruder flow multipliers in percent. Empty uses Flow for every tool. */
+  extruderFlows: number[];
+  /** Per-extruder retraction lengths (mm). Empty uses Retraction length for every tool. */
+  extruderRetractions: number[];
+  /** Filament purge length at a tool change (mm). 0 = off. */
+  purgeLength: number;
+  /** Ooze control: retract and wipe the old tool before a tool change. */
+  oozeControl: boolean;
+  /** Print all layers of one object before the next, or all objects layer by layer. */
+  printSequence: PrintSequence;
   // Engine
   engine: SliceEngine;
   externalPath: string;
 }
 
 export const DEFAULT_SETTINGS: PrintSettings = {
+  printerName: '',
+  printerType: 'fdm',
+  resinLayerHeight: 0.05,
+  resinExposure: 2.5,
+  resinBaseLayers: 4,
+  resinBaseExposure: 25,
+  resinPixelSize: 0.05,
+  resinLiftDistance: 6,
+  resinLiftSpeed: 60,
+  resinRetractSpeed: 120,
   bedX: 220,
   bedY: 220,
   bedZ: 250,
@@ -394,13 +498,22 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   topLayers: 5,
   bottomLayers: 4,
   wallOrder: 'inner-first',
+  wallGenerator: 'classic',
+  preciseWalls: false,
+  polyholeCorrection: false,
+  polyholeCompensation: 0.15,
   seamPosition: 'aligned',
+  scarfSeam: false,
+  scarfLength: 5,
   gapFill: true,
   monotonicTop: false,
   ironing: false,
   ironingFlow: 10,
   ironingSpeed: 30,
   ironingSpacing: 0.1,
+  fuzzySkin: false,
+  fuzzySkinThickness: 0.3,
+  fuzzySkinPointDist: 0.8,
   infillDensity: 20,
   infillPattern: 'grid',
   support: false,
@@ -408,6 +521,8 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   supportOverhangAngle: 50,
   supportDensity: 15,
   supportGap: 0.8,
+  supportInterfacePattern: 'rectilinear',
+  supportPlacement: 'everywhere',
   supportInterfaceLayers: 3,
   supportSpeed: 80,
   supportInterfaceSpeed: 50,
@@ -415,6 +530,9 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   skirtLoops: 1,
   skirtDistance: 6,
   brimWidth: 5,
+  raft: false,
+  raftLayers: 3,
+  raftExpansion: 2,
   wallSpeed: 60,
   infillSpeed: 100,
   solidSpeed: 80,
@@ -444,6 +562,12 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   layerChangeGcode: '',
   pauseAtZ: 0,
   primeTower: false,
+  extruderTemps: [],
+  extruderFlows: [],
+  extruderRetractions: [],
+  purgeLength: 0,
+  oozeControl: false,
+  printSequence: 'by-layer',
   engine: 'builtin',
   externalPath: '',
 };

@@ -2120,7 +2120,6 @@ select {
 
 .history-row {
   display: grid;
-  grid-template-columns: 70px minmax(110px, 1fr) auto auto auto;
   gap: 4px 10px;
   align-items: center;
   padding: 4px 6px;
@@ -2129,7 +2128,41 @@ select {
   font-size: 12px;
 }
 
+/* Each list has its own columns, so every cell and action stays on one line. */
+.history-row.queue-row {
+  grid-template-columns: 24px minmax(120px, 1fr) auto minmax(0, 190px) auto auto;
+  gap: 4px 8px;
+}
+
+.history-row.library-row {
+  grid-template-columns: minmax(140px, 1fr) auto auto auto auto;
+}
+
+.history-row.job-row {
+  grid-template-columns: 58px minmax(100px, 1fr) minmax(0, 165px) auto auto auto;
+  gap: 4px 8px;
+}
+
+.history-row.job-row > span:nth-child(3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-row > span {
+  min-width: 0;
+}
+
+.history-row > span:not(.history-name) {
+  white-space: nowrap;
+}
+
 .history-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2364,6 +2397,22 @@ select {
 .pf-dot.bad {
   background: #ef4444;
 }
+.pf-dot.shells {
+  background: #fb923c;
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 4px 0 2px;
+  font-size: 11px;
+  color: #b8c4d8;
+}
+.map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 
 /* ---------- Slice Compare ---------- */
 .compare-section {
@@ -2426,4 +2475,46 @@ select {
   border-radius: 5px;
   border: 1px solid #2d3b56;
   background: #0b0f17;
+}
+
+/* ---------- Print farm, queue and controls ---------- */
+.farm-modal {
+  width: min(980px, 94vw);
+}
+.farm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.farm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid #2d3b56;
+  border-radius: 6px;
+  padding: 8px;
+  background: #141b28;
+}
+.farm-card.active {
+  border-color: #4c8dff;
+}
+.farm-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.printer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.jog-pair {
+  display: inline-flex;
+  gap: 3px;
+}
+.farm-stats {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }

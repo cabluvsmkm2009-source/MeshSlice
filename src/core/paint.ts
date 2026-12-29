@@ -225,3 +225,78 @@ export function coplanarFace(positions: ArrayLike<number>, face: number): Float3
   }
   return out;
 }
+
+
+/** Paintable slicer feature masks: where the seam starts (seam) or fuzzy skin goes (fuzzy). */
+export type PaintFeature = 'seam' | 'fuzzy';
+
+/** Colors that show seam and fuzzy paint on the model in the 3D view. */
+export const FEATURE_PAINT_COLORS: Record<PaintFeature, string> = {
+  seam: '#22c55e',
+  fuzzy: '#f97316',
+};
+
+/**
+ * Paint or erase a feature mask (seam or fuzzy skin) on triangles. A triangle has no color here:
+ * it is either in the mask or not. Returns the new triangle list (undefined when empty) or null
+ * when nothing changes.
+ */
+export function changeMaskPaint(
+  current: Float32Array | undefined,
+  tris: ArrayLike<number>,
+  on: boolean,
+): Float32Array | undefined | null {
+  const keys = new Set<string>();
+  for (let i = 0; i + 8 < tris.length; i += 9) keys.add(triangleKey(tris, i));
+  if (keys.size === 0) return null;
+  const old = current ?? new Float32Array(0);
+  if (!on) {
+    let remove = 0;
+    for (let i = 0; i + 8 < old.length; i += 9) if (keys.has(triangleKey(old, i))) remove++;
+    if (remove === 0) return null;
+    if (remove === old.length / 9) return undefined;
+    const out = new Float32Array(old.length - remove * 9);
+    let w = 0;
+    for (let i = 0; i + 8 < old.length; i += 9) {
+      if (keys.has(triangleKey(old, i))) continue;
+      out.set(old.subarray(i, i + 9), w);
+      w += 9;
+    }
+    return out;
+  }
+  const have = new Set<string>();
+  for (let i = 0; i + 8 < old.length; i += 9) have.add(triangleKey(old, i));
+  const add: number[] = [];
+  const added = new Set<string>();
+  for (let i = 0; i + 8 < tris.length; i += 9) {
+    const k = triangleKey(tris, i);
+    if (have.has(k) || added.has(k)) continue;
+    added.add(k);
+    for (let j = 0; j < 9; j++) add.push(tris[i + j]);
+  }
+  if (add.length === 0) return null;
+  const out = new Float32Array(old.length + add.length);
+  out.set(old, 0);
+  out.set(add, old.length);
+  return out;
+}
+
+/** Triangles whose centres lie within radius (same units as positions) of point p. */
+export function brushTriangles(positions: ArrayLike<number>, p: readonly [number, number, number], radius: number): Float32Array[] {
+  const out: Float32Array[] = [];
+  if (!(radius > 0)) return out;
+  const r2 = radius * radius;
+  for (let i = 0; i + 8 < positions.length; i += 9) {
+    const cx = (positions[i] + positions[i + 3] + positions[i + 6]) / 3;
+    const cy = (positions[i + 1] + positions[i + 4] + positions[i + 7]) / 3;
+    const cz = (positions[i + 2] + positions[i + 5] + positions[i + 8]) / 3;
+    const dx = cx - p[0];
+    const dy = cy - p[1];
+    const dz = cz - p[2];
+    if (dx * dx + dy * dy + dz * dz > r2) continue;
+    const t = new Float32Array(9);
+    for (let j = 0; j < 9; j++) t[j] = positions[i + j];
+    out.push(t);
+  }
+  return out;
+}

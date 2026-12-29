@@ -2,11 +2,13 @@
 import type { Manifold } from 'manifold-3d';
 import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
 import type { SharpEdge } from '../core/direct';
-import type { SupportPaintMode } from '../core/paint';
+import type { PaintFeature, SupportPaintMode } from '../core/paint';
 import type { SculptBrush } from '../core/sculpt';
 import type { Sketch } from '../core/sketch';
-import type { PreflightKind, PreflightReport } from '../core/preflight';
+import type { AnalysisMapKind, PreflightKind, PreflightMap, PreflightReport } from '../core/preflight';
 import type { CompareResult } from '../core/compare';
+import type { GcodeFileCompare } from '../core/gcodeFile';
+import type { ResinManifest, ResinStats } from '../core/resin';
 import type { CadOperation } from '../core/cad';
 import type {
   AssemblyJoint,
@@ -20,7 +22,7 @@ import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
 import type { SliceStats } from '../core/slicer';
 import type { MaterialPreset, PrinterPreset } from '../core/presets';
-import type { PrintJob } from '../shared/print';
+import type { PrintJob, QueueJob } from '../shared/print';
 import type { RecoveryInfo } from '../shared/recovery';
 import type {
   ExternalSlicer,
@@ -29,6 +31,8 @@ import type {
   ObicoListResult,
   PrinterAction,
   PrinterConfig,
+  PrinterControl,
+  LibraryFile,
   PrintOutcome,
   PrintOutcomeInput,
   PrinterStatus,
@@ -59,10 +63,20 @@ export interface SceneObject {
   heightRanges?: HeightRange[];
   /** True for a support blocker (not printed as a model). */
   blocker?: boolean;
+  /** Negative part: subtracts its shape from models instead of printing. */
+  negative?: boolean;
+  /** Modifier part: applies its own settings to the part of a model it overlaps, instead of printing as its own object. */
+  modifier?: boolean;
+  /** Printed model that owns this negative or modifier part. */
+  hostId?: string;
   /** Painted areas with their own color (local space triangles, same units as the manifold). */
   paint?: { color: string; positions: Float32Array }[];
   /** Support enforcer and blocker paint (local space triangles). Enforce adds support below the faces; block removes it. */
   supportPaint?: { mode: SupportPaintMode; positions: Float32Array }[];
+  /** Seam paint: the seam starts near these triangles (local space). */
+  seamPaint?: Float32Array;
+  /** Fuzzy skin paint: outer walls next to these triangles get fuzzy skin (local space). */
+  fuzzyPaint?: Float32Array;
   /** Solid before the first direct edit, in the object's local frame. Kept while the feature list exists. */
   base?: Manifold;
   /** Direct edits in order, in the object's local frame. Changing an amount rebuilds from `base`. */
@@ -163,7 +177,7 @@ export type Tool =
   | { kind: 'layflat' }
   | { kind: 'measure' }
   | { kind: 'sketch' }
-  | { kind: 'paint'; erase: boolean; support?: SupportPaintMode | null }
+  | { kind: 'paint'; erase: boolean; support?: SupportPaintMode | null; feature?: PaintFeature | null }
   | { kind: 'direct' }
   | { kind: 'select'; mode: SelectMode }
   | { kind: 'sculpt' };
@@ -318,9 +332,19 @@ export interface AppState {
   slicerDownloads: SlicerDownloadInfo[];
   /** Progress of a running slicer download; null when none runs. */
   slicerProgress: SlicerDownloadProgress | null;
-  /** Saved printers (OctoPrint or Moonraker) and the selected one. */
+  /** Saved printers (OctoPrint, Moonraker or PrusaLink) and the selected one. */
   printers: PrinterConfig[];
   activePrinterId: string;
+  /** Last status of every configured printer, for the print farm dashboard. */
+  printerStatuses: Record<string, PrinterStatus>;
+  /** Jobs waiting in the print queue. */
+  printQueue: QueueJob[];
+  /** Start queued jobs by themselves when a printer becomes idle. */
+  autoDispatch: boolean;
+  /** Saved G-code files in the local print library, newest first. */
+  printLibrary: LibraryFile[];
+  /** Built-in watchdog alerts by printer id. Empty when all checks pass. */
+  printAlerts: Record<string, string>;
   /** Fonts added for the Text tool. Their copies live in the app data folder. */
   userFonts: FontFile[];
   /** Font picked for the Text tool: 'block' or an id from userFonts. */
@@ -381,8 +405,16 @@ export interface AppState {
   preflight: PreflightReport | null;
   /** Warning points of the last pre-slice check, shown on the model. */
   preflightMarkers: PreflightMarker[];
+  /** Analysis map shown over the models: overhang map, wall thickness map or none. */
+  preflightMap: AnalysisMapKind | 'none';
+  /** Colored triangles of the active analysis map. */
+  preflightMapData: PreflightMap | null;
   /** Answer of the last Slice Compare: current settings next to an alternate settings set. */
   sliceCompare: CompareResult | null;
+  /** Answer of the last G-code file comparison: two files from any slicer. */
+  gcodeCompare: GcodeFileCompare | null;
+  /** Last resin mask job made by the resin slicer. */
+  resinJob: { fileName: string; zip: Uint8Array; manifest: ResinManifest; stats: ResinStats } | null;
   /** Corners of the polygon sketch on the bed (plate X/Y in mm). */
   sketchPoints: [number, number][];
   /** Color used by the paint tool (#rrggbb). */
@@ -391,6 +423,16 @@ export interface AppState {
   paintErase: boolean;
   /** Paint tool support mode: 'enforce' or 'block' paints support modifiers instead of color. null = color paint. */
   paintSupport: SupportPaintMode | null;
+  /** Paint tool feature mode: 'seam' or 'fuzzy' paints slicer feature masks instead of color. null = color paint. */
+  paintFeature: PaintFeature | null;
+  /** Paint brush radius in mm. The brush paints all triangles near the click point. */
+  paintRadius: number;
+  /** Connector style of the Plane cut tool. */
+  cutJoint: JointStyle;
+  /** Gap around cut connectors in mm. */
+  cutGap: number;
+  /** Base size of cut connectors in mm. */
+  cutJointSize: number;
   /** Height of the extruded sketch in mm. */
   sketchHeight: number;
   /** Extrude distance for the Face & edge tool in mm. Negative pushes a face in. */
@@ -495,8 +537,14 @@ export interface AppState {
   runPreflight: () => void;
   /** Turn the model so the face with the least overhang area rests on the bed. */
   autoOrient: (id: string) => void;
+  /** Mark downward overhang faces to enforce support and turn support on. */
+  makeOverhangsPrintable: (id: string) => void;
   /** Slice the plate with the current settings and with changed settings, and compare the results. */
   runSliceCompare: (patch: Partial<PrintSettings>, label?: string) => Promise<void>;
+  /** Open a .gcode file from any slicer in the preview. */
+  openGcodeFile: () => Promise<void>;
+  /** Pick two .gcode files and compare their size, filament, layers and time. */
+  compareGcodeFiles: () => Promise<void>;
   mirror: (id: string, axis: 0 | 1 | 2) => void;
   /** Add copies of the selected model in a row or a ring around the plate middle. */
   pattern: (opts: PatternOptions) => void;
@@ -535,6 +583,7 @@ export interface AppState {
   exportModel3mf: () => Promise<void>;
   exportSelectedFiles: () => Promise<void>;
   exportGcode: () => Promise<void>;
+  exportResinJob: () => Promise<void>;
   addPart: (partId: string) => void;
   /** Add a calibration test print, centered on the plate. */
   addCalibration: (id: string) => void;
@@ -559,6 +608,24 @@ export interface AppState {
   setPaintErase: (erase: boolean) => void;
   /** Switch the paint tool to support enforcer or blocker paint, or null for color paint. Updates a running paint tool. */
   setPaintSupport: (mode: SupportPaintMode | null) => void;
+  /** Switch the paint tool to seam or fuzzy skin paint, or null for color paint. Updates a running paint tool. */
+  setPaintFeature: (feature: PaintFeature | null) => void;
+  /** Set the paint brush radius in mm (0.5 to 50). */
+  setPaintRadius: (v: number) => void;
+  /** Pick the connector style of the Plane cut tool. */
+  setCutJoint: (joint: JointStyle) => void;
+  setCutGap: (v: number) => void;
+  setCutJointSize: (v: number) => void;
+  /** Show an overhang map, a wall-thickness map, or no map over the models. */
+  setPreflightMap: (kind: AnalysisMapKind | 'none') => void;
+  /** Change what an object is: a printed model, a negative volume or a modifier part. */
+  setObjectRole: (id: string, role: 'model' | 'negative' | 'modifier') => void;
+  /** Auto-orient, split to fit the bed with snap connectors and lay the parts out on the plate. */
+  autoSplitConnect: (id: string) => void;
+  /** Paint seam or fuzzy skin triangles (feature mask) or erase them. */
+  paintFeatureTriangles: (id: string, tris: Float32Array, feature: PaintFeature, erase?: boolean, stroke?: number) => void;
+  /** Erase color, support, seam and fuzzy paint from the given triangles. */
+  erasePaintTriangles: (id: string, tris: Float32Array, stroke?: number) => void;
   /** Set the sketch height in mm (0.2 to 1000). */
   setSketchHeight: (v: number) => void;
   /** Pick the active sculpt brush. */
@@ -695,6 +762,20 @@ export interface AppState {
   /** Subtract filament the user used from the linked Spoolman spool. */
   spoolmanUse: (grams: number) => Promise<void>;
   sendPrint: () => Promise<void>;
+  /** Add the sliced plate to the print queue. Empty printerId = any idle printer. */
+  enqueueCurrent: (printerId?: string) => Promise<void>;
+  removeQueueJob: (id: string) => void;
+  clearQueue: () => void;
+  /** Start one queued job now, or the next job that fits an idle printer. */
+  dispatchQueueJob: (jobId?: string) => Promise<void>;
+  setAutoDispatch: (on: boolean) => void;
+  /** Reload the local print library from disk. */
+  loadLibrary: () => Promise<void>;
+  /** Send one library file to a printer (default: the active printer). */
+  sendLibraryFile: (id: string, printerId?: string) => Promise<void>;
+  deleteLibraryFile: (id: string) => Promise<void>;
+  /** Send a history job again from its saved G-code in the print library. */
+  retryPrint: (jobId: string, printerId?: string) => Promise<void>;
   refreshPrinterStatus: () => Promise<void>;
   startPrintWatch: () => void;
   stopPrintWatch: () => void;
@@ -704,7 +785,9 @@ export interface AppState {
   savePrintOutcome: (input: PrintOutcomeInput) => Promise<PrintOutcome | null>;
   /** Delete one saved print outcome. */
   deletePrintOutcome: (id: string) => Promise<void>;
-  printerAction: (action: PrinterAction) => Promise<void>;
+  printerAction: (action: PrinterAction, printerId?: string) => Promise<void>;
+  /** Send a direct control (temperature, fan, speed, jog, calibration, firmware). */
+  printerControl: (control: PrinterControl, printerId?: string) => Promise<void>;
   setPreviewLayer: (n: number) => void;
   /** Start the print simulation from the first layer and play it. */
   startSimulation: () => void;

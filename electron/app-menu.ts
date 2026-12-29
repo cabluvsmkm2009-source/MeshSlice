@@ -30,6 +30,7 @@ export function buildMenuTemplate(opts: {
     submenu: [
       { label: 'Import model…', click: () => onAction('import') },
       { label: 'Open project…', click: () => onAction('open-project') },
+      { label: 'Open G-code…', click: () => onAction('open-gcode') },
       { label: 'Save project…', click: () => onAction('save-project') },
       { type: 'separator' },
       {

@@ -178,6 +178,14 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   setNum(out, 'ironingFlow', pick(map, ['ironing_flow']), 0, 100);
   setNum(out, 'ironingSpeed', pick(map, ['ironing_speed']), 5, 600);
   setNum(out, 'ironingSpacing', pick(map, ['ironing_spacing']), 0.02, 5);
+  // Fuzzy skin from an OrcaSlicer or PrusaSlicer profile. Orca uses "all" or "external";
+  // the built-in engine fuzzes all outer walls, so "external" also turns it on.
+  const fz = pick(map, ['fuzzy_skin']);
+  if (fz === 'all' || fz === 'external' || fz === 'all_surfaces' || fz === 'external_perimeters') out.fuzzySkin = true;
+  else if (fz === 'disabled' || fz === 'none' || fz === '0' || fz === 'false') out.fuzzySkin = false;
+  else setBool(out, 'fuzzySkin', fz);
+  setNum(out, 'fuzzySkinThickness', pick(map, ['fuzzy_skin_thickness']), 0.01, 5);
+  setNum(out, 'fuzzySkinPointDist', pick(map, ['fuzzy_skin_point_dist', 'fuzzy_skin_point_distance']), 0.1, 10);
 
   setBool(out, 'support', pick(map, ['support_material', 'enable_support']));
   setNum(out, 'brimWidth', pick(map, ['brim_width']), 0, 50, true);

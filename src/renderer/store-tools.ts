@@ -29,10 +29,13 @@ import {
   basePrimitive,
   mat4For,
   objectFromWorld,
+  transferPaintFromWorld,
   worldManifold,
+  worldPaintData,
   worldTrianglePositions,
   sharpEdgesForObject,
 } from './scene';
+import { splitPlaneWithJoints } from '../core/split';
 import {
   applyBrushDab,
   SCULPT_RADIUS_MAX,
@@ -54,6 +57,7 @@ import {
   type AppState,
   type DirectFeature,
   type FlatFacePick,
+  type Notice,
   type SceneObject,
   type CutKeep,
   type DirectEditOp,
@@ -306,8 +310,13 @@ export function createToolsActions(c: StoreApi): Pick<
   | 'patchDirectFeature'
   | 'removeDirectFeature'
   | 'setCutKeep'
+  | 'setCutJoint'
+  | 'setCutGap'
+  | 'setCutJointSize'
   | 'setPaintErase'
   | 'setPaintSupport'
+  | 'setPaintFeature'
+  | 'setPaintRadius'
   | 'setSketchHeight'
   | 'setDirectDist'
   | 'setDirectSize'
@@ -578,7 +587,24 @@ export function createToolsActions(c: StoreApi): Pick<
       const normal = new Vector3(0, 0, 1).applyQuaternion(q).normalize();
       const p = new Vector3(...st.pending.position);
       const offset = normal.dot(p);
-      const [posSide, negSide] = world.splitByPlane([normal.x, normal.y, normal.z], offset);
+      const wantJoint = keep === 'both' && st.cutJoint !== 'none' && !sel.negative && !sel.modifier;
+      let posSide: Manifold;
+      let negSide: Manifold;
+      let dowels: Manifold[] = [];
+      let joints = 0;
+      if (wantJoint) {
+        const cut = splitPlaneWithJoints(world, [normal.x, normal.y, normal.z], offset, {
+          joint: st.cutJoint,
+          gap: st.cutGap,
+          jointSize: st.cutJointSize,
+        });
+        posSide = cut.pos;
+        negSide = cut.neg;
+        dowels = cut.dowels;
+        joints = cut.joints;
+      } else {
+        [posSide, negSide] = world.splitByPlane([normal.x, normal.y, normal.z], offset);
+      }
       const hasPos = !posSide.isEmpty();
       const hasNeg = !negSide.isEmpty();
       if (!hasPos && !hasNeg) {
@@ -591,20 +617,46 @@ export function createToolsActions(c: StoreApi): Pick<
         set({ notice: { kind: 'error', text: 'The plane leaves no part on the side you keep. Move the plane or keep both halves.' } });
         return;
       }
+      // Paint (color, support, seam and fuzzy skin) follows the triangles of each half.
+      const sourcePaint = worldPaintData(sel);
+      const makePiece = (name: string, side: Manifold, color: string, id: string): SceneObject => {
+        const piece = objectFromWorld(name, side, color, id) as SceneObject;
+        piece.visible = sel.visible;
+        if (sel.settings) piece.settings = { ...sel.settings };
+        if (sel.heightRanges?.length) piece.heightRanges = sel.heightRanges.map((r) => ({ ...r }));
+        if (sel.negative) piece.negative = true;
+        if (sel.modifier) piece.modifier = true;
+        transferPaintFromWorld(piece, sourcePaint);
+        return piece;
+      };
       const others = st.objects.filter((o) => o.id !== sel.id);
       const newObjects: SceneObject[] = [...others];
       let newSelected: string | null = null;
       if (keepPos) {
-        const a: SceneObject = objectFromWorld(sel.name, posSide, sel.color, sel.id);
+        const a = makePiece(sel.name, posSide, sel.color, sel.id);
         newObjects.push(a);
         newSelected = a.id;
       }
       if (keepNeg) {
-        const b: SceneObject = keepPos
-          ? objectFromWorld(`${sel.name} (B)`, negSide, PALETTE[newObjects.length % PALETTE.length], uid())
-          : objectFromWorld(sel.name, negSide, sel.color, sel.id);
+        const b = keepPos
+          ? makePiece(`${sel.name} (B)`, negSide, PALETTE[newObjects.length % PALETTE.length], uid())
+          : makePiece(sel.name, negSide, sel.color, sel.id);
         newObjects.push(b);
         if (!keepPos) newSelected = b.id;
+      }
+      for (let i = 0; i < dowels.length; i++) {
+        const d = objectFromWorld(`${sel.name} dowel ${i + 1}`, dowels[i], '#94a3b8', uid()) as SceneObject;
+        d.visible = sel.visible;
+        newObjects.push(d);
+      }
+      let cutNotice: Notice | null = null;
+      if (wantJoint) {
+        cutNotice =
+          joints > 0
+            ? { kind: 'info', text: `Cut complete: ${joints} connector${joints === 1 ? '' : 's'} added${dowels.length ? ` and ${dowels.length} loose dowel${dowels.length === 1 ? '' : 's'}` : ''}.` }
+            : { kind: 'info', text: 'Cut complete. Connectors did not fit on this cut face, so the halves have flat faces.' };
+      } else if (keep !== 'both' && st.cutJoint !== 'none' && !sel.negative && !sel.modifier) {
+        cutNotice = { kind: 'info', text: 'Cut complete. Connectors need both halves: kept one side with a flat cut.' };
       }
       set({
         ...hist(st),
@@ -613,7 +665,7 @@ export function createToolsActions(c: StoreApi): Pick<
         selectedId: newSelected,
         selectedIds: newSelected ? [newSelected] : [],
         tool: null,
-        notice: null,
+        notice: cutNotice,
       });
     },
 
@@ -1169,6 +1221,18 @@ export function createToolsActions(c: StoreApi): Pick<
 
     setCutKeep: (keep) => set((st) => (st.tool?.kind === 'cut' ? { tool: { kind: 'cut', keep } } : {})),
 
+    setCutJoint: (joint) => {
+      if (['none', 'pins', 'tabs', 'plug', 'dowel', 'snap', 'dovetail'].includes(joint)) set({ cutJoint: joint });
+    },
+
+    setCutGap: (v) => {
+      if (Number.isFinite(v)) set({ cutGap: Math.max(0, Math.min(2, Math.round(v * 100) / 100)) });
+    },
+
+    setCutJointSize: (v) => {
+      if (Number.isFinite(v)) set({ cutJointSize: Math.max(2, Math.min(20, Math.round(v * 10) / 10)) });
+    },
+
     setSculptBrush: (brush) => {
       if (['grab', 'inflate', 'draw', 'clay', 'flatten', 'smooth', 'pinch', 'crease', 'scrape', 'twist', 'texture', 'mask'].includes(brush)) {
         set({ sculptBrush: brush });
@@ -1472,26 +1536,63 @@ export function createToolsActions(c: StoreApi): Pick<
     setPaintErase: (erase) =>
       set((st) => {
         const paintSupport = erase ? null : st.paintSupport;
+        const paintFeature = erase ? null : st.paintFeature;
         return st.tool?.kind === 'paint'
           ? {
               paintErase: erase,
               paintSupport,
-              tool: { kind: 'paint', erase, ...(paintSupport ? { support: paintSupport } : {}) },
+              paintFeature,
+              tool: {
+                kind: 'paint',
+                erase,
+                ...(paintSupport ? { support: paintSupport } : {}),
+                ...(paintFeature ? { feature: paintFeature } : {}),
+              },
             }
-          : { paintErase: erase, ...(erase ? { paintSupport: null } : {}) };
+          : { paintErase: erase, ...(erase ? { paintSupport: null, paintFeature: null } : {}) };
       }),
 
     setPaintSupport: (mode) =>
       set((st) => {
         const paintErase = mode === null ? st.paintErase : false;
+        const paintFeature = mode === null ? st.paintFeature : null;
         return st.tool?.kind === 'paint'
           ? {
               paintSupport: mode,
               paintErase,
-              tool: { kind: 'paint', erase: paintErase, ...(mode ? { support: mode } : {}) },
+              paintFeature,
+              tool: {
+                kind: 'paint',
+                erase: paintErase,
+                ...(mode ? { support: mode } : {}),
+                ...(paintFeature ? { feature: paintFeature } : {}),
+              },
             }
-          : { paintSupport: mode, paintErase };
+          : { paintSupport: mode, paintErase, ...(mode ? { paintFeature: null } : {}) };
       }),
+
+    setPaintFeature: (feature) =>
+      set((st) => {
+        const paintErase = feature === null ? st.paintErase : false;
+        const paintSupport = feature === null ? st.paintSupport : null;
+        return st.tool?.kind === 'paint'
+          ? {
+              paintFeature: feature,
+              paintErase,
+              paintSupport,
+              tool: {
+                kind: 'paint',
+                erase: paintErase,
+                ...(paintSupport ? { support: paintSupport } : {}),
+                ...(feature ? { feature } : {}),
+              },
+            }
+          : { paintFeature: feature, paintErase, ...(feature ? { paintSupport: null } : {}) };
+      }),
+
+    setPaintRadius: (v) => {
+      if (Number.isFinite(v)) set({ paintRadius: Math.max(0, Math.min(50, Math.round(v * 10) / 10)) });
+    },
 
     setSketchHeight: (v) => {
       if (Number.isFinite(v)) set({ sketchHeight: Math.max(0.2, Math.min(1000, v)) });

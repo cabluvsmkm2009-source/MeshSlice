@@ -3,8 +3,14 @@ import { useStore } from '../store';
 import type { ObicoPrinterSummary, PrinterConfig, PrinterKind, SpoolmanSpoolSummary } from '../../shared/api';
 import { filamentGrams, formatDuration, jobCost } from '../../core/printInfo';
 import { printFileName, type PrintJob } from '../../shared/print';
+import { printJobStats } from '../../core/printStats';
+import { PrinterControls } from './PrinterControls';
 
-const KIND_LABEL: Record<PrinterKind, string> = { octoprint: 'OctoPrint', moonraker: 'Klipper (Moonraker)' };
+const KIND_LABEL: Record<PrinterKind, string> = {
+  octoprint: 'OctoPrint',
+  moonraker: 'Klipper (Moonraker)',
+  prusalink: 'PrusaLink',
+};
 const STATE_LABEL: Record<string, string> = {
   idle: 'Idle',
   printing: 'Printing',
@@ -18,6 +24,7 @@ const JOB_LABEL: Record<PrintJob['state'], string> = {
   cancelled: 'Stopped',
   error: 'Error',
 };
+const LIVE_LOAD_TIMEOUT_MS = 8000;
 
 function printerUid(): string {
   return `printer_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -25,7 +32,22 @@ function printerUid(): string {
 
 /** Changes when the printer, its address or its webcam URL changes. */
 function webcamKey(p: PrinterConfig): string {
-  return `${p.id}|${p.url}|${p.webcamUrl ?? ''}`;
+  return `${p.id}|${p.url}|${p.webcamUrl ?? ''}|${p.webcamStreamUrl ?? ''}`;
+}
+
+/** Resolve an optional live MJPEG stream URL on the printer address. Returns '' when invalid. */
+function streamUrlFor(p: PrinterConfig): string {
+  const raw = String(p.webcamStreamUrl ?? '').trim();
+  if (!raw) return '';
+  try {
+    const rootRaw = p.url.trim();
+    const root = new URL(/^https?:\/\//i.test(rootRaw) ? rootRaw : `http://${rootRaw}`);
+    const base = root.href.endsWith('/') ? root.href : `${root.href}/`;
+    const url = new URL(raw, base);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : '';
+  } catch {
+    return '';
+  }
 }
 
 /** Name shown when the user leaves the name empty: the host from the address. */
@@ -57,6 +79,9 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const setActivePrinter = useStore((s) => s.setActivePrinter);
   const setFilamentPricePerKg = useStore((s) => s.setFilamentPricePerKg);
   const clearPrintHistory = useStore((s) => s.clearPrintHistory);
+  const retryPrint = useStore((s) => s.retryPrint);
+  const enqueueCurrent = useStore((s) => s.enqueueCurrent);
+  const printAlerts = useStore((s) => s.printAlerts);
   const testPrinter = useStore((s) => s.testPrinter);
   const sendPrint = useStore((s) => s.sendPrint);
   const refreshPrinterStatus = useStore((s) => s.refreshPrinterStatus);
@@ -73,6 +98,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const [url, setUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [webcamUrl, setWebcamUrl] = useState('');
+  const [webcamStreamUrl, setWebcamStreamUrl] = useState('');
   const [obicoUrl, setObicoUrl] = useState('');
   const [obicoToken, setObicoToken] = useState('');
   const [obicoPrinterId, setObicoPrinterId] = useState('');
@@ -90,6 +116,9 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     dataUrl: null,
     error: null,
   });
+  const [liveError, setLiveError] = useState<'failed' | 'timeout' | null>(null);
+  const [liveReady, setLiveReady] = useState(false);
+  const [liveNonce, setLiveNonce] = useState(0);
   const webcamBusy = useRef(false);
   const webcamSeq = useRef(0);
 
@@ -109,6 +138,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const activePrinter = printers.find((p) => p.id === activePrinterId) ?? null;
   // A new printer, address or webcam URL starts a fresh picture.
   const activePrinterKey = activePrinter ? webcamKey(activePrinter) : '';
+  const liveStream = activePrinter ? streamUrlFor(activePrinter) : '';
 
   // Read one webcam snapshot for the selected printer. Answers for an older printer or URL are dropped.
   const loadWebcam = useCallback(async () => {
@@ -144,14 +174,33 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     webcamSeq.current += 1;
     webcamBusy.current = false;
     setWebcam({ dataUrl: null, error: null });
+    setLiveError(null);
+    setLiveReady(false);
+    setLiveNonce(0);
     if (!activePrinterKey) return;
     void loadWebcam();
-    const timer = window.setInterval(() => void loadWebcam(), 2000);
+    // A live MJPEG stream is the main view; keep a slow snapshot fallback. Without a stream, refresh every 2 seconds.
+    const streamOn = !!(activePrinter && String(activePrinter.webcamStreamUrl ?? '').trim());
+    const timer = window.setInterval(() => void loadWebcam(), streamOn ? 15000 : 2000);
     return () => {
       webcamSeq.current += 1;
       window.clearInterval(timer);
     };
-  }, [activePrinterKey, loadWebcam]);
+  }, [activePrinterKey, loadWebcam, activePrinter]);
+
+  // The image load event fires when the first stream frame is shown. If no frame arrives, keep the snapshot only.
+  useEffect(() => {
+    if (!liveStream || liveError || liveReady) return;
+    const timer = window.setTimeout(() => setLiveError('timeout'), LIVE_LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [liveStream, liveError, liveReady, liveNonce]);
+
+  const refreshWebcam = () => {
+    setLiveError(null);
+    setLiveReady(false);
+    setLiveNonce((n) => n + 1);
+    void loadWebcam();
+  };
 
   const startAdd = () => {
     setEditing({ id: '', name: '', kind: 'octoprint', url: '', apiKey: '' });
@@ -160,6 +209,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     setUrl('');
     setApiKey('');
     setWebcamUrl('');
+    setWebcamStreamUrl('');
     setObicoUrl('');
     setObicoToken('');
     setObicoPrinterId('');
@@ -179,6 +229,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     setUrl(p.url);
     setApiKey(p.apiKey);
     setWebcamUrl(p.webcamUrl ?? '');
+    setWebcamStreamUrl(p.webcamStreamUrl ?? '');
     setObicoUrl(p.obicoUrl ?? '');
     setObicoToken(p.obicoToken ?? '');
     setObicoPrinterId(p.obicoPrinterId ?? '');
@@ -198,6 +249,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     url: url.trim(),
     apiKey: apiKey.trim(),
     webcamUrl: webcamUrl.trim(),
+    ...(webcamStreamUrl.trim() ? { webcamStreamUrl: webcamStreamUrl.trim() } : {}),
     obicoUrl: obicoUrl.trim(),
     obicoToken: obicoToken.trim(),
     obicoPrinterId: obicoPrinterId.trim(),
@@ -299,6 +351,8 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const fileName = printFileName(projectName, activePlateName);
   const grams = gcode ? filamentGrams(gcode, sliceStats, filamentDiameter) : null;
   const cost = jobCost(grams, filamentPricePerKg);
+  const historyStats = printJobStats(printHistory);
+  const activeAlert = activePrinter ? printAlerts[activePrinter.id] : '';
 
   const onSend = async () => {
     if (!gcode || !activePrinter) return;
@@ -338,7 +392,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
             </div>
             {printers.length === 0 && !editing && (
               <p className="muted small">
-                No printers yet. Add an OctoPrint server, or a Klipper printer with Moonraker.
+                No printers yet. Add an OctoPrint server, a Klipper printer with Moonraker, or a Prusa printer with PrusaLink.
               </p>
             )}
             {printers.length > 0 && (
@@ -378,6 +432,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                     <select value={kind} onChange={(e) => setKind(e.target.value as PrinterKind)}>
                       <option value="octoprint">OctoPrint</option>
                       <option value="moonraker">Klipper (Moonraker)</option>
+                      <option value="prusalink">PrusaLink (local)</option>
                     </select>
                   </div>
                   <div className="field">
@@ -386,7 +441,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       <input
                         type="text"
                         value={url}
-                        placeholder={kind === 'octoprint' ? 'http://octopi.local' : 'http://klipper.local:7125'}
+                        placeholder={kind === 'octoprint' ? 'http://octopi.local' : kind === 'prusalink' ? 'http://prusalink.local' : 'http://klipper.local:7125'}
                         onChange={(e) => setUrl(e.target.value)}
                       />
                     </div>
@@ -397,7 +452,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       <input
                         type="password"
                         value={apiKey}
-                        placeholder={kind === 'octoprint' ? 'From OctoPrint settings' : 'Only if your setup asks for one'}
+                        placeholder={kind === 'octoprint' ? 'From OctoPrint settings' : kind === 'prusalink' ? 'From the PrusaLink web page' : 'Only if your setup asks for one'}
                         onChange={(e) => setApiKey(e.target.value)}
                       />
                     </div>
@@ -415,6 +470,21 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                     <span className="muted small">
                       Leave empty to use the default webcam on the printer address. A full snapshot URL or a path on the
                       printer both work. On Klipper the camera is often served by Mainsail or Fluidd: use their address.
+                    </span>
+                  </div>
+                  <div className="field wide">
+                    <span className="field-label">Live stream URL (optional)</span>
+                    <div className="field-input">
+                      <input
+                        type="text"
+                        value={webcamStreamUrl}
+                        placeholder="/webcam/?action=stream"
+                        onChange={(e) => setWebcamStreamUrl(e.target.value)}
+                      />
+                    </div>
+                    <span className="muted small">
+                      An MJPEG stream for live view, for example /webcam/?action=stream. The stream loads directly from
+                      the camera, so it must not need the API key. Leave it empty to use only snapshots.
                     </span>
                   </div>
                   <div className="field wide">
@@ -583,7 +653,10 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                   <button className="btn primary" disabled={!activePrinter || busy} onClick={() => void onSend()}>
                     Upload and print
                   </button>
-                  <span className="muted small">MeshSlice Studio asks you before the print starts.</span>
+                  <button className="btn" disabled={!activePrinter || busy} onClick={() => void enqueueCurrent(activePrinterId)}>
+                    Add to queue
+                  </button>
+                  <span className="muted small">MeshSlice Studio asks you before the print starts, directly or from the queue.</span>
                 </div>
               </>
             )}
@@ -604,12 +677,15 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                     <span className={`print-state ${st.state}`}>
                       {st.obico?.pausedByObico && st.state === 'paused'
                         ? 'Paused by Obico'
-                        : (STATE_LABEL[st.state] ?? st.state)}
+                        : st.busy
+                          ? 'Busy'
+                          : (STATE_LABEL[st.state] ?? st.state)}
                     </span>
                     {st.stateText && <span className="muted small">{st.stateText}</span>}
                     {st.fileName && <span className="print-file">{st.fileName}</span>}
                   </div>
                   {st.state === 'offline' && st.error && <div className="print-result err">{st.error}</div>}
+                  {activeAlert && <div className="print-result err">Built-in check: {activeAlert}</div>}
                   {jobActive && (
                     <div className="progress">
                       <div
@@ -771,11 +847,43 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
           {activePrinter && (
             <div className="print-section">
               <div className="print-section-head">
+                <span className="print-section-title">Controls · {activePrinter.name}</span>
+              </div>
+              <PrinterControls printer={activePrinter} />
+            </div>
+          )}
+
+          {activePrinter && (
+            <div className="print-section">
+              <div className="print-section-head">
                 <span className="print-section-title">Webcam · {activePrinter.name}</span>
-                <button className="btn small" onClick={() => void loadWebcam()}>
+                <button className="btn small" onClick={refreshWebcam}>
                   Refresh
                 </button>
               </div>
+              {liveStream && !liveError && (
+                <>
+                  <img
+                    key={liveNonce}
+                    className="webcam-shot"
+                    src={liveStream}
+                    alt="Printer webcam live view"
+                    onLoad={() => setLiveReady(true)}
+                    onError={() => setLiveError('failed')}
+                  />
+                  <p className="muted small">
+                    Live stream: {liveStream}. If the stream does not load, use the snapshot below.
+                  </p>
+                </>
+              )}
+              {liveStream && liveError && (
+                <div className="print-result err">
+                  {liveError === 'timeout'
+                    ? `The live stream did not send a picture within ${LIVE_LOAD_TIMEOUT_MS / 1000} seconds: ${liveStream}.`
+                    : `The live stream did not load: ${liveStream}.`}{' '}
+                  Check the Live stream URL and click Refresh; the snapshot below is still used.
+                </div>
+              )}
               {webcam.dataUrl ? (
                 <img className="webcam-shot" src={webcam.dataUrl} alt="Printer webcam snapshot" />
               ) : (
@@ -810,24 +918,45 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                 </button>
               )}
             </div>
+            {printHistory.length > 0 && (
+              <p className="muted small">
+                {historyStats.successRate !== null
+                  ? `Success ${Math.round(historyStats.successRate * 100)} % · `
+                  : ''}
+                {historyStats.completed} finished, {historyStats.error} failed, {historyStats.cancelled} stopped
+                {historyStats.grams !== null ? ` · ${historyStats.grams.toFixed(1)} g` : ''}
+                {historyStats.cost !== null ? ` · $${historyStats.cost.toFixed(2)}` : ''}
+                {historyStats.timeSec > 0 ? ` · ${formatDuration(historyStats.timeSec)}` : ''}
+              </p>
+            )}
             {printHistory.length === 0 ? (
-              <p className="muted small">No prints yet.</p>
+              <p className="muted small">No prints yet. The newest 200 jobs stay here.</p>
             ) : (
               <div className="history-list">
                 {printHistory.map((j) => (
-                  <div key={j.id} className="history-row">
+                  <div key={j.id} className="history-row job-row">
                     <span className={`history-state ${j.state}`}>{JOB_LABEL[j.state]}</span>
                     <span className="history-name" title={j.fileName}>
                       {j.fileName}
                     </span>
-                    <span className="muted small">{j.printerName}</span>
+                    <span
+                      className="muted small"
+                      title={`${j.printerName}${j.spoolDeducted && j.spoolId ? ` · Spoolman spool #${j.spoolId}` : ''}`}
+                    >
+                      {j.printerName}
+                      {j.spoolDeducted && j.spoolId ? ` · Spoolman #${j.spoolId}` : ''}
+                    </span>
                     <span className="muted small">{new Date(j.startedAt).toLocaleString()}</span>
                     <span className="muted small">
                       {j.grams !== null ? `${j.grams.toFixed(1)} g` : '—'}
                       {j.cost !== null ? ` · $${j.cost.toFixed(2)}` : ''}
                     </span>
-                    {j.spoolDeducted && j.spoolId && (
-                      <span className="muted small">Spoolman #{j.spoolId}</span>
+                    {j.fileId ? (
+                      <button className="btn small" disabled={busy} onClick={() => void retryPrint(j.id)}>
+                        Retry
+                      </button>
+                    ) : (
+                      <span className="muted small">No saved G-code</span>
                     )}
                   </div>
                 ))}

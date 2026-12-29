@@ -1,7 +1,7 @@
 import type { CrossSection } from 'manifold-3d';
 import { clipSegmentsToPolygons, honeycombSegments, polylineLength, scanlineSegments, type Pt } from './infill';
 import { cloneSection, crossSectionPolygons } from './crossSection';
-import type { Feature, InfillPattern, PrintSettings, SeamPosition } from './types';
+import type { Feature, InfillPattern, PrintSettings, SeamPosition, WallGenerator } from './types';
 
 export interface ToolPath {
   feature: Feature;
@@ -20,6 +20,10 @@ export interface ToolPath {
   flow?: number;
   /** Keep the path order and direction from the generator (monotonic top fill). */
   monotonic?: boolean;
+  /** Seam paint set the starting point of this ring; do not turn it to nearest or random. */
+  seamLocked?: boolean;
+  /** Flow multiplier per segment (scarf seam). Missing = path.flow for every segment. */
+  segFlow?: number[];
 }
 
 /** Paint colors for one object on one layer. */
@@ -32,7 +36,7 @@ export interface LayerPaint {
   solid(x: number, y: number): string | null;
 }
 
-type PathStyle = { tool?: number; paint?: string };
+type PathStyle = { tool?: number; paint?: string; width?: number };
 
 /** Air region and bridge speed of one layer: paths there print slower with full fan. */
 interface AirCtx {
@@ -88,6 +92,7 @@ export function emptyBuckets(): PathBuckets {
     Travel: [],
     Skirt: [],
     Brim: [],
+    Raft: [],
     'Wall-Inner': [],
     'Wall-Outer': [],
     'Gap-Fill': [],
@@ -141,6 +146,8 @@ export function orderPaths(paths: ToolPath[], from: Pt, seam: SeamPosition, seed
         ...(p.width !== undefined ? { width: p.width } : {}),
         ...(p.bridge ? { bridge: true } : {}),
         ...(p.flow !== undefined ? { flow: p.flow } : {}),
+        ...(p.seamLocked ? { seamLocked: true } : {}),
+        ...(p.segFlow ? { segFlow: p.segFlow } : {}),
       });
       continue;
     }
@@ -157,7 +164,10 @@ export function orderPaths(paths: ToolPath[], from: Pt, seam: SeamPosition, seed
       if (p.closed) {
         let start = 0;
         let df: number;
-        if (seam === 'nearest') {
+        if (p.seamLocked) {
+          // Painted seam start: keep the first point as given.
+          df = Math.hypot(pts[0][0] - px, pts[0][1] - py);
+        } else if (seam === 'nearest') {
           let dmin = Infinity;
           for (let j = 0; j < len; j++) {
             const dx = pts[j][0] - px;
@@ -177,12 +187,12 @@ export function orderPaths(paths: ToolPath[], from: Pt, seam: SeamPosition, seed
         }
         const prev = (start - 1 + len) % len;
         const dr = Math.hypot(pts[prev][0] - px, pts[prev][1] - py);
-        const d = Math.min(df, dr);
+        const d = p.seamLocked ? df : Math.min(df, dr);
         if (d < bestD) {
           bestD = d;
           best = i;
           bestStart = start;
-          bestRev = dr < df;
+          bestRev = p.seamLocked ? false : dr < df;
         }
       } else {
         const a = pts[0];
@@ -226,6 +236,8 @@ export function orderPaths(paths: ToolPath[], from: Pt, seam: SeamPosition, seed
       ...(p.width !== undefined ? { width: p.width } : {}),
       ...(p.bridge ? { bridge: true } : {}),
       ...(p.flow !== undefined ? { flow: p.flow } : {}),
+      ...(p.seamLocked ? { seamLocked: true } : {}),
+      ...(p.segFlow ? { segFlow: p.segFlow } : {}),
     });
   }
   return out;
@@ -260,15 +272,168 @@ function pushRing(
   lw: number,
   style: PathStyle = {},
   air?: AirCtx,
+  locked = false,
 ): void {
   if (pts.length < 3 || polylineLength(pts, true) <= lw * 0.6) return;
-  buckets[feature].push({ feature, points: alignedSeam ? rotateAligned(pts) : pts, closed: true, ...pathSpeed(speed, pts, true, air), ...style });
+  buckets[feature].push({
+    feature,
+    points: alignedSeam ? rotateAligned(pts) : pts,
+    closed: true,
+    ...pathSpeed(speed, pts, true, air),
+    ...style,
+    ...(locked ? { seamLocked: true } : {}),
+  });
 }
 
 /**
  * Add an outer wall ring. With paint colors, each ring segment takes the color of the side face
  * next to it. A ring with more than one color becomes open paths, one per color run.
  */
+
+/** Rotate a closed ring so it starts at the vertex nearest to any of the anchor points. */
+export function rotateToSeam(points: Pt[], anchors: Pt[]): Pt[] {
+  if (points.length < 3 || anchors.length === 0) return points;
+  let idx = 0;
+  let best = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    for (const a of anchors) {
+      const dx = points[i][0] - a[0];
+      const dy = points[i][1] - a[1];
+      const d = dx * dx + dy * dy;
+      if (d < best) {
+        best = d;
+        idx = i;
+      }
+    }
+  }
+  if (idx === 0) return points;
+  return [...points.slice(idx), ...points.slice(0, idx)];
+}
+
+function fuzzyNoise(x: number, y: number, seed: number): number {
+  const v = Math.sin(x * 12.9898 + y * 78.233 + seed * 37.719 + 0.5) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/**
+ * Fuzzy skin: resample a closed outer wall ring and push points out along their normal by
+ * a small pseudo-random amount. With opt.painted, only sides whose midpoint passes the test move.
+ */
+export function fuzzyRing(points: Pt[], opt: NonNullable<ModelLayerContext['fuzzy']>): Pt[] {
+  const n = points.length;
+  if (n < 3) return points;
+  let area2 = 0;
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  const ccw = area2 >= 0 ? 1 : -1;
+  const spacing = Math.max(0.2, opt.pointDist);
+  const thick = Math.max(0, opt.thickness);
+  if (thick <= 0) return points;
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+    const active = !opt.painted || opt.painted(a[0], a[1], b[0], b[1]);
+    if (!active) {
+      out.push(b);
+      continue;
+    }
+    // Outward normal: right of the edge for a counter-clockwise polygon.
+    let nx = (dy / len) * ccw;
+    let ny = (-dx / len) * ccw;
+    // A hole ring can have either winding. Use the material cross-section itself:
+    // the side with material is inward, so flip the normal when the probe lands in material.
+    if (opt.material) {
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2;
+      const probe = opt.probe ?? 0.4;
+      if (opt.material(mx + nx * probe, my + ny * probe)) {
+        nx = -nx;
+        ny = -ny;
+      }
+    }
+    const steps = Math.max(1, Math.ceil(len / spacing));
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const x = a[0] + dx * t;
+      const y = a[1] + dy * t;
+      const amp = thick * (0.3 + 0.7 * fuzzyNoise(x, y, opt.seed));
+      out.push([x + nx * amp, y + ny * amp]);
+    }
+  }
+  return out.length >= 3 ? out : points;
+}
+
+/**
+ * Flow multiplier for each segment of an outer wall ring with a scarf seam: the flow eases in
+ * over the first scarfLength mm and eases out over the last scarfLength mm, meeting at the seam.
+ */
+function scarfFlows(points: Pt[], scarfLength: number): number[] | undefined {
+  const n = points.length;
+  let total = 0;
+  const lens: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    lens.push(len);
+    total += len;
+  }
+  if (total < 1e-6) return undefined;
+  const ramp = Math.min(scarfLength, total / 3);
+  const out: number[] = [];
+  let at = 0;
+  for (let i = 0; i < n; i++) {
+    const mid = at + lens[i] / 2;
+    at += lens[i];
+    let f = 1;
+    if (mid < ramp) f = 0.2 + 0.8 * (mid / ramp);
+    else if (mid > total - ramp) f = 0.2 + 0.8 * ((total - mid) / ramp);
+    out.push(Math.max(0.1, Math.min(1, f)));
+  }
+  return out;
+}
+
+/** Enlarge a hole contour (a loop inside another loop) by delta radius, for polyhole correction. */
+function adjustSmallHole(polys: Pt[][], index: number, delta: number): Pt[] {
+  const poly = polys[index];
+  if (poly.length < 3 || delta <= 0) return poly;
+  const [px, py] = poly[0];
+  let isHole = false;
+  for (let j = 0; j < polys.length; j++) {
+    if (j !== index && pointInPolygons([polys[j]], px, py)) {
+      isHole = true;
+      break;
+    }
+  }
+  if (!isHole) return poly;
+  let area2 = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const cr = a[0] * b[1] - b[0] * a[1];
+    area2 += cr;
+    cx += (a[0] + b[0]) * cr;
+    cy += (a[1] + b[1]) * cr;
+  }
+  if (Math.abs(area2) < 1e-9) return poly;
+  cx /= 3 * area2;
+  cy /= 3 * area2;
+  const radius = Math.sqrt(Math.abs(area2) / (2 * Math.PI));
+  if (radius > 8) return poly;
+  const k = (radius + delta) / radius;
+  return poly.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k] as Pt);
+}
+
 function pushWallRing(
   buckets: PathBuckets,
   pts: Pt[],
@@ -277,13 +442,33 @@ function pushWallRing(
   lw: number,
   paint: LayerPaint | undefined,
   air?: AirCtx,
+  seamAnchors?: Pt[],
+  width?: number,
+  scarf?: { length: number },
 ): void {
+  const anchored = pts.length >= 3 && seamAnchors && seamAnchors.length > 0;
+  const startRing = anchored ? rotateToSeam(pts, seamAnchors as Pt[]) : pts;
+  const wallStyle: PathStyle = width !== undefined && Math.abs(width - lw) > 1e-6 ? { width } : {};
   if (!paint) {
-    pushRing(buckets, 'Wall-Outer', pts, speed, alignedSeam, lw, {}, air);
+    const ring = anchored ? startRing : alignedSeam ? rotateAligned(pts) : pts;
+    if (pts.length < 3 || polylineLength(pts, true) <= lw * 0.6) return;
+    const scarfLen = scarf && scarf.length > 0 ? scarf.length : 0;
+    const total = polylineLength(ring, true);
+    const path = {
+      feature: 'Wall-Outer' as const,
+      points: ring,
+      closed: true,
+      ...pathSpeed(speed, ring, true, air),
+      ...wallStyle,
+      ...(anchored || scarfLen > 0 ? { seamLocked: true } : {}),
+    };
+    let segFlow: number[] | undefined;
+    if (scarfLen > 0 && total > lw * 2) segFlow = scarfFlows(ring, scarfLen);
+    buckets['Wall-Outer'].push(segFlow ? { ...path, segFlow } : path);
     return;
   }
   if (pts.length < 3 || polylineLength(pts, true) <= lw * 0.6) return;
-  const ring = alignedSeam ? rotateAligned(pts) : pts;
+  const ring = anchored ? startRing : alignedSeam ? rotateAligned(pts) : pts;
   const n = ring.length;
   const colors: (string | null)[] = new Array(n);
   let allSame = true;
@@ -300,6 +485,8 @@ function pushWallRing(
       closed: true,
       ...pathSpeed(speed, ring, true, air),
       ...styleFor(paint, colors[0]),
+      ...wallStyle,
+      ...(anchored ? { seamLocked: true } : {}),
     });
     return;
   }
@@ -327,6 +514,7 @@ function pushWallRing(
         closed: false,
         ...pathSpeed(speed, run, false, air),
         ...styleFor(paint, c),
+        ...wallStyle,
       });
     }
     i = j;
@@ -374,32 +562,7 @@ export function addBrimPaths(
 
 // ---- Supports: sparse grid, dense on the top interface layers. ----
 
-export function addSupportPaths(
-  buckets: PathBuckets,
-  region: CrossSection,
-  dense: boolean,
-  s: PrintSettings,
-  lw: number,
-  speed: number,
-): void {
-  if (s.supportStyle === 'tree') {
-    addTreeSupportPaths(buckets, region, dense, s, lw, speed);
-    return;
-  }
-  const spacing = dense ? lw : lw / Math.max(0.05, s.supportDensity / 100);
-  const lineSpeed = dense ? Math.min(s.supportInterfaceSpeed, speed) : speed;
-  const polys = crossSectionPolygons(region);
-  for (const angle of [0, 90]) {
-    for (const [a, b] of scanlineSegments(polys, spacing, angle)) {
-      buckets.Support.push({ feature: 'Support', points: [a, b], closed: false, speed: lineSpeed });
-    }
-  }
-}
-
-/**
- * Tree support paths: two round walls along the branch region. Interface layers fill the
- * whole branch with dense rings, so the branch top is solid under the overhang.
- */
+/** Tree support paths: two round walls along the branch region. Interface layers fill the region. */
 function addTreeSupportPaths(
   buckets: PathBuckets,
   region: CrossSection,
@@ -423,6 +586,97 @@ function addTreeSupportPaths(
   }
 }
 
+export function addSupportPaths(
+  buckets: PathBuckets,
+  region: CrossSection,
+  dense: boolean,
+  s: PrintSettings,
+  lw: number,
+  speed: number,
+  layerIndex = 0,
+): void {
+  const style = s.supportStyle;
+  const lineSpeed = dense ? Math.min(s.supportInterfaceSpeed, speed) : speed;
+  const polys = crossSectionPolygons(region);
+  if (dense) {
+    // Dense interface layers use the interface pattern for every support style.
+    if (s.supportInterfacePattern === 'concentric') {
+      for (let k = 0; k < 80; k++) {
+        const ring = region.offset(-(k + 0.5) * lw, 'Round');
+        if (ring.isEmpty() || ring.area() <= 1e-4) {
+          ring.delete();
+          break;
+        }
+        for (const poly of crossSectionPolygons(ring)) {
+          pushRing(buckets, 'Support', poly, lineSpeed, false, lw);
+        }
+        ring.delete();
+      }
+      return;
+    }
+    const angles = s.supportInterfacePattern === 'grid' ? [0, 90] : [(layerIndex % 2) * 90];
+    for (const angle of angles) {
+      for (const [a, b] of scanlineSegments(polys, lw, angle)) {
+        buckets.Support.push({ feature: 'Support', points: [a, b], closed: false, speed: lineSpeed });
+      }
+    }
+    return;
+  }
+  if (style === 'organic') {
+    // Round branch walls along the tree region.
+    addTreeSupportPaths(buckets, region, false, s, lw, speed);
+    return;
+  }
+  const spacing = lw / Math.max(0.05, s.supportDensity / 100);
+  if (style === 'tree') {
+    // A single branch outline plus a coarse cross lattice inside the tree region.
+    for (const poly of polys) pushRing(buckets, 'Support', poly, lineSpeed, false, lw);
+    for (const angle of [0, 90]) {
+      for (const [a, b] of scanlineSegments(polys, spacing, angle)) {
+        buckets.Support.push({ feature: 'Support', points: [a, b], closed: false, speed: lineSpeed });
+      }
+    }
+    return;
+  }
+  if (style === 'snug') {
+    // A support wall hugs the region outline; sparse lines fill the inside.
+    for (const poly of polys) pushRing(buckets, 'Support', poly, lineSpeed, false, lw);
+  }
+  if (style === 'hybrid') addTreeSupportPaths(buckets, region, false, s, lw, speed);
+  // Grid and hybrid use two crossing directions; normal uses one direction per layer.
+  const angles = style === 'normal' ? [(layerIndex % 2) * 90] : [0, 90];
+  for (const angle of angles) {
+    for (const [a, b] of scanlineSegments(polys, spacing, angle)) {
+      buckets.Support.push({ feature: 'Support', points: [a, b], closed: false, speed: lineSpeed });
+    }
+  }
+}
+
+/** Raft layers: dense base lines under the model footprint. The footprint is already expanded. */
+export function addRaftPaths(
+  buckets: PathBuckets,
+  footprint: CrossSection,
+  layerIndex: number,
+  layers: number,
+  s: PrintSettings,
+  lw: number,
+  alignedSeam: boolean,
+): void {
+  const polys = crossSectionPolygons(footprint);
+  const spacing = lw;
+  const isInterface = layerIndex === layers - 1;
+  const angles = isInterface ? [45] : layerIndex % 2 === 0 ? [0] : [90];
+  for (const angle of angles) {
+    for (const [a, b] of scanlineSegments(polys, spacing, angle)) {
+      buckets.Raft.push({ feature: 'Raft', points: [a, b], closed: false, speed: Math.min(s.firstLayerSpeed, s.supportSpeed) });
+    }
+  }
+  // Outline loop on every raft layer keeps the pad edge clean.
+  for (const poly of polys) {
+    pushRing(buckets, 'Raft', poly, Math.min(s.firstLayerSpeed, s.supportSpeed), alignedSeam, lw);
+  }
+}
+
 // ---- Model: walls, gap fill and infill for one object on one layer. ----
 
 export interface ModelLayerContext {
@@ -430,6 +684,13 @@ export interface ModelLayerContext {
   isSolid: boolean;
   lw: number;
   perimeters: number;
+  wallGenerator?: WallGenerator;
+  preciseWalls?: boolean;
+  /** Outer wall extrusion width when precise walls are on (mm). */
+  outerWidth?: number;
+  /** Polyhole correction: enlarge small hole contours by this radius (mm). */
+  polyhole?: { compensation: number };
+  scarf?: { length: number };
   gapFill: boolean;
   density: number;
   infillPattern: InfillPattern;
@@ -453,27 +714,82 @@ export interface ModelLayerContext {
   topSurface?: boolean;
   /** Print top solid lines in one direction and keep their scan order. */
   monotonicTop?: boolean;
+  /** Plate X/Y points where seams should start (seam paint). */
+  seamAnchors?: Pt[];
+  /** Fuzzy skin: random outward bumps on outer walls. Painted limits the bumps to painted sides. */
+  fuzzy?: {
+    thickness: number;
+    pointDist: number;
+    seed: number;
+    painted?: (x1: number, y1: number, x2: number, y2: number) => boolean;
+    /** True when the point is inside the layer's material. Used to point bumps away from it. */
+    material?: (x: number, y: number) => boolean;
+    /** Distance from the outer wall center line to probe for material. */
+    probe?: number;
+  };
 }
 
 export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: ModelLayerContext): void {
   const { lw, perimeters, density, alignedSeam } = ctx;
   const baseStyle = styleFor(ctx.paint, null);
+  const csPolys = ctx.fuzzy ? crossSectionPolygons(cs) : null;
+  const fuzzyOpt =
+    ctx.fuzzy && csPolys
+      ? { ...ctx.fuzzy, material: (x: number, y: number) => pointInPolygons(csPolys, x, y), probe: lw * 0.5 + 0.15 }
+      : ctx.fuzzy;
+
+  // Variable-width walls (Arachne style): when a section is thinner than the set
+  // number of walls, use fewer, wider or narrower walls that fill the section.
+  let wallCount = perimeters;
+  let wallWidth = lw;
+  if (ctx.wallGenerator === 'arachne' && perimeters > 0) {
+    const allPolys = crossSectionPolygons(cs);
+    const perim = polygonsPerimeter(allPolys);
+    const avg = perim > 1e-6 ? (2 * cs.area()) / perim : perimeters * lw;
+    if (avg > 1e-6 && avg < perimeters * lw) {
+      wallCount = Math.max(1, Math.min(perimeters, Math.floor(avg / lw + 0.15)));
+      wallWidth = Math.max(0.5 * lw, Math.min(2.5 * lw, avg / wallCount));
+    }
+  }
+  const outerW = ctx.preciseWalls && ctx.outerWidth !== undefined ? ctx.outerWidth : wallWidth;
+  const innerStyle: PathStyle = Math.abs(wallWidth - lw) > 1e-6 ? { ...baseStyle, width: wallWidth } : baseStyle;
 
   // Walls: k = 0 is the outer wall.
-  for (let k = perimeters - 1; k >= 0; k--) {
-    const inset = (k + 0.5) * lw;
+  for (let k = wallCount - 1; k >= 0; k--) {
+    const inset = k === 0 ? outerW / 2 : outerW + (k - 0.5) * wallWidth;
     const ring = cs.offset(-inset, 'Miter', 2);
     const feature: Feature = k === 0 ? 'Wall-Outer' : 'Wall-Inner';
     const ringSpeed = k === 0 ? (ctx.outerWallSpeed ?? ctx.wallSpeed) : ctx.wallSpeed;
-    for (const poly of crossSectionPolygons(ring)) {
-      if (k === 0) pushWallRing(buckets, poly, ringSpeed, alignedSeam, lw, ctx.paint, ctx);
-      else pushRing(buckets, feature, poly, ringSpeed, alignedSeam, lw, baseStyle, ctx);
+    const ringPolys = crossSectionPolygons(ring);
+    for (let pi = 0; pi < ringPolys.length; pi++) {
+      let poly = ringPolys[pi];
+      if (ctx.polyhole && ctx.polyhole.compensation > 0) {
+        poly = adjustSmallHole(ringPolys, pi, ctx.polyhole.compensation);
+      }
+      if (k === 0) {
+        const outer = fuzzyOpt ? fuzzyRing(poly, fuzzyOpt) : poly;
+        pushWallRing(
+          buckets,
+          outer,
+          ringSpeed,
+          alignedSeam,
+          lw,
+          ctx.paint,
+          ctx,
+          ctx.seamAnchors,
+          Math.abs(outerW - lw) > 1e-6 ? outerW : undefined,
+          ctx.scarf,
+        );
+      } else {
+        pushRing(buckets, feature, poly, ringSpeed, alignedSeam, lw, innerStyle, ctx);
+      }
     }
     ring.delete();
   }
 
   // Region available for infill: inside all walls.
-  const inner = cs.offset(-perimeters * lw, 'Miter', 2);
+  const wallReserve = wallCount > 0 ? outerW + (wallCount - 1) * wallWidth : 0;
+  const inner = cs.offset(-wallReserve, 'Miter', 2);
   if (inner.area() > 1e-3) {
     // Gap fill: thin walls are the parts of the inner region that vanish in
     // a small open (shrink by r, then grow by r again). Normal infill would

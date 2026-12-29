@@ -10,6 +10,8 @@
     "package": "bun run scripts/package.ts",
     "start": "bun run scripts/start.ts",
     "smoke": "bun run scripts/smoke.ts",
+    "ui-check": "bun run scripts/ui-check.ts",
+    "batch": "bun run scripts/batch.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

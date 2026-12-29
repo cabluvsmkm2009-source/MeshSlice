@@ -16,12 +16,14 @@ import { SIM_OFF, type AppState, type DirectFeature, type SceneObject } from './
 
 /** Clears toolpaths when the plate or the settings change, so old output cannot be shown or exported. */
 export function staleSlice(st: AppState): Partial<AppState> {
-  if (!st.preview && !st.gcode && !st.sliceStats) return {};
+  const hasResin = !!st.resinJob;
+  if (!st.preview && !st.gcode && !st.sliceStats && !hasResin) return {};
   return {
     preview: null,
     previewLayer: 0,
     ...SIM_OFF,
     gcode: null,
+    resinJob: null,
     sliceStats: null,
     sliceSource: null,
     mode: st.mode === 'preview' ? 'model' : st.mode,
@@ -36,7 +38,7 @@ export function pickExportModels(
   st: Pick<AppState, 'objects' | 'selectedIds'>,
   requireSelection: boolean,
 ): { list: SceneObject[]; chosen: SceneObject[]; error?: string } {
-  const models = st.objects.filter((o) => !o.blocker && o.visible);
+  const models = st.objects.filter((o) => !o.blocker && !o.negative && !o.modifier && o.visible);
   const anySelected = st.objects.some((o) => st.selectedIds.includes(o.id));
   if (requireSelection || anySelected) {
     const chosen = models.filter((o) => st.selectedIds.includes(o.id));
@@ -52,7 +54,7 @@ export function pickExportModels(
     return { list: chosen, chosen };
   }
   if (models.length === 0) {
-    const hidden = st.objects.some((o) => !o.blocker && !o.visible);
+    const hidden = st.objects.some((o) => !o.blocker && !o.negative && !o.modifier && !o.visible);
     return {
       list: [],
       chosen: [],
@@ -108,6 +110,8 @@ export function sceneObjectFrom3mf(o: ThreeMfObject, solid: { manifold: Manifold
       .filter((g) => g.positions.length > 0);
     if (supportPaint.length) obj.supportPaint = supportPaint;
   }
+  if (o.role === 'negative') obj.negative = true;
+  else if (o.role === 'modifier') obj.modifier = true;
   return obj;
 }
 

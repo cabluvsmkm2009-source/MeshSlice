@@ -42,9 +42,12 @@ export function EngineGroup({ active }: { active: boolean }) {
             blockers, and shows the result in Preview. The program needs its printer profile set up once.
           </p>
           <p className="muted small">
-            Not every MeshSlice Studio setting transfers: the prime tower, ironing, monotonic top fill, tree support style, adaptive
-            layers, variable layer height and height range modifiers apply to the built-in engine only. A slice with any of them
-            shows a warning. Check those settings in {SLICER_NAMES[s.engine]} before you print.
+            Support styles, interface pattern, placement, raft, wall generator, scarf seam, precise walls and per-extruder
+            temperature, flow and retraction lengths transfer to the external profiles. Adaptive layers and variable layer bands
+            use the lowest layer height in the external slicer. Ironing, monotonic top fill, fuzzy skin, seam and fuzzy paint,
+            negative and modifier parts and height range modifiers stay with the built-in engine. Purge, ooze, IDEX, IQEX and
+            belt printers depend on the printer profile in {SLICER_NAMES[s.engine]}. Windows and Linux downloaded engines are
+            not tested on this computer.
           </p>
           <SlicerDownload engine={s.engine} busy={busy} />
           <button className="btn" onClick={() => detect()} disabled={busy}>

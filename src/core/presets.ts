@@ -29,7 +29,7 @@ export interface MaterialPreset {
 }
 
 /** Last column: a G-code flavor when it is not Marlin. This list is filament printers only. */
-type PrinterRow = [id: string, name: string, group: string, bedX: number, bedY: number, bedZ: number, option?: 'klipper' | 'reprap'];
+type PrinterRow = [id: string, name: string, group: string, bedX: number, bedY: number, bedZ: number, option?: 'klipper' | 'reprap' | 'resin'];
 
 /**
  * Brands whose printers do not take a plain MeshSlice G-code file from this app.
@@ -46,8 +46,8 @@ const PROPRIETARY_NOTES: Record<string, string> = {
  * 3dprinterlist.com plate list (Nov 2026; most rows there are marked manufacturer spec, verify).
  * Voron presets and the stock Klipper printers (Creality K1/K2/V3 KE, Elegoo Neptune 4, QIDI, Sovol SV07/SV08,
  * FLSun, FlashForge 5M/AD5X, Artillery X4 Plus) use Klipper, the Ender-3 preset uses RepRap, all others Marlin.
- * MeshSlice makes filament (FDM) G-code only. Resin printers are not listed: a resin printer needs
- * resin slicing and job files (for example PrusaSlicer with an SLA printer profile), not FDM G-code.
+ * Filament rows make FDM G-code. Resin rows (option 'resin') switch on the built-in resin mask slicer,
+ * which makes a generic ZIP of PNG layer masks and a manifest, not encrypted printer formats.
  * Printers are sorted by brand, A to Z (the generic bed stays first).
  */
 const PRINTER_ROWS: PrinterRow[] = [
@@ -190,8 +190,11 @@ const PRINTER_ROWS: PrinterRow[] = [
  * Prusa presets also use their own end G-code.
  */
 function printerPreset([id, name, group, bedX, bedY, bedZ, option]: PrinterRow): PrinterPreset {
+  const isResin = option === 'resin';
   const flavor: GcodeFlavor = option === 'klipper' || option === 'reprap' ? option : 'marlin';
-  const note = PROPRIETARY_NOTES[group] ?? PRUSA_PRESET_NOTES[id];
+  const note = isResin
+    ? 'Resin printer: the built-in resin slicer makes a generic mask job (.resin.zip) with 1-bit PNG layers and manifest.json. Encrypted printer files (CTB, PWMA, VS3) and resin support tips are not supported. Set layer height, exposure and pixel size in Resin.'
+    : PROPRIETARY_NOTES[group] ?? PRUSA_PRESET_NOTES[id];
   // Klipper printers show it in the name (Voron rows already say Klipper), so a search for "klipper" lists them all.
   const shownName = flavor === 'klipper' && !name.includes('(Klipper)')
     ? name.replace(' (round bed)', ' (Klipper, round bed)') + (name.includes('(round bed)') ? '' : ' (Klipper)')
@@ -199,11 +202,12 @@ function printerPreset([id, name, group, bedX, bedY, bedZ, option]: PrinterRow):
   return {
     id,
     label: `${shownName} ${bedX} × ${bedY} × ${bedZ}`,
-    group: 'Filament',
+    group: isResin ? 'Resin' : 'Filament',
     brand: group,
     ...(note ? { note } : {}),
     patch: {
       bedX, bedY, bedZ, nozzle: 0.4, filamentDiameter: 1.75,
+      printerType: isResin ? 'resin' : 'fdm',
       flavor,
       startGcode: START_TEMPLATES[id] ?? FLAVOR_START_GCODE[flavor],
       endGcode: PRUSA_END_GCODE[id] ?? FLAVOR_END_GCODE[flavor],
@@ -216,15 +220,23 @@ function sortRowsByBrand(rows: PrinterRow[]): PrinterRow[] {
   return [...rows].sort((a, b) => a[2].toLowerCase().localeCompare(b[2].toLowerCase()));
 }
 
-// The default Generic bed stays first; the other filament brands follow A to Z.
+/** Resin printer beds. Applying one switches Printer type to Resin (mask job). */
+const RESIN_ROWS: PrinterRow[] = [
+  ['prusa-sl1s', 'Prusa SL1S SPEED (resin)', 'Prusa', 127, 80, 150, 'resin'],
+  ['elegoo-mars-4-9k', 'Elegoo Mars 4 9K (resin)', 'Elegoo', 218, 123, 220, 'resin'],
+  ['elegoo-saturn-4-ultra', 'Elegoo Saturn 4 Ultra (resin)', 'Elegoo', 218, 123, 220, 'resin'],
+  ['anycubic-photon-mono-m7', 'Anycubic Photon Mono M7 (resin)', 'Anycubic', 223, 126, 230, 'resin'],
+  ['creality-halot-mage-pro', 'Creality HALOT-MAGE PRO (resin)', 'Creality', 228, 128, 230, 'resin'],
+];
+// The default Generic bed stays first; the other brands (filament and resin) follow A to Z.
 const GENERIC_ROW: PrinterRow[] = PRINTER_ROWS.filter((r) => r[0] === 'generic-220');
-const FILAMENT_ROWS: PrinterRow[] = [
+const SORTED_ROWS: PrinterRow[] = [
   ...GENERIC_ROW,
-  ...sortRowsByBrand(PRINTER_ROWS.filter((r) => r[0] !== 'generic-220')),
+  ...sortRowsByBrand([...PRINTER_ROWS.filter((r) => r[0] !== 'generic-220'), ...RESIN_ROWS]),
 ];
 
 /** Common filament printer beds. Applying a preset fills in the printer fields and G-code. */
-export const PRINTER_PRESETS: PrinterPreset[] = FILAMENT_ROWS.map(printerPreset);
+export const PRINTER_PRESETS: PrinterPreset[] = SORTED_ROWS.map(printerPreset);
 
 /** Common filaments. Applying a preset fills in the material fields. */
 export const MATERIAL_PRESETS: MaterialPreset[] = [

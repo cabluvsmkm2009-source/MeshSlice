@@ -20,6 +20,10 @@ import type {
   PrinterAction,
   PrinterActionResult,
   PrinterConfig,
+  PrinterControl,
+  LibraryListResult,
+  LibraryReadResult,
+  LibrarySaveResult,
   PrintOutcomeInput,
   PrintOutcomeListResult,
   PrintOutcomeSaveResult,
@@ -39,7 +43,10 @@ import { downloadSlicer, slicerDownloadInfo } from './slicer-download';
 import { deleteFont, readFont, saveFont } from './fonts';
 import { parseStepInMain, setStepWasmPath } from './step';
 import { detectOpenScad, renderOpenScad } from './openscad';
-import { fetchPrinterStatus, fetchPrinterWebcam, printGcode, runPrinterAction, testPrinter } from './printer';
+import { fetchPrinterStatus, fetchPrinterWebcam, printGcode, runPrinterAction, runPrinterControl, testPrinter } from './printer';
+import { PrinterPushHub } from './printer-push';
+import { deleteLibraryFile, listLibrary, readLibraryFile, saveLibraryFile } from './library';
+import { decodeProjectFile, encodeProjectFile } from '../src/shared/projectCodec';
 import { listObicoPrinters, runObicoAction, testObico } from './obico';
 import { listSpoolmanSpools, testSpoolman, useSpoolman } from './spoolman';
 import {
@@ -359,6 +366,20 @@ function registerIpc(): void {
     return readOpenedFiles(res.filePaths);
   });
 
+  ipcMain.handle('dialog:openGcode', async (): Promise<OpenedFile[]> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await dialog.showOpenDialog(win ?? undefined!, {
+      title: 'Open G-code',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'G-code', extensions: ['gcode', 'gco', 'g'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    });
+    if (res.canceled) return [];
+    return readOpenedFiles(res.filePaths);
+  });
+
   ipcMain.handle('dialog:openSvg', async (): Promise<OpenedFile[]> => {
     const win = BrowserWindow.getFocusedWindow();
     const res = await dialog.showOpenDialog(win ?? undefined!, {
@@ -395,11 +416,11 @@ function registerIpc(): void {
 
   ipcMain.handle(
     'dialog:saveBinary',
-    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc'): Promise<string | null> => {
+    async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'nc' | 'zip'): Promise<string | null> => {
       const win = BrowserWindow.getFocusedWindow();
       const ext = kind === 'step' ? 'step' : kind;
-      const label = ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : 'CAM G-code';
-      const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj|step|stp|svg|nc|gcode)$/i, '') || 'plate';
+      const label = ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : ext === 'zip' ? 'Resin job ZIP' : 'CAM G-code';
+      const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj|step|stp|svg|nc|gcode|zip)$/i, '') || 'plate';
       const res = await dialog.showSaveDialog(win ?? undefined!, {
         title: `Export ${label}`,
         defaultPath: `${base}.${ext}`,
@@ -478,7 +499,8 @@ function registerIpc(): void {
       filters: [{ name: 'MeshSlice Studio project', extensions: ['meshslice'] }],
     });
     if (res.canceled || !res.filePath) return null;
-    await fs.writeFile(res.filePath, content, 'utf8');
+    // Gzip compression keeps large projects with base64 meshes smaller on disk.
+    await fs.writeFile(res.filePath, Buffer.from(encodeProjectFile(content)));
     await rememberProject(app.getPath('userData'), res.filePath);
     return res.filePath;
   });
@@ -492,7 +514,12 @@ function registerIpc(): void {
     });
     if (res.canceled || res.filePaths.length === 0) return null;
     const file = res.filePaths[0];
-    const content = await fs.readFile(file, 'utf8');
+    let content: string;
+    try {
+      content = decodeProjectFile(new Uint8Array(await fs.readFile(file)));
+    } catch {
+      throw new Error('The project file could not be read. It is not valid MeshSlice project data.');
+    }
     await rememberProject(app.getPath('userData'), file);
     return { name: path.basename(file), path: file, content };
   });
@@ -502,7 +529,12 @@ function registerIpc(): void {
     if (!(await isKnownProject(app.getPath('userData'), filePath))) {
       throw new Error('MeshSlice Studio opens recent projects only after you pick them once in the Open dialog. Use Open to find the file.');
     }
-    const content = await fs.readFile(filePath, 'utf8');
+    let content: string;
+    try {
+      content = decodeProjectFile(new Uint8Array(await fs.readFile(filePath)));
+    } catch {
+      throw new Error('The project file could not be read. It is not valid MeshSlice project data.');
+    }
     return { name: path.basename(filePath), path: filePath, content };
   });
 
@@ -671,6 +703,48 @@ function registerIpc(): void {
       return runPrinterAction(cfg, action);
     },
   );
+
+  ipcMain.handle(
+    'printer:control',
+    async (_e, cfg: PrinterConfig, control: PrinterControl): Promise<PrinterActionResult> =>
+      runPrinterControl(cfg, control),
+  );
+
+  // ---- Moonraker WebSocket push, print library and G-code files ----
+
+  const pushHub = new PrinterPushHub((event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('printer:push', event);
+  });
+  ipcMain.on('printer:pushWatch', (_e, printers: PrinterConfig[]) => {
+    pushHub.sync(Array.isArray(printers) ? printers : []);
+  });
+  app.on('before-quit', () => pushHub.stop());
+
+  const libraryDir = path.join(app.getPath('userData'), 'library');
+  ipcMain.handle(
+    'library:save',
+    async (
+      _e,
+      name: string,
+      gcode: string,
+      grams: number | null,
+      cost: number | null,
+      protectIds?: string[],
+    ): Promise<LibrarySaveResult> => {
+      if (typeof gcode !== 'string' || !gcode) return { ok: false, error: 'There is no G-code to save.' };
+      return saveLibraryFile(
+        libraryDir,
+        String(name ?? 'print.gcode'),
+        gcode,
+        typeof grams === 'number' ? grams : null,
+        typeof cost === 'number' ? cost : null,
+        Array.isArray(protectIds) ? protectIds.map(String) : [],
+      );
+    },
+  );
+  ipcMain.handle('library:list', async (): Promise<LibraryListResult> => listLibrary(libraryDir));
+  ipcMain.handle('library:read', async (_e, id: string): Promise<LibraryReadResult> => readLibraryFile(libraryDir, String(id ?? '')));
+  ipcMain.handle('library:delete', async (_e, id: string): Promise<void> => deleteLibraryFile(libraryDir, String(id ?? '')));
 
   // ---- Obico (optional failure detection link) ----
 

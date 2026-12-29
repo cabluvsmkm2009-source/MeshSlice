@@ -1,5 +1,5 @@
 import { useStore } from '../../store';
-import { INFILL_PATTERNS, type InfillPattern, type SeamPosition, type WallOrder } from '../../../core/types';
+import { INFILL_PATTERNS, WALL_GENERATORS, type InfillPattern, type SeamPosition, type WallGenerator, type WallOrder } from '../../../core/types';
 import { Check, Group, Num, Select } from './controls';
 
 export function TempGroup({ active }: { active: boolean }) {
@@ -134,6 +134,7 @@ export function QualityGroup({ active }: { active: boolean }) {
 
 export function WallsGroup({ active }: { active: boolean }) {
   const s = useStore((st) => st.settings);
+  const paintedFuzzy = useStore((st) => st.objects.some((o) => (o.fuzzyPaint?.length ?? 0) > 0));
   const set = useStore((st) => st.setSettings);
   return (
     <Group title="Walls and solid layers" active={active}>
@@ -149,6 +150,13 @@ export function WallsGroup({ active }: { active: boolean }) {
         ]}
         onChange={(v) => set({ wallOrder: v })}
       />
+      <Select<WallGenerator>
+        label="Wall generator"
+        value={s.wallGenerator}
+        options={WALL_GENERATORS}
+        onChange={(v) => set({ wallGenerator: v })}
+      />
+      <Check label="Precise walls" value={s.preciseWalls} onChange={(v) => set({ preciseWalls: v })} />
       <Select<SeamPosition>
         label="Seam"
         value={s.seamPosition}
@@ -159,16 +167,36 @@ export function WallsGroup({ active }: { active: boolean }) {
         ]}
         onChange={(v) => set({ seamPosition: v })}
       />
+      <Check label="Scarf seam" value={s.scarfSeam} onChange={(v) => set({ scarfSeam: v })} />
+      {s.scarfSeam && (
+        <Num label="Scarf length" value={s.scarfLength} min={0} max={50} step={0.5} unit="mm" onChange={(v) => set({ scarfLength: v })} />
+      )}
+      <Check label="Polyhole correction" value={s.polyholeCorrection} onChange={(v) => set({ polyholeCorrection: v })} />
+      {s.polyholeCorrection && (
+        <Num label="Hole expansion" value={s.polyholeCompensation} min={0} max={1} step={0.01} unit="mm" onChange={(v) => set({ polyholeCompensation: v })} />
+      )}
       <Check label="Fill thin gaps" value={s.gapFill} onChange={(v) => set({ gapFill: v })} />
       <Check label="Monotonic top surface" value={s.monotonicTop} onChange={(v) => set({ monotonicTop: v })} />
       <Check label="Ironing" value={s.ironing} onChange={(v) => set({ ironing: v })} />
       <Num label="Ironing flow" value={s.ironingFlow} min={0} max={100} step={5} unit="%" onChange={(v) => set({ ironingFlow: v })} />
       <Num label="Ironing speed" value={s.ironingSpeed} min={5} max={600} step={5} unit="mm/s" onChange={(v) => set({ ironingSpeed: v })} />
       <Num label="Ironing spacing" value={s.ironingSpacing} min={0.02} max={1} step={0.02} unit="mm" onChange={(v) => set({ ironingSpacing: v })} />
+      <Check label="Fuzzy skin" value={s.fuzzySkin} onChange={(v) => set({ fuzzySkin: v })} />
+      {(s.fuzzySkin || paintedFuzzy) && (
+        <>
+          <Num label="Fuzzy thickness" value={s.fuzzySkinThickness} min={0.01} max={5} step={0.05} unit="mm" onChange={(v) => set({ fuzzySkinThickness: v })} />
+          <Num label="Fuzzy point distance" value={s.fuzzySkinPointDist} min={0.1} max={10} step={0.1} unit="mm" onChange={(v) => set({ fuzzySkinPointDist: v })} />
+        </>
+      )}
       <p className="muted small">
-        Gap fill puts dense single lines in narrow walls where normal infill leaves holes. Monotonic top surface prints the top solid lines in one
+        <strong>Arachne</strong> walls change the wall count and width in thin sections so narrow walls fill solid;
+        Classic uses the set wall width. <strong>Precise walls</strong> print the outer wall at the nozzle width with
+        an exact outer inset. <strong>Scarf seam</strong> eases the outer wall flow in and out over the scarf length
+        at the seam. <strong>Polyhole correction</strong> moves small round hole walls outward by the hole expansion
+        (holes up to 8 mm radius). Gap fill puts dense single lines in narrow walls where normal infill leaves holes. Monotonic top surface prints the top solid lines in one
         direction and in scan order, so the nozzle does not go back over them. Ironing prints slow, low-flow lines over the top solid
-        layers to make the top surface smooth.
+        layers to make the top surface smooth. Fuzzy skin adds small random bumps to every outer wall, set by thickness and point distance.
+        Paint the Fuzzy skin brush on a model to add bumps only there, even when Fuzzy skin is off.
       </p>
     </Group>
   );

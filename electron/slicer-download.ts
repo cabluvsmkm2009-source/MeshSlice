@@ -26,9 +26,11 @@ export interface SlicerRelease {
 }
 
 /**
- * Pinned official releases. PrusaSlicer 2.9.x has no standalone Linux build
- * (only Flatpak), so Linux gets PrusaSlicer 2.8.1, the last release with a
- * Linux AppImage.
+ * Pinned official releases. PrusaSlicer 2.9.8 is the current stable release
+ * (3.0 is beta and is not pinned; set its path in Slicer settings to use it).
+ * PrusaSlicer 2.9.x has no standalone Linux build (only Flatpak), so Linux
+ * gets PrusaSlicer 2.8.1, the last release with a Linux AppImage. Windows and
+ * Linux downloads are not run in the macOS test environment.
  */
 const RELEASES: Record<string, Partial<Record<ExternalEngine, SlicerRelease>>> = {
   darwin: {
@@ -43,11 +45,11 @@ const RELEASES: Record<string, Partial<Record<ExternalEngine, SlicerRelease>>> =
     },
     prusaslicer: {
       engine: 'prusaslicer',
-      version: '2.9.6',
-      url: 'https://github.com/prusa3d/PrusaSlicer/releases/download/version_2.9.6/PrusaSlicer-2.9.6.dmg',
-      file: 'PrusaSlicer-2.9.6.dmg',
-      size: 142444072,
-      sha256: '94fd7b8a9f87c9631e1c71739b15b184fc5f4c0ceabd69072f1c78f229a4fe40',
+      version: '2.9.8',
+      url: 'https://github.com/prusa3d/PrusaSlicer/releases/download/version_2.9.8/PrusaSlicer-2.9.8.dmg',
+      file: 'PrusaSlicer-2.9.8.dmg',
+      size: 153916373,
+      sha256: '5197755e24f3f11d354b8920b95dbaed20049ad4cea70656d2a7f7e98171a2c3',
       kind: 'dmg',
     },
   },
@@ -63,11 +65,11 @@ const RELEASES: Record<string, Partial<Record<ExternalEngine, SlicerRelease>>> =
     },
     prusaslicer: {
       engine: 'prusaslicer',
-      version: '2.9.6',
-      url: 'https://github.com/prusa3d/PrusaSlicer/releases/download/version_2.9.6/PrusaSlicer-2.9.6.zip',
-      file: 'PrusaSlicer-2.9.6-win64.zip',
-      size: 106598059,
-      sha256: '5aaf22e42f95accecfa122d23a835911f289ecc2ff606db3e83d637ddcc0a209',
+      version: '2.9.8',
+      url: 'https://github.com/prusa3d/PrusaSlicer/releases/download/version_2.9.8/PrusaSlicer-2.9.8.zip',
+      file: 'PrusaSlicer-2.9.8-win64.zip',
+      size: 106606548,
+      sha256: '225b91c988d06b0d6a41baf3bbe213dd6c0b6d4d3513f2f693d564207d080246',
       kind: 'zip',
     },
   },
@@ -102,6 +104,8 @@ const EXE_PATHS: Record<string, Partial<Record<ExternalEngine, string[]>>> = {
   'win32-x64': {
     orca: ['orca-slicer.exe'],
     prusaslicer: [
+      'PrusaSlicer-2.9.8/prusa-slicer-console.exe',
+      'PrusaSlicer-2.9.8/prusa-slicer.exe',
       'PrusaSlicer-2.9.6/prusa-slicer-console.exe',
       'prusa-slicer-console.exe',
       'PrusaSlicer-2.9.6/prusa-slicer.exe',

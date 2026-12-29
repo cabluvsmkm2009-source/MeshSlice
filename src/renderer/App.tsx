@@ -6,6 +6,7 @@ import { TransformOverlay } from './components/TransformOverlay';
 import { RightPanel } from './components/RightPanel';
 import { PreviewPanel } from './components/PreviewPanel';
 import { PrintDialog } from './components/PrintDialog';
+import { FarmDialog } from './components/FarmDialog';
 import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { AboutDialog } from './components/AboutDialog';
@@ -15,6 +16,7 @@ import { SHAPE_LABELS } from './store';
 import { PAINT_SWATCHES, measureText } from './tool-options';
 import { GIZMO_MODES, ToolIcon } from './tool-icons';
 import { printStatusDetail, trayStatusOf } from './print-status';
+import { JOINT_STYLES, type JointStyle } from '../core/split';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
@@ -39,6 +41,12 @@ function ToolBar() {
   const applyDirectEdit = useStore((s) => s.applyDirectEdit);
   const clearDirectSelection = useStore((s) => s.clearDirectSelection);
   const setCutKeep = useStore((s) => s.setCutKeep);
+  const cutJoint = useStore((s) => s.cutJoint);
+  const setCutJoint = useStore((s) => s.setCutJoint);
+  const cutGap = useStore((s) => s.cutGap);
+  const setCutGap = useStore((s) => s.setCutGap);
+  const cutJointSize = useStore((s) => s.cutJointSize);
+  const setCutJointSize = useStore((s) => s.setCutJointSize);
   const sketchHeight = useStore((s) => s.sketchHeight);
   const setSketchHeight = useStore((s) => s.setSketchHeight);
   const directDist = useStore((s) => s.directDist);
@@ -513,6 +521,48 @@ function ToolBar() {
           </button>
         </div>
       )}
+      {isCut && cutKeep === 'both' && (
+        <>
+          <select
+            value={cutJoint}
+            onChange={(e) => setCutJoint(e.target.value as JointStyle)}
+            title="Connector on the cut faces: flat, pins, tabs, plug, dowel, snap or dovetail. Connectors need both halves."
+            aria-label="Cut connector"
+          >
+            {JOINT_STYLES.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.id === 'none' ? 'Flat cut' : j.label}
+              </option>
+            ))}
+          </select>
+          {cutJoint !== 'none' && (
+            <>
+              <input
+                type="number"
+                value={cutJointSize}
+                min={2}
+                max={20}
+                step={0.5}
+                style={{ width: 56 }}
+                title="Connector size in mm"
+                aria-label="Connector size in mm"
+                onChange={(e) => setCutJointSize(Number(e.target.value))}
+              />
+              <input
+                type="number"
+                value={cutGap}
+                min={0}
+                max={2}
+                step={0.05}
+                style={{ width: 52 }}
+                title="Gap around each connector in mm"
+                aria-label="Connector gap in mm"
+                onChange={(e) => setCutGap(Number(e.target.value))}
+              />
+            </>
+          )}
+        </>
+      )}
       <button className="btn primary" onClick={applyTool}>
         {isCut ? 'Apply cut' : isBlocker ? 'Add blocker' : 'Apply'}
       </button>
@@ -583,6 +633,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [printOpen, setPrintOpen] = useState(false);
+  const [farmOpen, setFarmOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const checkRecovery = useStore((s) => s.checkRecovery);
@@ -614,6 +665,8 @@ export default function App() {
         if (!st.downloadedUpdate && !st.updateDownloading && !st.updateChecking) void st.checkForUpdate(false);
       } else if (action === 'import') {
         void pickAndImportModels();
+      } else if (action === 'open-gcode') {
+        void st.openGcodeFile();
       } else if (action === 'open-project') {
         void st.openProject();
       } else if (action === 'save-project') {
@@ -749,6 +802,13 @@ export default function App() {
         )}
         <button
           className="btn"
+          onClick={() => setFarmOpen(true)}
+          title="All printers, queue, scheduling and G-code library"
+        >
+          Farm…
+        </button>
+        <button
+          className="btn"
           onClick={() => setPrintOpen(true)}
           disabled={busy}
           title="Connect a printer and send the sliced plate"
@@ -802,6 +862,7 @@ export default function App() {
       )}
 
       {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
+      {farmOpen && <FarmDialog onClose={() => setFarmOpen(false)} />}
       <RecoveryPrompt />
       <UpdatePrompt />
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}

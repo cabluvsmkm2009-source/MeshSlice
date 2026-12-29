@@ -3,97 +3,16 @@
 // Run: bun run smoke
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { connectCdp, electronArgs, freePort, poll, sleep, stopElectron } from './cdp';
 import { resolveElectron } from './electron-path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function fail(message: string): never {
   throw new Error(message);
-}
-
-/** Retry fn every 200 ms until it returns a truthy value or the time is out. */
-async function poll<T>(fn: () => Promise<T | undefined | false>, timeoutMs: number): Promise<T | undefined> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = await fn().catch(() => undefined);
-    if (value) return value;
-    await sleep(200);
-  }
-  return undefined;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-type EvalReply = {
-  result?: { value?: unknown };
-  exceptionDetails?: { text?: string; exception?: { description?: string } };
-};
-
-async function findPage(port: number): Promise<string | undefined> {
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/json`);
-    const targets = (await res.json()) as Array<{ type?: string; url?: string; webSocketDebuggerUrl?: string }>;
-    return targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !t.url?.startsWith('devtools:'))
-      ?.webSocketDebuggerUrl;
-  } catch {
-    return undefined; // The app is not ready to answer yet.
-  }
-}
-
-/** Join the first app page over the DevTools protocol, then retry until it answers. */
-async function connectCdp(port: number, timeoutMs: number) {
-  const wsUrl = await poll(() => findPage(port), timeoutMs);
-  if (!wsUrl) fail(`The app did not open a window in ${timeoutMs / 1000} s.`);
-
-  const ws = new WebSocket(wsUrl);
-  await new Promise<void>((resolve, reject) => {
-    ws.addEventListener('open', () => resolve(), { once: true });
-    ws.addEventListener('error', () => reject(new Error('Could not connect to the app DevTools port.')), { once: true });
-  });
-
-  let nextId = 1;
-  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>();
-  ws.addEventListener('message', (ev) => {
-    const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message?: string } };
-    const p = typeof msg.id === 'number' ? pending.get(msg.id) : undefined;
-    if (!p) return;
-    pending.delete(msg.id!);
-    if (msg.error) p.reject(new Error(msg.error.message ?? 'DevTools call failed.'));
-    else p.resolve(msg.result);
-  });
-
-  const send = (method: string, params: Record<string, unknown> = {}) =>
-    new Promise<unknown>((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-
-  const evaluate = async <T>(expression: string): Promise<T> => {
-    const reply = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })) as EvalReply;
-    if (reply.exceptionDetails) {
-      const text = reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text ?? 'Script error';
-      throw new Error(`App script failed: ${text}`);
-    }
-    return reply.result?.value as T;
-  };
-
-  return { evaluate, close: () => ws.close() };
 }
 
 type SliceResult = {
@@ -127,14 +46,7 @@ function report(ok: boolean, label: string, detail: string): void {
 async function stopApp(): Promise<void> {
   const proc = child;
   child = null;
-  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
-  const exited = new Promise<void>((resolve) => proc.once('close', () => resolve()));
-  proc.kill('SIGTERM');
-  const force = setTimeout(() => {
-    if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
-  }, 5000);
-  await exited;
-  clearTimeout(force);
+  await stopElectron(proc);
 }
 
 async function cleanup(): Promise<void> {
@@ -171,13 +83,7 @@ async function run(): Promise<void> {
   const port = await freePort();
   const electronPath = await resolveElectron();
   console.log('Starting the app...');
-  // Headless Linux (CI with Xvfb) has no sandbox permission or GPU. Use software WebGL.
-  const linuxFlags =
-    process.platform === 'linux'
-      ? ['--no-sandbox', '--disable-gpu', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']
-      : [];
-  const args = [...linuxFlags, '.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
-  child = spawn(electronPath, args, {
+  child = spawn(electronPath, electronArgs(port, userData), {
     cwd: root,
     stdio: ['ignore', 'ignore', 'pipe'],
   });

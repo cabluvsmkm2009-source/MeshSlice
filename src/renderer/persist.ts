@@ -3,7 +3,7 @@ import { MAX_RECENT_PRINTERS, type MaterialPreset, type PrinterPreset } from '..
 import { sanitizeSettings } from '../core/project';
 import type { FontFile, PrinterConfig } from '../shared/api';
 import { isFontExt, isFontId, MAX_FONT_NAME } from '../shared/fonts';
-import type { PrintJob } from '../shared/print';
+import type { PrintJob, QueueJob } from '../shared/print';
 
 /** Settings, presets, printers and recent projects kept between app starts. */
 export interface StoredState {
@@ -22,6 +22,10 @@ export interface StoredState {
   textFontId: string;
   filamentPricePerKg: number;
   printHistory: PrintJob[];
+  /** Jobs waiting in the print queue. Their G-code lives in the local print library. */
+  printQueue: QueueJob[];
+  /** Start queued jobs by themselves when a printer becomes idle. */
+  autoDispatch: boolean;
   /** Path of the OpenSCAD program ('' when not set). */
   openScadPath: string;
   /** Parameter overrides for OpenSCAD renders, for example "size=30; holes=4". */
@@ -34,7 +38,16 @@ export interface StoredState {
 
 const KEY = 'meshslice:state:v1';
 export const MAX_RECENT = 8;
-export const MAX_HISTORY = 30;
+export const MAX_HISTORY = 200;
+
+// Only true after a keychain read/save failure with old page tokens still in use.
+// It keeps those old page tokens from being dropped on the next unrelated save.
+let keepLegacyPageTokens = false;
+
+/** Keep old page tokens in page storage while a keychain migration failure is unresolved. */
+export function setLegacyTokenPageStorage(on: boolean): void {
+  keepLegacyPageTokens = on === true;
+}
 
 function cleanPresets<T extends { id: string; label: string; patch: Partial<PrintSettings> }>(raw: unknown): T[] {
   if (!Array.isArray(raw)) return [];
@@ -61,6 +74,8 @@ function cleanPrinters(raw: unknown): PrinterConfig[] {
     if (!item || typeof item !== 'object') continue;
     const p = item as Record<string, unknown>;
     if (typeof p.id !== 'string' || !p.id || typeof p.url !== 'string' || !p.url.trim()) continue;
+    const kind = p.kind === 'moonraker' ? 'moonraker' : p.kind === 'prusalink' ? 'prusalink' : 'octoprint';
+    const webcamStreamUrl = typeof p.webcamStreamUrl === 'string' ? p.webcamStreamUrl.trim() : '';
     const obicoUrl = typeof p.obicoUrl === 'string' ? p.obicoUrl.trim() : '';
     const obicoToken = typeof p.obicoToken === 'string' ? p.obicoToken.trim() : '';
     const obicoPrinterId = typeof p.obicoPrinterId === 'string' ? p.obicoPrinterId.trim() : '';
@@ -69,10 +84,11 @@ function cleanPrinters(raw: unknown): PrinterConfig[] {
     out.push({
       id: p.id,
       name: typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Printer',
-      kind: p.kind === 'moonraker' ? 'moonraker' : 'octoprint',
+      kind,
       url: p.url.trim(),
       apiKey: typeof p.apiKey === 'string' ? p.apiKey : '',
       ...(typeof p.webcamUrl === 'string' && p.webcamUrl.trim() ? { webcamUrl: p.webcamUrl.trim() } : {}),
+      ...(webcamStreamUrl ? { webcamStreamUrl } : {}),
       ...(obicoUrl ? { obicoUrl } : {}),
       ...(obicoToken ? { obicoToken } : {}),
       ...(obicoPrinterId ? { obicoPrinterId } : {}),
@@ -122,8 +138,33 @@ function cleanHistory(raw: unknown): PrintJob[] {
       cost: typeof j.cost === 'number' ? j.cost : null,
       ...(typeof j.spoolId === 'string' && j.spoolId.trim() ? { spoolId: j.spoolId.trim() } : {}),
       ...(j.spoolDeducted === true ? { spoolDeducted: true } : {}),
+      ...(typeof j.fileId === 'string' && j.fileId.trim() ? { fileId: j.fileId.trim() } : {}),
     });
     if (out.length >= MAX_HISTORY) break;
+  }
+  return out;
+}
+
+/** Keep only valid queued jobs, at most 100. */
+function cleanQueue(raw: unknown): QueueJob[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QueueJob[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const q = item as Record<string, unknown>;
+    if (typeof q.id !== 'string' || !q.id || typeof q.fileName !== 'string' || !q.fileName) continue;
+    if (typeof q.fileId !== 'string' || !q.fileId.trim()) continue;
+    out.push({
+      id: q.id,
+      fileName: q.fileName,
+      printerId: typeof q.printerId === 'string' ? q.printerId : '',
+      createdAt: typeof q.createdAt === 'number' && Number.isFinite(q.createdAt) ? q.createdAt : 0,
+      grams: typeof q.grams === 'number' && Number.isFinite(q.grams) ? q.grams : null,
+      cost: typeof q.cost === 'number' && Number.isFinite(q.cost) ? q.cost : null,
+      fileId: q.fileId.trim(),
+      ...(typeof q.error === 'string' && q.error.trim() ? { error: q.error.trim().slice(0, 300) } : {}),
+    });
+    if (out.length >= 100) break;
   }
   return out;
 }
@@ -161,6 +202,8 @@ export function loadStoredState(): Partial<StoredState> {
       out.filamentPricePerKg = raw.filamentPricePerKg;
     }
     out.printHistory = cleanHistory(raw.printHistory);
+    out.printQueue = cleanQueue(raw.printQueue);
+    if (typeof raw.autoDispatch === 'boolean') out.autoDispatch = raw.autoDispatch;
     if (typeof raw.openScadPath === 'string') out.openScadPath = raw.openScadPath.trim();
     if (typeof raw.openScadParams === 'string') out.openScadParams = raw.openScadParams;
     if (typeof raw.updateFeedUrl === 'string') out.updateFeedUrl = raw.updateFeedUrl.trim();
@@ -175,12 +218,15 @@ export function saveStoredState(state: StoredState): void {
   try {
     if (typeof localStorage === 'undefined') return;
     // Printer tokens live in the OS keychain (main process), never in page storage.
+    // The exception is an unresolved migration failure: the old page copy must stay until the keychain works.
     const printers = Array.isArray(state.printers)
-      ? state.printers.map((p) => {
-          const copy: PrinterConfig = { ...p, apiKey: '' };
-          delete copy.obicoToken;
-          return copy;
-        })
+      ? keepLegacyPageTokens
+        ? state.printers
+        : state.printers.map((p) => {
+            const copy: PrinterConfig = { ...p, apiKey: '' };
+            delete copy.obicoToken;
+            return copy;
+          })
       : [];
     localStorage.setItem(KEY, JSON.stringify({ ...state, printers }));
   } catch {

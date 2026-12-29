@@ -18,7 +18,7 @@ export function trayStatusOf(
     case 'paused':
       return { printerName: printer.name, text: `Paused ${pct}%`, watching, tone: 'warn' };
     case 'idle':
-      return { printerName: printer.name, text: 'Ready', watching, tone: 'ok' };
+      return { printerName: printer.name, text: status.busy ? 'Busy' : 'Ready', watching, tone: status.busy ? 'busy' : 'ok' };
     case 'offline':
       return { printerName: printer.name, text: watching ? 'Offline, retrying' : 'Offline', watching, tone: 'warn' };
     case 'error':

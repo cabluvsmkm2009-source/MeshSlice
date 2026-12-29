@@ -481,12 +481,17 @@ describe('OctoPrint and Moonraker direct controls', () => {
   let base = '';
   let octoCommands: unknown = null;
   let moonScript = '';
+  let moonStops = 0;
 
   beforeAll(() => {
     server = Bun.serve({
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === '/printer/emergency_stop' && req.method === 'POST') {
+          moonStops++;
+          return Response.json({ result: 'ok' });
+        }
         if (url.pathname === '/api/printer/command' && req.method === 'POST') {
           octoCommands = await req.json();
           return Response.json({});
@@ -504,6 +509,18 @@ describe('OctoPrint and Moonraker direct controls', () => {
   beforeEach(() => {
     octoCommands = null;
     moonScript = '';
+    moonStops = 0;
+  });
+
+  test('the Klipper emergency stop uses its own endpoint and is never queued as a script', async () => {
+    const moon: PrinterConfig = { id: 'm', name: 'M', kind: 'moonraker', url: base, apiKey: '' };
+    expect(await runPrinterControl(moon, { type: 'emergency-stop' })).toEqual({ ok: true });
+    expect(moonStops).toBe(1);
+    expect(moonScript).toBe('');
+    const octo: PrinterConfig = { id: 'o', name: 'O', kind: 'octoprint', url: base, apiKey: 'k' };
+    expect((await runPrinterControl(octo, { type: 'emergency-stop' })).ok).toBe(true);
+    expect(octoCommands).toEqual({ commands: ['M112'] });
+    expect(moonStops).toBe(1);
   });
 
   test('OctoPrint receives a command list and Moonraker a script', async () => {

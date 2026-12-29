@@ -1,14 +1,15 @@
 // Make builds of MeshSlice for Windows and Linux (x64) from macOS or Linux.
 // On macOS it also makes macOS app bundles (Apple Silicon and Intel) as a dmg and a zip.
 // Uses the official Electron archive for each target. Also makes a Windows installer (NSIS)
-// and a Linux installer (.run). No developer signing (only a local ad-hoc macOS signature).
-import { spawnSync } from 'node:child_process';
+// and a Linux installer (.run). Developer signing is optional: see sign-mac.ts and sign-windows.ts.
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './build';
+import { macSigning, notarizeApp, signAndNotarizeDmg, signMacApp } from './sign-mac';
 import { signWindowsFile, signingEnabled } from './sign-windows';
 import { buildReleaseManifest } from './release-manifest';
 
@@ -27,6 +28,10 @@ const cacheDir =
   process.platform === 'darwin'
     ? path.join(os.homedir(), 'Library/Caches/meshslice-electron-dist')
     : path.join(os.homedir(), '.cache/meshslice-electron-dist');
+
+// Read the signing settings first, so a wrong setup stops the run before the long work.
+const macSign = process.platform === 'darwin' ? macSigning() : null;
+const winSigned = signingEnabled();
 
 interface Target {
   id: string;
@@ -50,9 +55,9 @@ const TARGETS: Target[] = [
       '1. Extract this zip to a folder.',
       '2. Run MeshSlice.exe.',
       '',
-      'This build is not signed. Windows SmartScreen can show a warning:',
-      'click "More info", then "Run anyway".',
-      '',
+      ...(winSigned
+        ? []
+        : ['This build is not signed. Windows SmartScreen can show a warning:', 'click "More info", then "Run anyway".', '']),
     ].join('\r\n'),
   },
   {
@@ -93,7 +98,11 @@ async function download(zipName: string): Promise<string> {
   await fsp.mkdir(cacheDir, { recursive: true });
   const tmp = `${dest}.part`;
   // curl retries the transfer, which is more stable than one fetch on a weak link.
-  run('curl', ['-L', '--fail', '--silent', '--show-error', '--retry', '5', '--retry-all-errors', '-C', '-', '-o', tmp, url], cacheDir);
+  const args = ['-L', '--fail', '--silent', '--show-error', '--retry', '5', '--retry-all-errors', '-C', '-', '-o', tmp, url];
+  const code = await new Promise<number | null>((resolve, reject) => {
+    spawn('curl', args, { stdio: 'inherit' }).once('error', reject).once('close', resolve);
+  });
+  if (code !== 0) throw new Error(`Download of ${zipName} failed (exit ${code ?? '?'})`);
   await fsp.rename(tmp, dest);
   return dest;
 }
@@ -118,7 +127,6 @@ async function packageTarget(t: Target): Promise<void> {
   await fsp.cp(path.join(root, 'dist'), path.join(appFolder, 'dist'), { recursive: true });
   await fsp.cp(path.join(root, 'dist-electron'), path.join(appFolder, 'dist-electron'), { recursive: true });
   const appPkg = {
-    // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
     // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
     name: 'meshslice',
     productName: 'MeshSlice',
@@ -289,8 +297,14 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
     main: 'dist-electron/main.cjs',
   };
   await fsp.writeFile(path.join(appFolder, 'package.json'), JSON.stringify(appPkg, null, 2) + '\n');
-  // Ad-hoc signature so the renamed bundle starts on Apple Silicon. The app is not notarized.
-  run('codesign', ['--force', '--deep', '--sign', '-', appDir], stageDir);
+  if (macSign) {
+    signMacApp(appDir, macSign.identity, path.join(root, 'build/entitlements.mac.plist'));
+    notarizeApp(appDir, macSign.profile);
+    console.log(`Signed and notarized the ${t.id} app`);
+  } else {
+    // Ad-hoc signature so the renamed bundle starts on Apple Silicon. The app is not notarized.
+    run('codesign', ['--force', '--deep', '--sign', '-', appDir], stageDir);
+  }
 
   const outZip = archiveBase(t.id) + '.zip';
   await fsp.rm(outZip, { force: true });
@@ -311,15 +325,20 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
       '1. Drag MeshSlice Studio to the Applications folder.',
       '2. Open MeshSlice Studio from Applications.',
       '',
-      'This build is not signed or notarized. The first time, right-click MeshSlice Studio',
-      'in Applications and choose Open, then Open again. Or run:',
-      '  xattr -dr com.apple.quarantine "/Applications/MeshSlice Studio.app"',
-      '',
+      ...(macSign
+        ? []
+        : [
+            'This build is not signed or notarized. The first time, right-click MeshSlice Studio',
+            'in Applications and choose Open, then Open again. Or run:',
+            '  xattr -dr com.apple.quarantine "/Applications/MeshSlice Studio.app"',
+            '',
+          ]),
     ].join('\n'),
   );
   const outDmg = archiveBase(t.id) + '.dmg';
   await fsp.rm(outDmg, { force: true });
   run('hdiutil', ['create', '-volname', 'MeshSlice Studio', '-srcfolder', dmgDir, '-ov', '-format', 'UDZO', outDmg], releaseDir);
+  if (macSign) signAndNotarizeDmg(outDmg, macSign);
   console.log(`Made ${path.relative(root, outDmg)}`);
 
   await fsp.rm(stageDir, { recursive: true, force: true });
@@ -327,11 +346,13 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
 }
 
 await fsp.mkdir(releaseDir, { recursive: true });
+const macIds = process.platform === 'darwin' ? ['mac-arm64', 'mac-x64'] : [];
+const macZip = (id: string): string => `electron-v${electronVersion}-${id.replace('mac-', 'darwin-')}.zip`;
+// Fetch all Electron archives at once; the steps below then find them in the cache.
+await Promise.all([...TARGETS.map((t) => t.electronZip), ...macIds.map(macZip)].map(download));
 for (const t of TARGETS) await packageTarget(t);
 if (process.platform === 'darwin') {
-  for (const id of ['mac-arm64', 'mac-x64']) {
-    await packageMacTarget({ id, electronZip: `electron-v${electronVersion}-${id.replace('mac-', 'darwin-')}.zip` });
-  }
+  for (const id of macIds) await packageMacTarget({ id, electronZip: macZip(id) });
 } else {
   console.log('Skipped macOS packages: they need macOS (hdiutil and codesign).');
 }
@@ -340,7 +361,6 @@ const manifest = await buildReleaseManifest(pkg.version, releaseDir, process.env
 const manifestPath = path.join(releaseDir, 'latest.json');
 await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 console.log(`Made ${path.relative(root, manifestPath)}`);
-if (!signingEnabled()) {
-  console.log('Windows build is not signed. To sign it, set MESHSLICE_WIN_CERT and MESHSLICE_WIN_CERT_PASSWORD (see README).');
-}
+if (!winSigned) console.log('Windows build is not signed (see Code signing in the README).');
+if (process.platform === 'darwin' && !macSign) console.log('macOS build is not signed or notarized (see Code signing in the README).');
 console.log(`Packages are in ${path.relative(root, releaseDir)}/`);

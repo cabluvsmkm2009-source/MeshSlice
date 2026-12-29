@@ -1,13 +1,12 @@
 // Live smoke check: build, start the built app with a temporary data folder,
 // add a box, slice it, draw and change a CAD part, then close the app and remove temp files.
 // Run: bun run smoke            (set SMOKE_SHOTS to a folder to keep screenshots)
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectCdp, electronArgs, freePort, poll, sleep, stopElectron } from './cdp';
-import { resolveElectron } from './electron-path';
+import { appProgram, buildFirst, connectCdp, electronArgs, freePort, poll, sleep, stopElectron } from './cdp';
 import { checkCad } from './smoke-cad';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,13 +75,11 @@ process.once('SIGINT', () => {
 });
 
 async function run(): Promise<void> {
-  console.log('Building...');
-  const build = spawnSync(process.execPath, [path.join(root, 'scripts/build.ts')], { cwd: root, stdio: 'inherit' });
-  if (build.status !== 0) fail('The build failed.');
+  buildFirst(root);
 
   userData = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-smoke-'));
   const port = await freePort();
-  const electronPath = await resolveElectron();
+  const electronPath = await appProgram();
   console.log('Starting the app...');
   child = spawn(electronPath, electronArgs(port, userData), {
     cwd: root,

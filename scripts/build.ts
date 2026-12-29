@@ -56,5 +56,8 @@ export async function buildAll(): Promise<void> {
   await fsp.copyFile(path.join(root, 'build/license.onnxruntime-web.txt'), path.join(root, 'dist/license.onnxruntime-web.txt'));
 }
 
-await buildAll();
-console.log('Build complete: dist/ and dist-electron/');
+// --no-build: package.ts can use files that are already built.
+if (!process.argv.includes('--no-build')) {
+  await buildAll();
+  console.log('Build complete: dist/ and dist-electron/');
+}

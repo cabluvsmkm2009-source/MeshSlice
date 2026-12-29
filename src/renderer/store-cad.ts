@@ -1,5 +1,6 @@
 // Store actions for CAD sketches, STEP/drawing export, assembly joints, configurations and generative design.
-import { buildFromSketch, defaultCadOperation, shellManifold, threadedPart } from '../core/cad';
+import { defaultCadOperation, shellManifold, threadedPart, type CadOperation } from '../core/cad';
+import { faceRef, featureLabel, resolvePick, toFrame, type CadFeature, type CadPart, type FaceRef, type FeatureOf } from '../core/cadPart';
 import {
   applyConfiguration,
   captureConfiguration,
@@ -8,7 +9,8 @@ import {
   solveAssemblyJoints,
 } from '../core/engineering';
 import { manifoldsToStep } from '../core/step-export';
-import { solveSketch } from '../core/sketch';
+import { emptySketch, nextId, rectangleSketch, type Pt2 } from '../core/sketch';
+import { cadIsCurrent, exactStepItem, faceOutline, partMeshOf, pickedEdges, pickedFace, solidFromPart, withPart } from './cad-objects';
 import { worldDims, worldManifold, worldTrianglePositions } from './scene';
 import { exportName, pickExportModels, staleSlice } from './store-helpers';
 import { PALETTE, uid, type AppState, type SceneObject } from './store-types';
@@ -18,13 +20,19 @@ function cloneData<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+type SketchStep = FeatureOf<'solid'>;
+const stepId = () => nextId('f');
+
 export function createCadActions(c: StoreApi): Pick<
   AppState,
-  | 'setSketch'
-  | 'setCadOp'
-  | 'setCadKind'
-  | 'buildCad'
-  | 'loadCadFromSelected'
+  | 'openSketch'
+  | 'setDraft'
+  | 'closeSketch'
+  | 'finishSketch'
+  | 'addCadStep'
+  | 'changeCadStep'
+  | 'removeCadStep'
+  | 'restoreCad'
   | 'shellSelected'
   | 'addThread'
   | 'exportModelStep'
@@ -37,7 +45,7 @@ export function createCadActions(c: StoreApi): Pick<
   | 'removeConfig'
   | 'generativeDesign'
 > {
-  const { set, get, hist, addObjects } = c;
+  const { set, get, hist, addObjects, placeAtCenter } = c;
 
   const applyJointPose = (st: AppState, joints: AppState['joints'], message: string): Partial<AppState> => {
     const solved = solveAssemblyJoints(st.objects, joints);
@@ -54,74 +62,219 @@ export function createCadActions(c: StoreApi): Pick<
     };
   };
 
+  /** The selected object, when its CAD history can be changed. */
+  const currentPart = (): SceneObject | null => {
+    const st = get();
+    const obj = st.objects.find((o) => o.id === st.selectedId);
+    if (obj && cadIsCurrent(obj)) return obj;
+    const text = obj?.cad
+      ? 'This model was changed with another tool. Restore its CAD shape first.'
+      : 'Select a CAD part first.';
+    set({ notice: { kind: 'error', text } });
+    return null;
+  };
+
+  const fail = (err: unknown, fallback: string, objectId: string | null = null, featureId?: string) => {
+    const text = err instanceof Error ? err.message : fallback;
+    set({ cadError: { objectId, featureId, text }, notice: { kind: 'error', text } });
+  };
+
+  /** The change that is being built now. A newer change starts from it and takes its place. */
+  let pending: { objectId: string; from: CadPart; features: CadFeature[]; run: number } | null = null;
+  let runs = 0;
+  const latest = (o: SceneObject): CadFeature[] => (pending?.objectId === o.id && pending.from === o.cad ? pending.features : o.cad!.features);
+
+  /** Build a changed history and put the new shape in place. The model stays as it is when the build fails. */
+  const rebuild = async (obj: SceneObject, features: CadFeature[], done: string | null, key = ''): Promise<boolean> => {
+    const run = ++runs;
+    const from = obj.cad!;
+    pending = { objectId: obj.id, from, features, run };
+    set({ cadBusy: true, cadError: null });
+    try {
+      const res = await window.api.buildCad(features);
+      if (run !== runs) return false;
+      if (!res.ok) {
+        const step = features.find((f) => f.id === res.featureId);
+        fail(new Error(step ? `${featureLabel(step)}: ${res.error}` : res.error), '', obj.id, res.featureId);
+        return false;
+      }
+      const { manifold, origin } = solidFromPart(res.mesh);
+      const now = get().objects.find((o) => o.id === obj.id);
+      // Undo or another tool changed the model in the meantime.
+      if (now?.cad !== from || now.manifold !== obj.manifold) return false;
+      set((cur) => ({
+        ...hist(cur, key),
+        ...staleSlice(cur),
+        directSelection: null,
+        objects: cur.objects.map((o) => (o.id === obj.id ? withPart(o, { features, origin }, manifold) : o)),
+        notice: done ? { kind: 'info', text: done } : null,
+      }));
+      return true;
+    } catch (err) {
+      if (run === runs) fail(err, 'The CAD part could not be built.', obj.id);
+      return false;
+    } finally {
+      if (run === runs) {
+        pending = null;
+        set({ cadBusy: false });
+      }
+    }
+  };
+
   return {
-    setSketch: (sketch) => {
+    openSketch: async (target) => {
+      const st = get();
+      if (target === 'new') {
+        const base = st.cadOp.kind === 'revolve' ? 'XZ' : 'XY';
+        const step: SketchStep = { id: stepId(), kind: 'solid', sketch: st.sketch, op: st.cadOp, plane: { base, offset: 0 }, mode: 'add' };
+        set({ cadDraft: { objectId: null, step, edit: false, backdrop: [] }, cadError: null, tool: null, directSelection: null });
+        return;
+      }
+      const obj = currentPart();
+      if (!obj) return;
       try {
-        set({ sketch: solveSketch(sketch), dirty: true });
+        if (target === 'face') {
+          const mesh = await partMeshOf(obj);
+          const picked = pickedFace(obj, mesh, st.directSelection);
+          if (!picked) throw new Error('Pick a flat face of the CAD part first, with the Face & edge tool.');
+          const step: SketchStep = {
+            id: stepId(),
+            kind: 'solid',
+            sketch: emptySketch(),
+            op: { ...defaultCadOperation('extrude'), height: 5 } as CadOperation,
+            plane: { on: faceRef(picked.face) },
+            mode: 'cut',
+          };
+          set({ cadDraft: { objectId: obj.id, step, edit: false, backdrop: faceOutline(mesh, picked.face) }, cadError: null, tool: null, directSelection: null });
+          return;
+        }
+        const features = obj.cad!.features;
+        const at = features.findIndex((f) => f.id === target.featureId);
+        const step = features[at];
+        if (step?.kind !== 'solid') return;
+        // Show the face as it is just before this step, because the step itself can change it.
+        let backdrop: Pt2[][] = [];
+        if ('on' in step.plane) {
+          const before = await window.api.buildCad(features.slice(0, at));
+          const face = before.ok ? resolvePick(step.plane.on, before.mesh.faces.filter((f) => f.face === (step.plane as { on: FaceRef }).on.face)) : undefined;
+          if (before.ok && face?.frame) backdrop = faceOutline(before.mesh, face);
+        }
+        set({ cadDraft: { objectId: obj.id, step: cloneData(step), edit: true, backdrop }, cadError: null, tool: null, directSelection: null });
       } catch (err) {
-        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'The sketch solver failed.' } });
+        fail(err, 'The sketch could not be opened.');
       }
     },
 
-    setCadOp: (op) => set({ cadOp: op, dirty: true }),
+    setDraft: (patch) => {
+      const draft = get().cadDraft;
+      if (draft) set({ cadDraft: { ...draft, step: { ...draft.step, ...patch } } });
+    },
 
-    setCadKind: (kind) => set({ cadOp: defaultCadOperation(kind), dirty: true }),
+    closeSketch: () => {
+      const draft = get().cadDraft;
+      if (!draft) return;
+      // Unfinished work on a new part is there again the next time.
+      const keep = draft.objectId === null ? { sketch: draft.step.sketch, cadOp: draft.step.op, dirty: true } : {};
+      set({ cadDraft: null, cadError: null, ...keep });
+    },
 
-    buildCad: (update = false) => {
-      const st = get();
-      try {
-        const solid = buildFromSketch(st.sketch, st.cadOp);
-        if (solid.isEmpty()) throw new Error('The CAD operation made an empty solid.');
-        const bb = solid.boundingBox();
-        const cx = (bb.min[0] + bb.max[0]) / 2;
-        const cy = (bb.min[1] + bb.max[1]) / 2;
-        const minZ = bb.min[2];
-        const geom = solid.translate([-cx, -cy, -minZ]);
-        const cad = { sketch: cloneData(st.sketch), op: cloneData(st.cadOp) };
-        if (update) {
-          const obj = st.objects.find((o) => o.id === st.selectedId);
-          if (!obj || obj.blocker) {
-            set({ notice: { kind: 'error', text: 'Select a model to update, or build a new one.' } });
-            return;
-          }
-          set((cur) => ({
-            ...hist(cur),
-            ...staleSlice(cur),
-            objects: cur.objects.map((o) => {
-              if (o.id !== obj.id) return o;
-              const { base: _b, features: _f, featureOrigin: _o, paint: _p, supportPaint: _sp, ...rest } = o;
-              // Keep the model where it is and keep its turn and size; only the local shape changes.
-              return { ...rest, manifold: geom, cad };
-            }),
-            notice: { kind: 'info', text: 'Updated the CAD model from the sketch.' },
-          }));
+    finishSketch: async () => {
+      const draft = get().cadDraft;
+      if (!draft || get().cadBusy) return;
+      if (draft.objectId) {
+        const obj = get().objects.find((o) => o.id === draft.objectId);
+        if (!obj?.cad) {
+          set({ cadDraft: null });
           return;
         }
+        const list = obj.cad.features;
+        const features = draft.edit ? list.map((f) => (f.id === draft.step.id ? draft.step : f)) : [...list, draft.step];
+        if (await rebuild(obj, features, draft.edit ? 'Updated the part from its sketch.' : 'Added the sketch step.')) set({ cadDraft: null });
+        return;
+      }
+      set({ cadBusy: true, cadError: null });
+      try {
+        const features: CadFeature[] = [cloneData(draft.step)];
+        const res = await window.api.buildCad(features);
+        if (!res.ok) throw new Error(res.error);
+        const { manifold, origin } = solidFromPart(res.mesh);
+        const st = get();
         const model: SceneObject = {
           id: uid(),
-          name: `${st.cadOp.kind[0].toUpperCase()}${st.cadOp.kind.slice(1)} model`,
+          name: 'CAD part',
           color: PALETTE[st.objects.length % PALETTE.length],
-          manifold: geom,
-          position: [cx, cy, minZ],
+          manifold,
+          position: placeAtCenter(st, st.objects.length),
           rotation: [0, 0, 0],
           scale: [1, 1, 1],
           visible: true,
-          cad,
+          cad: { features, origin },
+          cadSolid: manifold,
         };
-        addObjects(st, [model], { notice: { kind: 'info', text: `Built a CAD model with ${st.cadOp.kind}.` } });
+        addObjects(st, [model], {
+          cadDraft: null,
+          sketch: rectangleSketch(),
+          cadOp: defaultCadOperation('extrude'),
+          notice: { kind: 'info', text: 'Made a new CAD part. Its steps are in the CAD panel.' },
+        });
       } catch (err) {
-        set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'The CAD build failed.' } });
+        fail(err, 'The CAD part could not be built.');
+      } finally {
+        set({ cadBusy: false });
       }
     },
 
-    loadCadFromSelected: () => {
-      const st = get();
-      const obj = st.objects.find((o) => o.id === st.selectedId);
-      if (!obj?.cad) {
-        set({ notice: { kind: 'error', text: 'The selected model has no saved CAD sketch.' } });
+    addCadStep: async (req) => {
+      const obj = currentPart();
+      if (!obj) return;
+      try {
+        const mesh = await partMeshOf(obj);
+        const sel = get().directSelection;
+        const id = stepId();
+        let step: CadFeature;
+        if (req.kind === 'round' || req.kind === 'bevel') {
+          const edges = pickedEdges(obj, mesh, sel);
+          if (!edges.length) throw new Error('Pick one or more edges of the CAD part first, with the Face & edge tool.');
+          step = { id, kind: req.kind, edges, size: req.size };
+        } else {
+          const picked = pickedFace(obj, mesh, sel);
+          const needsFace = req.kind === 'hole' || req.open;
+          if (needsFace && !picked) throw new Error('Pick a flat face of the CAD part first, with the Face & edge tool.');
+          if (req.kind === 'shell') step = { id, kind: 'shell', open: req.open ? [faceRef(picked!.face)] : [], wall: req.wall };
+          else {
+            // Whole numbers are easy to change later, so the clicked place is rounded to 0.5 mm.
+            const at = toFrame(picked!.face.frame!, picked!.point).map((v) => Math.round(v * 2) / 2) as Pt2;
+            step = { id, ...req, face: faceRef(picked!.face), points: [at] };
+          }
+        }
+        await rebuild(obj, [...obj.cad!.features, step], `Added: ${featureLabel(step)}.`);
+      } catch (err) {
+        fail(err, 'The step could not be added.');
+      }
+    },
+
+    changeCadStep: async (featureId, patch) => {
+      const obj = currentPart();
+      if (!obj) return;
+      const list = latest(obj);
+      const next = list.map((f) => (f.id === featureId ? ({ ...f, ...patch } as CadFeature) : f));
+      await rebuild(obj, next, null, `cad:${featureId}:${Object.keys(patch).join()}`);
+    },
+
+    removeCadStep: async (featureId) => {
+      const obj = currentPart();
+      if (!obj) return;
+      const left = latest(obj).filter((f) => f.id !== featureId);
+      if (!left.some((f) => !f.off)) {
+        set({ notice: { kind: 'error', text: 'A part needs at least one active step. Delete the model instead.' } });
         return;
       }
-      set({ sketch: cloneData(obj.cad.sketch), cadOp: cloneData(obj.cad.op), notice: { kind: 'info', text: 'Loaded the CAD sketch of the selected model.' } });
+      await rebuild(obj, left, 'Removed the step.');
+    },
+
+    restoreCad: async () => {
+      const obj = get().objects.find((o) => o.id === get().selectedId);
+      if (obj?.cad) await rebuild(obj, obj.cad.features, 'The model has the shape of its CAD steps again.');
     },
 
     shellSelected: (wall, openTop) => {
@@ -139,7 +292,7 @@ export function createCadActions(c: StoreApi): Pick<
           ...staleSlice(cur),
           objects: cur.objects.map((o) => {
             if (o.id !== obj.id) return o;
-            const { base: _b, features: _f, featureOrigin: _o, paint: _p, supportPaint: _sp, cad: _cad, ...rest } = o;
+            const { base: _b, features: _f, featureOrigin: _o, paint: _p, supportPaint: _sp, ...rest } = o;
             return { ...rest, manifold: result };
           }),
           notice: { kind: 'info', text: `Shelled the model with a ${wall} mm wall${openTop ? ', open top' : ''}.` },
@@ -187,9 +340,20 @@ export function createCadActions(c: StoreApi): Pick<
         return;
       }
       try {
-        const text = manifoldsToStep(pick.list.map((o) => ({ name: o.name, manifold: worldManifold(o) })));
+        const facets = (o: SceneObject) => manifoldsToStep([{ name: o.name, manifold: worldManifold(o) }]);
+        const exact = pick.list.map(exactStepItem);
+        const flat = exact.filter((e) => !e).length;
+        let text: string;
+        if (flat === exact.length) text = manifoldsToStep(pick.list.map((o) => ({ name: o.name, manifold: worldManifold(o) })));
+        else {
+          const items = pick.list.map((o, i) => exact[i] ?? { name: o.name, color: o.color, facets: facets(o) });
+          const res = await window.api.exportCad(items);
+          if (!res.ok || !res.text) throw new Error(res.error ?? 'STEP export failed.');
+          text = res.text;
+        }
         const saved = await window.api.saveBinary(exportName(pick.chosen, 'step'), text, 'step');
-        if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}` } });
+        const note = flat === 0 ? ' with true curves' : flat === exact.length ? ' with flat faces' : `. ${flat} of ${exact.length} models have flat faces, because they are not CAD parts`;
+        if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}${note}` } });
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'STEP export failed.' } });
       }

@@ -1,5 +1,6 @@
 import type { Manifold } from 'manifold-3d';
 import { manifoldFromTriangles, manifoldsToBinarySTL, stlToPositions, trianglesToBinarySTL } from './stl';
+import { isCadOp, isSketch, readCadPart } from './cadPart';
 import {
   DEFAULT_SETTINGS,
   INFILL_PATTERN_IDS,
@@ -51,8 +52,10 @@ export interface ProjectObjectRecord {
   features?: unknown[];
   /** Plate position when the features were last rebuilt. */
   featureOrigin?: Vec3;
-  /** CAD sketch and operation of this object. */
+  /** CAD history of this object. */
   cad?: unknown;
+  /** True when the mesh is the shape that the CAD history makes. */
+  cadCurrent?: true;
 }
 
 export interface ProjectPlateRecord {
@@ -108,6 +111,8 @@ export interface ProjectObjectInput {
   features?: unknown[];
   featureOrigin?: Vec3;
   cad?: unknown;
+  /** The solid that the CAD history made. */
+  cadSolid?: Manifold;
 }
 
 export type LoadedProjectObject = ProjectObjectInput;
@@ -343,7 +348,7 @@ function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
     ...(o.base ? { baseStl: bytesToBase64(manifoldsToBinarySTL([o.base])) } : {}),
     ...(Array.isArray(o.features) && o.features.length ? { features: o.features.map(serializeFeature) } : {}),
     ...(o.featureOrigin ? { featureOrigin: o.featureOrigin } : {}),
-    ...(o.cad !== undefined ? { cad: o.cad } : {}),
+    ...(o.cad !== undefined ? { cad: o.cad, ...(o.cadSolid === o.manifold ? { cadCurrent: true } : {}) } : {}),
     stl: bytesToBase64(manifoldsToBinarySTL([o.manifold])),
   };
 }
@@ -487,7 +492,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
       }
     }
     const hasHistory = !!base && features.length > 0;
-    const cad = po.cad && typeof po.cad === 'object' ? po.cad : undefined;
+    const cad = readCadPart(po.cad);
     objects.push({
       id,
       name: String(po.name ?? 'Object'),
@@ -509,7 +514,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
       ...(typeof po.hostId === 'string' && po.hostId ? { hostId: po.hostId } : {}),
       ...(po.uv === 'box' ? { uv: 'box' } : {}),
       ...(hasHistory ? { base, features, featureOrigin: readVec3(po.featureOrigin, [0, 0, 0]) } : {}),
-      ...(cad !== undefined ? { cad } : {}),
+      ...(cad ? { cad, ...(po.cadCurrent === true ? { cadSolid: manifold } : {}) } : {}),
     });
   }
   return objects;
@@ -576,8 +581,8 @@ export function deserializeProject(text: string): LoadedProject {
     settings,
     ...(activePlate ? { activePlate } : {}),
     otherPlates,
-    ...(raw.sketch && typeof raw.sketch === 'object' ? { sketch: raw.sketch } : {}),
-    ...(raw.cadOp && typeof raw.cadOp === 'object' ? { cadOp: raw.cadOp } : {}),
+    ...(isSketch(raw.sketch) ? { sketch: raw.sketch } : {}),
+    ...(isCadOp(raw.cadOp) ? { cadOp: raw.cadOp } : {}),
     ...(Array.isArray(raw.joints) ? { joints: raw.joints } : {}),
     ...(Array.isArray(raw.configurations) ? { configurations: raw.configurations } : {}),
   };

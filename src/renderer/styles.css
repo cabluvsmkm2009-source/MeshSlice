@@ -2266,57 +2266,284 @@ select {
   cursor: pointer;
 }
 
-.cad-sketch-wrap {
+/* ---------- CAD steps and sketch editor ---------- */
+
+.cad-steps {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.cad-sketch {
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  max-height: 260px;
-  background: var(--panel-2, #f8fafc);
+.cad-steps > li {
   border: 1px solid var(--border);
   border-radius: 8px;
-  touch-action: none;
-  user-select: none;
+  background: var(--panel-2);
 }
 
-.cad-axis {
-  stroke: var(--border);
-  stroke-width: 0.4;
-  stroke-dasharray: 2 2;
+.cad-steps > li.off .cad-step-name {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
-.sketch-entity {
-  fill: none;
-  stroke: #2563eb;
-  stroke-width: 1.2;
-  vector-effect: non-scaling-stroke;
+.cad-steps > li.bad {
+  border-color: var(--danger);
+}
+
+.cad-step-head {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+}
+
+.cad-step-head .btn {
+  padding: 3px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.cad-step-name {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
-.sketch-entity.selected {
-  stroke: #f97316;
-  stroke-width: 2.4;
+.cad-step-name:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 
-.cad-point {
-  fill: #ffffff;
-  stroke: #2563eb;
-  stroke-width: 1;
+.cad-step-body {
+  padding: 4px 8px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.cad-step-error {
+  margin: 0;
+  padding: 0 8px 6px;
+  color: var(--danger);
+}
+
+.body {
+  position: relative;
+}
+
+.sketch-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  background: var(--bg);
+}
+
+.sketch-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sketch-bar {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.sketch-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+
+.sketch-canvas.drawing {
+  cursor: crosshair;
+}
+
+.sketch-canvas path,
+.sketch-canvas line,
+.sketch-canvas polyline,
+.sketch-canvas circle {
   vector-effect: non-scaling-stroke;
-  cursor: grab;
 }
 
-.cad-point.fixed {
-  fill: #2563eb;
+.sketch-grid {
+  stroke: #ffffff;
+  stroke-opacity: 0.045;
+  stroke-width: 1;
 }
 
-.cad-point.selected {
-  fill: #f97316;
-  stroke: #c2410c;
+.sketch-axis {
+  stroke-width: 1.2;
+  stroke-opacity: 0.6;
+}
+
+.sketch-axis.x {
+  stroke: #f87171;
+}
+
+.sketch-axis.y {
+  stroke: #4ade80;
+}
+
+.sketch-fill {
+  fill: var(--accent);
+  fill-opacity: 0.13;
+}
+
+.sketch-backdrop {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+
+.sketch-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+
+.sketch-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.sketch-line.defined {
+  stroke: var(--text);
+}
+
+.sketch-line.construction {
+  stroke-dasharray: 7 5;
+  stroke-opacity: 0.7;
+}
+
+.sketch-line.picked {
+  stroke: #fb923c;
+  stroke-width: 3;
+}
+
+.sketch-point {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.sketch-point.fixed {
+  fill: var(--accent);
+}
+
+.sketch-point.picked {
+  fill: #fb923c;
+  stroke: #fb923c;
+}
+
+.sketch-ghost {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+
+.sketch-cursor {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.sketch-sign {
+  fill: var(--muted);
+  cursor: pointer;
+}
+
+.sketch-sign.picked {
+  fill: #fb923c;
+}
+
+.sketch-sizes {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sketch-size {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 6px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--warn);
+  font-size: 12px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+input.sketch-size {
+  width: 72px;
+  cursor: text;
+}
+
+.sketch-size.picked {
+  border-color: #fb923c;
+}
+
+.sketch-status {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.sketch-status .ok {
+  color: #4ade80;
+}
+
+.sketch-side {
+  width: 290px;
+  flex-shrink: 0;
+  padding: 14px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+
+.sketch-side h3 {
+  margin: 0 0 8px;
+}
+
+.sketch-finish {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.sketch-finish .btn {
+  flex: 1;
 }
 
 .row-actions {

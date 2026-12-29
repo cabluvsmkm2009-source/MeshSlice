@@ -266,7 +266,8 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
           }
         }
         set((cur) => ({
-          ...hist(cur, 'settings'),
+          // A profile import is always its own undo step, even right after another settings edit.
+          ...hist(cur),
           ...staleSlice(cur),
           settings: { ...cur.settings, ...patch },
           notice: {

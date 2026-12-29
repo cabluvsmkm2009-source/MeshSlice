@@ -266,7 +266,8 @@ test('painted models keep their colors and the others share one filament', () =>
 test('a floating model goes to OrcaSlicer with the layer plan of its place on the bed', async () => {
   const sent: { layerProfile?: number[] }[][] = [];
   const st = useStore.getState();
-  st.newProject?.();
+  // Test files can share one store: start with an empty plate.
+  useStore.setState({ objects: [], selectedId: null, selectedIds: [], notice: null });
   (globalThis as { window?: unknown }).window = {
     api: { runSlicer: async (req: { objects: { layerProfile?: number[] }[] }) => (sent.push(req.objects), { ok: true, gcode: 'G92 E0\n;LAYER_CHANGE\n;Z:0.2\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n' }) },
   };

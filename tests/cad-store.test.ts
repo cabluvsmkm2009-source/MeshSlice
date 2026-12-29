@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import Module from 'manifold-3d';
@@ -25,6 +25,12 @@ beforeAll(async () => {
   setStepWasmPath(path.join(process.cwd(), 'node_modules/occt-import-js/dist/occt-import-js.wasm'));
   startKernel(await (initOpenCascade as unknown as (o: object) => Promise<Parameters<typeof startKernel>[0]>)({ print: () => undefined }));
 }, 60_000);
+
+// Test files can share one store, so leave an empty plate behind.
+afterAll(() => {
+  delete (globalThis as { window?: unknown }).window;
+  useStore.setState({ objects: [], selectedId: null, selectedIds: [], tool: null, directSelection: null, past: [], future: [], notice: null, cadDraft: null, cadError: null, settings: { ...DEFAULT_SETTINGS }, sketch: rectangleSketch(), dirty: false });
+});
 
 const s = () => useStore.getState();
 const part = () => s().objects.find((o) => o.id === s().selectedId)!;

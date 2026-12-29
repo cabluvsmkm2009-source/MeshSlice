@@ -103,7 +103,7 @@ export const MENU_GROUPS: { id: MenuGroupId; label: string; title: string; items
     label: 'CAD',
     title: 'Sketches, solids, joints, drawings and simulation',
     items: [
-      { id: 'cad', label: 'Sketch', title: 'Constrained sketch with dimensions, arcs and splines; extrude, revolve, sweep and loft' },
+      { id: 'cad', label: 'Sketch', title: 'CAD parts with true curves: sketches, holes, rounded edges and an editable list of steps' },
       { id: 'assembly', label: 'Joints', title: 'Fixed, distance and angle assembly joints' },
       { id: 'configs', label: 'Configs', title: 'Save and apply model configurations' },
       { id: 'drawing', label: 'Drawing', title: 'Export a drawing SVG and STEP' },

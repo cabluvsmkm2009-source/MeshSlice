@@ -49,6 +49,7 @@ export function EditModelSection({ active }: { active: boolean }) {
   const [jointGap, setJointGap] = useState(0.25);
   const [jointSize, setJointSize] = useState(6);
   const [cutPosition, setCutPosition] = useState(50);
+  const [smartCuts, setSmartCuts] = useState(true);
   const [wall, setWall] = useState(2);
   const [drainDia, setDrainDia] = useState(0);
   const [drainCount, setDrainCount] = useState(2);
@@ -388,15 +389,21 @@ export function EditModelSection({ active }: { active: boolean }) {
               />
             </>
           )}
-          <NumField
-            label="Cut position (%)"
-            value={cutPosition}
-            min={20}
-            max={80}
-            step={5}
-            title="Place of a single cut on an axis, from 20% to 80% of the length. 50% is the middle. Used only on axes that need one cut."
-            onChange={setCutPosition}
-          />
+          <label className="check-row" title="Moves each cut to a simple cross-section, away from thin walls, small bits and flat faces">
+            <input type="checkbox" checked={smartCuts} onChange={(e) => setSmartCuts(e.target.checked)} />
+            <span>Find the best places to cut</span>
+          </label>
+          {!smartCuts && (
+            <NumField
+              label="Cut position (%)"
+              value={cutPosition}
+              min={20}
+              max={80}
+              step={5}
+              title="Place of a single cut on an axis, from 20% to 80% of the length. 50% is the middle. Used only on axes that need one cut."
+              onChange={setCutPosition}
+            />
+          )}
           <p className="muted small">
             Cuts the selected model into parts that fit your {patternBedX} × {patternBedY} × {bedZ} mm bed, along the axes that are too long. A model that already fits an axis is not cut on it. Flat = plain cut faces. Pins = round pins in matching holes. Tabs = square tabs in matching slots. Plug, dowel and snap add the named connectors. The parts are arranged on the plate (turned 90° when that helps them fit). Paint stays on the parts that own it. One undo step. Plane cut has dovetail connectors too.
           </p>
@@ -412,6 +419,7 @@ export function EditModelSection({ active }: { active: boolean }) {
                   gap: jointGap,
                   jointSize,
                   cutPosition: cutPosition / 100,
+                  smart: smartCuts,
                 });
             }}
           >

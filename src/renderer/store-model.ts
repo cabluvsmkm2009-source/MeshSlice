@@ -512,6 +512,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           gap: opts.gap,
           jointSize: opts.jointSize,
           cutPosition: opts.cutPosition,
+          smart: opts.smart,
         });
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'Could not split this model.' } });
@@ -832,14 +833,14 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       if (!obj || obj.blocker || obj.negative || obj.modifier) return;
       // Turn the model to its best face first, then split to fit the bed with snap connectors.
       get().autoOrient(id);
-      get().splitForBed(id, { joint: 'snap', gap: 0.25, jointSize: 6 });
+      get().splitForBed(id, { joint: 'snap', gap: 0.25, jointSize: 6, smart: true });
     },
 
     autoOrient: (id) => {
       const st = get();
       const obj = st.objects.find((o) => o.id === id);
       if (!obj || obj.blocker) return;
-      const choice = chooseOrientation(worldTrianglePositions(obj), st.settings.supportOverhangAngle);
+      const choice = chooseOrientation(worldTrianglePositions(obj), st.settings.supportOverhangAngle, st.settings.bedZ);
       if (!choice) {
         set({ notice: { kind: 'error', text: 'Could not find a face to rest the model on.' } });
         return;
@@ -849,7 +850,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       set({
         notice: {
           kind: 'info',
-          text: `${obj.name}: turned to the face with the least overhang (${Math.round(choice.overhangArea)} mm² above the bed).`,
+          text: `${obj.name}: turned to the steady face that needs the least support (${Math.round(choice.overhangArea)} mm² of overhang).`,
         },
       });
     },

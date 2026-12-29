@@ -126,6 +126,13 @@ export async function checkCad(cdp: Cdp, report: (ok: boolean, label: string, de
   await poll(async () => !(await state()).editing, 60_000);
   now = await state();
   report(now.size.join() === '70,20,40' && now.genus === 2 && !now.error, 'change the first sketch', `${now.size.join(' × ')} mm, ${now.genus} holes ${now.error ?? ''}`);
+  // The history panel lists the steps, and a step opens with its sizes.
+  await press('CAD');
+  await sleep(200);
+  const names = await evaluate<string[]>(`[...document.querySelectorAll('.cad-step-name')].map((e) => e.textContent)`);
+  if (names[1]) await press(names[1]);
+  await press('Pick a face or edges');
+  report(names.length === 5, 'show the history', names.join(' | '));
   await shot('cad-changed.png');
 
   const step = await evaluate<{ solids: number; round: number; read: number; error?: string }>(`(async () => {

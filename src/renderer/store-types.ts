@@ -614,7 +614,7 @@ export interface AppState {
   /** Split the selected model into one object for each separate piece. */
   splitParts: (id: string) => void;
   /** Cut a model that is too big for the bed into parts that fit, with flat, pin or tab joints. */
-  splitForBed: (id: string, opts: { joint: JointStyle; gap: number; jointSize?: number; cutPosition?: number }) => void;
+  splitForBed: (id: string, opts: { joint: JointStyle; gap: number; jointSize?: number; cutPosition?: number; smart?: boolean }) => void;
   startTool: (tool: Tool) => void;
   cancelTool: () => void;
   /** Pick the face or edge under the pointer for the Face & edge or Select tool. null clears the pick. */

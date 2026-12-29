@@ -2,7 +2,9 @@
 // build a new closed surface there. Holes, crossing shells and mixed directions do not matter, but details
 // smaller than the grid get lost.
 import type { Manifold } from 'manifold-3d';
+import { trianglesOfManifold } from './direct';
 import { getKernel } from './kernel';
+import { manifoldFromTriangles } from './stl';
 
 /** Upper limit of grid places. More would take too long. */
 const MAX_PLACES = 1_500_000;
@@ -194,10 +196,19 @@ export function rebuildSolid(positions: Float32Array): RebuildResult | null {
   const smooth = raw.simplify(cell / 20);
   raw.delete();
   // Crumbs and bubbles of a few grid places come from damaged spots, not from the model.
-  const crumb = cell ** 3 * 30;
   const all = smooth.decompose();
-  const manifold = getKernel().Manifold.compose(all.filter((m) => Math.abs(m.volume()) > crumb));
+  const crumb = Math.max(cell ** 3 * 30, 0.0002 * Math.max(0, ...all.map((m) => m.volume())));
+  // Kept surfaces go back together as they are: a union would fill empty spaces inside the model.
+  const kept = all.filter((m) => Math.abs(m.volume()) > crumb).map((m) => trianglesOfManifold(m));
   for (const m of [smooth, ...all]) m.delete();
+  const soup = new Float32Array(kept.reduce((sum, t) => sum + t.length, 0));
+  let end = 0;
+  for (const t of kept) {
+    soup.set(t, end);
+    end += t.length;
+  }
+  const manifold = manifoldFromTriangles(soup);
+  if (!manifold) return null;
   if (manifold.isEmpty() || manifold.status() !== 'NoError' || manifold.volume() < crumb) {
     manifold.delete();
     return null;

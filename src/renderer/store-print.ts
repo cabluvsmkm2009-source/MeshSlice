@@ -15,6 +15,8 @@ import { forgetFailureWatch, pauseFailedPrint, runFailureChecks } from './store-
 
 /** Latest watchdog state per printer id. */
 const watchdogs: Record<string, WatchdogState> = {};
+/** Time in which a printer must show a job it was sent. */
+const START_MS = 8000;
 /** Last progress seen per open job, for the filament of a print that stops early. */
 const lastProgress = new Map<string, number>();
 
@@ -291,6 +293,7 @@ export function createPrintActions(
           set({ printStatus: null, printerStatuses: {}, printAlerts: {}, bedClear: {} });
           return;
         }
+        const askedAt = Date.now();
         const entries = await Promise.all(
           printers.map(async (p) => {
             try {
@@ -366,7 +369,9 @@ export function createPrintActions(
             openJob = other ? undefined : next;
           }
 
-          if (isActive && openJob) lastProgress.set(openJob.id, status.progress);
+          // This status can be older than the job: one slow printer holds up the answers of all.
+          const tooOld = !!openJob && openJob.startedAt >= askedAt;
+          if (isActive && openJob && !tooOld) lastProgress.set(openJob.id, status.progress);
 
           // Built-in failure checks work without Obico or any account.
           const wd = watchdogs[printer.id] ?? newWatchdogState();
@@ -425,12 +430,16 @@ export function createPrintActions(
             }
           }
 
+          // A printer needs a moment to begin. Until then it can still show the end of the print before.
+          const notYet = !!openJob && (tooOld || (!lastProgress.has(openJob.id) && now - openJob.startedAt <= START_MS));
           let ended: PrintJob['state'] | null = null;
-          if (wasActive && !isActive && status.state !== 'offline' && !status.busy) {
+          if (notYet && status.state === 'idle') {
+            // Wait for the next status.
+          } else if (wasActive && !isActive && status.state !== 'offline' && !status.busy) {
             ended = status.state === 'error' ? 'error' : status.progress >= 99 ? 'completed' : 'cancelled';
           } else if (openJob && status.state === 'error') {
             ended = 'error';
-          } else if (openJob && status.state === 'idle' && !status.busy && (status.progress >= 99 || now - openJob.startedAt > 8000)) {
+          } else if (openJob && status.state === 'idle' && !status.busy) {
             // Finished too fast for a poll to see it running, or it never started.
             ended = status.progress >= 99 ? 'completed' : 'cancelled';
           }

@@ -461,7 +461,7 @@ describe('store print actions', () => {
     printerId: 'p1',
     printerName: 'Shop',
     fileName: 'desk-Plate 1.gcode',
-    startedAt: Date.now(),
+    startedAt: Date.now() - 60_000,
     endedAt: null,
     state: 'printing',
     grams: 10,

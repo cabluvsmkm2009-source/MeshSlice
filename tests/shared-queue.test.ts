@@ -160,6 +160,8 @@ describe('three printers of different brands share a queue', () => {
       await step();
       await Bun.sleep(30);
     }
+    // A job that was not started says why.
+    expect(st().printQueue.map((q) => `${q.id}: ${q.error ?? st().notice?.text}`)).toEqual([]);
     expect(mistakes()).toEqual([]);
     expect(prints()).toEqual({ octo: ['octo1.gcode', 'octo2.gcode'], moon: ['moon1.gcode', 'moon2.gcode'], bambu: ['bambu1.gcode', 'bambu2.gcode'] });
     expect(machines.moon.lines.slice(0, 2)).toEqual(['G28', 'G1 Y200']);

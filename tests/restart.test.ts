@@ -97,6 +97,35 @@ describe('a print that ran when the app closed', () => {
   });
 });
 
+describe('a print that was just sent', () => {
+  const fresh = (startedAt: number): PrintJob => ({ ...restored, restored: undefined, startedAt });
+
+  test('is not ended by a status that was read before it started', async () => {
+    useStore.setState({ printHistory: [], printStatus: null } as never);
+    // One slow printer holds up the answers of all, so a job can start in between.
+    (globalThis as any).window.api.printerStatus = async () => {
+      useStore.setState({ printHistory: [fresh(Date.now())], printStatus: status('printing', 0, 'my part-plate 1.gcode') } as never);
+      return status('idle', 100, 'my part-plate 1.gcode');
+    };
+    await useStore.getState().refreshPrinterStatus();
+    expect(job().state).toBe('printing');
+    expect(left()).toBe(1000);
+    expect(useStore.getState().bedClear.p1).toBeUndefined();
+  });
+
+  test('gets some seconds before the printer must show it', async () => {
+    for (const progress of [0, 100]) {
+      useStore.setState({ printHistory: [fresh(Date.now() - 1000)], printStatus: status('printing', 0, 'x'), printerStatuses: {} } as never);
+      now = status('idle', progress, 'my part-plate 1.gcode');
+      await useStore.getState().refreshPrinterStatus();
+      expect(job().state).toBe('printing');
+      useStore.setState({ printHistory: [fresh(Date.now() - 9000)] } as never);
+      await useStore.getState().refreshPrinterStatus();
+      expect(job().state).toBe(progress === 100 ? 'completed' : 'cancelled');
+    }
+  });
+});
+
 test('a queued job is never lost while it is being sent', async () => {
   now = status('idle', 0, '');
   useStore.setState({ printHistory: [], printQueue: [queued], printerStatuses: { p1: now }, bedClear: { p1: Date.now() } } as never);

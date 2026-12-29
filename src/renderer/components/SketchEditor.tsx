@@ -390,15 +390,16 @@ export function SketchEditor() {
     return s?.entities.length ? sampleEntity(s, s.entities[0]) : [a.at, c];
   })();
 
-  const middle = (id: string): Pt2 => {
+  /** A place on a line or curve. Rule signs stand at a quarter, so they do not cover the size in the middle. */
+  const along = (id: string, t: number): Pt2 => {
     const pts = samples.find((s) => s.e.id === id)?.pts ?? [[0, 0]];
-    if (pts.length !== 2) return pts[Math.floor(pts.length / 8)];
-    return [(pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2];
+    if (pts.length !== 2) return pts[Math.floor(pts.length * t * 0.25)];
+    return [pts[0][0] + (pts[1][0] - pts[0][0]) * t, pts[0][1] + (pts[1][1] - pts[0][1]) * t];
   };
   /** Place of a size label: beside the middle of what it measures. */
   const labelAt = (c: Dimension): Pt2 => {
     if (c.kind === 'radius' || c.kind === 'angle') {
-      const m = middle(c.entity);
+      const m = along(c.entity, 0.5);
       return [m[0] + 16 * mm, m[1] + (c.kind === 'angle' ? 26 : 12) * mm];
     }
     const [a, b] = [pointOf(sketch, c.a), pointOf(sketch, c.b)];
@@ -504,7 +505,7 @@ export function SketchEditor() {
               if (!id) return null;
               // Several signs on one line stand next to each other.
               const before = sketch.constraints.slice(0, sketch.constraints.indexOf(c)).filter((x) => !isDimension(x) && 'entity' in x && (x.entity === id || ('other' in x && x.other === id))).length;
-              const m = middle(id);
+              const m = along(id, 0.25);
               return (
                 <text
                   key={c.id + id}

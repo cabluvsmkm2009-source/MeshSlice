@@ -66,8 +66,9 @@ export function pickExportModels(
 }
 
 /** Short text that says what mesh repair did. Empty when the mesh needed no repair. */
-export function repairSummary(solid: { repaired: boolean; holesFilled: number; flippedTriangles: number; removedTriangles: number; selfIntersections?: number }): string {
+export function repairSummary(solid: { repaired: boolean; holesFilled: number; flippedTriangles: number; removedTriangles: number; selfIntersections?: number; rebuiltDetail?: number }): string {
   if (!solid.repaired) return '';
+  if (solid.rebuiltDetail) return `surface built again, details smaller than ${solid.rebuiltDetail.toFixed(1)} mm are lost`;
   const parts: string[] = [];
   if ((solid.selfIntersections ?? 0) > 0) parts.push('self-intersections removed');
   if (solid.holesFilled > 0) parts.push(`${solid.holesFilled} hole${solid.holesFilled === 1 ? '' : 's'} filled`);

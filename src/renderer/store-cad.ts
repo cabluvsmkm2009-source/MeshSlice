@@ -127,7 +127,7 @@ export function createCadActions(c: StoreApi): Pick<
       if (target === 'new') {
         const base = st.cadOp.kind === 'revolve' ? 'XZ' : 'XY';
         const step: SketchStep = { id: stepId(), kind: 'solid', sketch: st.sketch, op: st.cadOp, plane: { base, offset: 0 }, mode: 'add' };
-        set({ cadDraft: { objectId: null, step, edit: false, backdrop: [] }, cadError: null, tool: null, directSelection: null });
+        set({ cadDraft: { objectId: null, step, edit: false, backdrop: [] }, cadError: null, notice: null, tool: null, directSelection: null });
         return;
       }
       const obj = currentPart();
@@ -145,7 +145,7 @@ export function createCadActions(c: StoreApi): Pick<
             plane: { on: faceRef(picked.face) },
             mode: 'cut',
           };
-          set({ cadDraft: { objectId: obj.id, step, edit: false, backdrop: faceOutline(mesh, picked.face) }, cadError: null, tool: null, directSelection: null });
+          set({ cadDraft: { objectId: obj.id, step, edit: false, backdrop: faceOutline(mesh, picked.face) }, cadError: null, notice: null, tool: null, directSelection: null });
           return;
         }
         const features = obj.cad!.features;
@@ -159,7 +159,7 @@ export function createCadActions(c: StoreApi): Pick<
           const face = before.ok ? resolvePick(step.plane.on, before.mesh.faces.filter((f) => f.face === (step.plane as { on: FaceRef }).on.face)) : undefined;
           if (before.ok && face?.frame) backdrop = faceOutline(before.mesh, face);
         }
-        set({ cadDraft: { objectId: obj.id, step: cloneData(step), edit: true, backdrop }, cadError: null, tool: null, directSelection: null });
+        set({ cadDraft: { objectId: obj.id, step: cloneData(step), edit: true, backdrop }, cadError: null, notice: null, tool: null, directSelection: null });
       } catch (err) {
         fail(err, 'The sketch could not be opened.');
       }

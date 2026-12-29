@@ -24,9 +24,9 @@ export function GcodeGroup({ active }: { active: boolean }) {
       <Check label="Prime tower" value={s.primeTower} onChange={(v) => set({ primeTower: v })} />
       {s.primeTower && (
         <p className="muted small">
-          After each color change, the built-in engine prints a 20 × 20 mm tower in a free corner of the plate first. This
-          clears the old color from the nozzle before it prints the model. The tower prints only on layers with a tool
-          change. It needs two or more colors. Built-in engine only.
+          After each color change, a small tower prints first. This clears the old color from the nozzle before it prints
+          the model. It needs two or more colors. The built-in engine puts a 20 × 20 mm tower in a free corner of the
+          plate; OrcaSlicer and PrusaSlicer place and size their own.
         </p>
       )}
       <Select<PrintSequence>
@@ -39,7 +39,7 @@ export function GcodeGroup({ active }: { active: boolean }) {
         <p className="muted small">
           Prints all layers of one object before the next, with a safe Z lift between objects. With supports, raft or two
           or more colors (tool changes) the built-in engine keeps by-layer order and notes the fallback in the G-code
-          header. Make sure the gantry and print head clear finished objects. Built-in engine only.
+          header. Make sure the gantry and print head clear finished objects.
         </p>
       )}
       <div className="band-box">
@@ -73,7 +73,7 @@ export function GcodeGroup({ active }: { active: boolean }) {
           Each color on the plate is one tool (T0, T1, ...). Per-extruder values override the main temp, flow and retract
           length for that tool. Purge length adds a purge line on the prime tower after a tool change (a tower spot is
           found when purge is above 0). Ooze control retracts and wipes the old tool before T and unretracts the new
-          tool. IDEX, IQEX and belt printers are not supported by the built-in engine. Built-in engine only.
+          tool. IDEX, IQEX and belt printers are not supported by the built-in engine.
         </p>
       </div>
       <Select<GcodeFlavor>

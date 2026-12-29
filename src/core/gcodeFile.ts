@@ -36,8 +36,9 @@ function durationSeconds(text: string): number | null {
 export function gcodeTimeSeconds(gcode: string): number | null {
   const patterns = [
     /;\s*estimated printing time[^=:\n]*[=:]\s*([^\n]+)/i,
-    /;\s*model printing time[^=:\n]*[=:]\s*([^\n]+)/i,
-    /;\s*total estimated time[^=:\n]*[=:]\s*([^\n]+)/i,
+    // Bambu profiles write both on one line; the total includes heating and leveling.
+    /;\s*total estimated time[^=:\n]*[=:]\s*([^\n;]+)/i,
+    /;\s*model printing time[^=:\n]*[=:]\s*([^\n;]+)/i,
     /;\s*print time[^=:\n]*[=:]\s*([^\n]+)/i,
   ];
   for (const re of patterns) {

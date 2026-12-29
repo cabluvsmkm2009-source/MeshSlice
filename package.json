@@ -12,6 +12,7 @@
     "smoke": "bun run scripts/smoke.ts",
     "ui-check": "bun run scripts/ui-check.ts",
     "batch": "bun run scripts/batch.ts",
+    "orca-compare": "bun run scripts/orca-compare.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

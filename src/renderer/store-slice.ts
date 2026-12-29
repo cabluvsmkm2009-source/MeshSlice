@@ -7,7 +7,7 @@ import type { PrintSettings } from '../core/types';
 import { parseGcode, shiftPreview, type ParsedGcode } from '../core/parseGcode';
 import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
 import { manifoldPositions, manifoldsToBinarySTL } from '../core/stl';
-import { checkPlate, thinWallWarnings } from '../core/plate';
+import { checkPlate, filamentColors, thinWallWarnings } from '../core/plate';
 import type { Manifold } from 'manifold-3d';
 import { trianglesOfManifold } from '../core/direct';
 import { analyzeMesh, meshIssueText, type MeshReport } from '../core/repair';
@@ -218,6 +218,9 @@ export function createSliceActions(c: StoreApi): Pick<
         let source = 'Built-in';
         let warnings: string[] = [];
         let origin: [number, number] = [0, 0];
+        // Models above the bed: OrcaSlicer lowers them onto it.
+        const lowered: string[] = [];
+        const sentColors = filamentColors(printable, settings.objectColors);
         if (settings.engine === 'builtin') {
           // Slice in a worker so the window stays responsive. Fall back to this thread if the worker cannot start.
           const job = {
@@ -269,8 +272,14 @@ export function createSliceActions(c: StoreApi): Pick<
           // Objects stay in plate coordinates (0..bed). The external profiles set a
           // bed that starts at 0,0, and the slicers are told not to rearrange them.
           const orcaLayers = settings.adaptiveLayers || (settings.variableLayerHeight && settings.layerHeightBands.length > 0);
-          const topZ = Math.max(...printable.map((o) => o.manifold.boundingBox().max[2]));
-          const plan = settings.engine === 'orca' && orcaLayers ? planLayers(topZ, settings, printable) : null;
+          const onBed = printable.map((o) => {
+            const z = o.manifold.boundingBox().min[2];
+            if (z <= 0.01) return o;
+            lowered.push(o.name);
+            return { ...o, manifold: o.manifold.translate([0, 0, -z]) };
+          });
+          const topZ = Math.max(...onBed.map((o) => o.manifold.boundingBox().max[2]));
+          const plan = settings.engine === 'orca' && orcaLayers ? planLayers(topZ, settings, onBed) : null;
           const orcaExtras = (o: (typeof objs)[number]) => {
             const bb = o.manifold.boundingBox();
             const parts = objs
@@ -289,11 +298,11 @@ export function createSliceActions(c: StoreApi): Pick<
               ...(plan ? { layerProfile: orcaLayerProfile(plan, bb.max[2] - bb.min[2]) } : {}),
             };
           };
-          const objects = printable.map((o) => ({
+          const objects = printable.map((o, i) => ({
             name: o.name,
             stl: manifoldsToBinarySTL([o.manifold]),
             settings: o.settings,
-            color: o.color,
+            color: sentColors[i],
             paint: o.paint,
             supportPaint: o.supportPaint,
             ...(settings.engine === 'orca' ? orcaExtras(o) : {}),
@@ -318,16 +327,22 @@ export function createSliceActions(c: StoreApi): Pick<
         shiftPreview(parsed, -origin[0], -origin[1]);
         if (!stats) stats = externalStats(gcode, parsed, settings.filamentDiameter);
         const notes: string[] = [...warnings];
+        const plateColorSet = new Set<string>();
         const bedCorner = readOrcaBase(settings.orcaBase)?.origin ?? [0, 0];
         if (settings.engine === 'builtin' && settings.orcaMachine && (bedCorner[0] || bedCorner[1])) {
           notes.push(`${settings.orcaMachine} counts from the middle of its bed. Use this quick preview to look only, and slice with OrcaSlicer to print.`);
         }
         if (settings.engine !== 'builtin') {
-          const plateColorSet = new Set<string>();
-          for (const o of modelObjects) {
-            plateColorSet.add(o.color.toLowerCase());
-            for (const g of o.paint ?? []) plateColorSet.add(g.color.toLowerCase());
+          if (settings.engine === 'orca' && lowered.length) {
+            notes.push(`${lowered.join(', ')} ${lowered.length === 1 ? 'is' : 'are'} above the bed. OrcaSlicer prints ${lowered.length === 1 ? 'it' : 'them'} on the bed.`);
           }
+          if (sentColors.some((color, i) => color !== printable[i].color)) {
+            notes.push('Models without paint print in one filament. To print each model in its own color, turn on Print model colors under Slicing engine.');
+          }
+          printable.forEach((o, i) => {
+            plateColorSet.add(sentColors[i].toLowerCase());
+            for (const g of o.paint ?? []) plateColorSet.add(g.color.toLowerCase());
+          });
           if (plateColorSet.size > 1) {
             notes.push(
               'Each color goes to the external slicer as one filament per color (tool changes T0, T1, ...). The printer needs several extruders or a tool-change macro.',
@@ -358,12 +373,7 @@ export function createSliceActions(c: StoreApi): Pick<
               `${lost.join(', ')} work${lost.length === 1 ? 's' : ''} with the Built-in engine only and did not transfer to ${source}. Check ${lost.length === 1 ? 'it' : 'them'} in ${source} if you need ${lost.length === 1 ? 'it' : 'them'}.`,
             );
           }
-          const toolColors = new Set<string>();
-          for (const o of modelObjects) {
-            toolColors.add(o.color.toLowerCase());
-            for (const g of o.paint ?? []) toolColors.add(g.color.toLowerCase());
-          }
-          if (toolColors.size > 1) {
+          if (plateColorSet.size > 1) {
             notes.push(
               'Per-extruder temperature, flow and retraction lengths are sent to the external profiles. Purge and ooze control depend on the printer preset in the external slicer. IDEX, IQEX and belt printers are not configured by MeshSlice.',
             );

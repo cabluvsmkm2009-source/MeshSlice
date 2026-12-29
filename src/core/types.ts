@@ -450,6 +450,8 @@ export interface PrintSettings {
   layerChangeGcode: string;
   /** Pause once when the print reaches this height in mm. 0 = off. */
   pauseAtZ: number;
+  /** External slicers: give each model color its own filament. Off = unpainted models share one filament; paint always keeps its colors. */
+  objectColors: boolean;
   /** Prime tower (built-in engine): print a small tower after each tool change to clear the old color. */
   primeTower: boolean;
   /** Per-extruder nozzle temperatures (°C). Empty uses Nozzle temp for every tool. */
@@ -572,6 +574,7 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   endGcode: DEFAULT_END_GCODE,
   layerChangeGcode: '',
   pauseAtZ: 0,
+  objectColors: false,
   primeTower: false,
   extruderTemps: [],
   extruderFlows: [],

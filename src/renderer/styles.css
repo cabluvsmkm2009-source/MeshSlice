@@ -2558,8 +2558,14 @@ select {
   color: #fff;
 }
 
+.orca-profiles .field-input {
+  min-width: 0;
+}
+
 .orca-profiles .field-input select {
+  width: 100%;
   max-width: 190px;
+  text-overflow: ellipsis;
 }
 
 .error-text {

@@ -394,7 +394,9 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     nozzle_diameter: Array.from({ length: nFil }, () => String(s.nozzle)),
     min_layer_height: [String(s.adaptiveLayers ? s.minLayerHeight : 0.04)],
     max_layer_height: [String(s.layerHeight)],
-    use_relative_e_distances: '0',
+    // The prime tower only works with relative extrusion, which needs a reset on every layer.
+    use_relative_e_distances: '1',
+    before_layer_change_gcode: 'G92 E0',
     machine_start_gcode: startGcodeLines(s, toolValues).join('\n'),
     machine_end_gcode: endGcodeLines(s, toolValues).join('\n'),
   };

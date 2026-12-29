@@ -13,9 +13,11 @@ import { bedOrigin, pickablePrinters, searchPrinters, type OrcaProfileSet } from
 import { parseGcode, shiftPreview } from '../src/core/parseGcode';
 import { settingsFromOrca } from '../src/core/profile';
 import { sanitizeSettings } from '../src/core/project';
+import { filamentColors } from '../src/core/plate';
 import { orcaLayerProfile, planLayers } from '../src/core/slicer';
 import { manifoldsToBinarySTL } from '../src/core/stl';
-import { DEFAULT_SETTINGS, type PrintSettings } from '../src/core/types';
+import { postProcessGcode } from '../src/core/gcode-post';
+import { DEFAULT_SETTINGS, FEATURES, type PrintSettings } from '../src/core/types';
 import { useStore } from '../src/renderer/store';
 
 let tmp = '';
@@ -247,6 +249,43 @@ describe('the plate file for OrcaSlicer', () => {
   });
 });
 
+test('the generic profile uses relative extrusion, which the prime tower needs', () => {
+  const p = buildOrcaProfiles({ ...DEFAULT_SETTINGS, primeTower: true }, ['#aaaaaa', '#bbbbbb']);
+  expect(p.process.enable_prime_tower).toBe('1');
+  expect(p.machine.use_relative_e_distances).toBe('1');
+  expect(p.machine.before_layer_change_gcode).toContain('G92 E0');
+});
+
+test('painted models keep their colors and the others share one filament', () => {
+  const paint = [{ color: '#111111', positions: new Float32Array(9) }];
+  const list = [{ color: '#aaaaaa' }, { color: '#bbbbbb', paint }, { color: '#cccccc', paint: [] }];
+  expect(filamentColors(list, false)).toEqual(['#bbbbbb', '#bbbbbb', '#bbbbbb']);
+  expect(filamentColors(list, true)).toEqual(['#aaaaaa', '#bbbbbb', '#cccccc']);
+});
+
+test('a floating model goes to OrcaSlicer with the layer plan of its place on the bed', async () => {
+  const sent: { layerProfile?: number[] }[][] = [];
+  const st = useStore.getState();
+  st.newProject?.();
+  (globalThis as { window?: unknown }).window = {
+    api: { runSlicer: async (req: { objects: { layerProfile?: number[] }[] }) => (sent.push(req.objects), { ok: true, gcode: 'G92 E0\n;LAYER_CHANGE\n;Z:0.2\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n' }) },
+  };
+  try {
+    st.addShape('sphere');
+    const id = useStore.getState().objects.at(-1)!.id;
+    const z = useStore.getState().objects.at(-1)!.position[2];
+    st.setSettings({ engine: 'orca', externalPath: '/x/orca-slicer', orcaMachine: '', adaptiveLayers: true });
+    await useStore.getState().sliceNow();
+    st.updateTransform(id, { position: [110, 110, z + 15] });
+    await useStore.getState().sliceNow();
+  } finally {
+    delete (globalThis as { window?: unknown }).window;
+    useStore.getState().setSettings({ adaptiveLayers: false });
+  }
+  expect(useStore.getState().notice?.text ?? '').toContain('above the bed');
+  expect(sent[1][0].layerProfile!.map((v) => v.toFixed(3))).toEqual(sent[0][0].layerProfile!.map((v) => v.toFixed(3)));
+});
+
 describe('results from OrcaSlicer', () => {
   const GCODE = [
     ';LAYER_CHANGE', ';Z:0.2', 'M83', 'G1 X0 Y0', ';TYPE:Outer wall', 'G1 X10 Y0 E1', 'G1 X10 Y10 E1', 'G1 X0 Y0', ';TYPE:Inner wall', 'G1 X5 Y5 E1',
@@ -269,6 +308,22 @@ describe('results from OrcaSlicer', () => {
     expect([p.segments[0], p.segments[1]]).toEqual([100, 90]);
     expect(p.seams![2]).toBeCloseTo(0.2, 5);
     expect(bedOrigin({ printable_area: ['-100x-90', '100x90'] })).toEqual([-100, -90]);
+  });
+
+  test('Bambu markers give layers, line types, heights, the total time and the pause', () => {
+    const g = [
+      '; model printing time: 17m 56s; total estimated time: 25m 12s', 'M83',
+      '; CHANGE_LAYER', '; Z_HEIGHT: 0.2', 'G1 X0 Y0 Z0.2', '; FEATURE: Outer wall', 'G1 X10 Y0 E1',
+      '; CHANGE_LAYER', '; Z_HEIGHT: 0.4', 'G1 X1 Y1 Z0.4', '; FEATURE: Support interface', 'G1 X10 Y1 E1', '',
+    ].join('\n');
+    const p = parseGcode(g);
+    expect(p.layers.map((l) => l.z)).toEqual([0.2, 0.4]);
+    expect([...p.segFeatures!].map((f) => FEATURES[f])).toEqual(['Wall-Outer', 'Support']);
+    expect(externalStats(g, p, 1.75).timeSec).toBe(25 * 60 + 12);
+    const paused = postProcessGcode(g, { ...DEFAULT_SETTINGS, pauseAtZ: 0.4 }).split('\n');
+    const pause = paused.findIndex((l) => /^(M600|M0|M25|M601|PAUSE)/.test(l));
+    expect(pause).toBeGreaterThan(paused.indexOf('; Z_HEIGHT: 0.4'));
+    expect(pause).toBeLessThan(paused.indexOf('G1 X10 Y1 E1'));
   });
 
   test('warnings and the reason of a failure come from the log', () => {

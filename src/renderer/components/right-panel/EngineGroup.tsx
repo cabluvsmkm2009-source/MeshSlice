@@ -1,7 +1,7 @@
 import { useStore } from '../../store';
 import type { SliceEngine } from '../../../core/types';
 import { OrcaProfilePicker } from '../OrcaProfiles';
-import { Group, SlicerDownload } from './controls';
+import { Check, Group, SlicerDownload } from './controls';
 
 const ENGINES: { id: SliceEngine; label: string }[] = [
   { id: 'orca', label: 'OrcaSlicer' },
@@ -58,6 +58,11 @@ export function EngineGroup({ active }: { active: boolean }) {
               modifiers are not sent to PrusaSlicer.
             </p>
           )}
+          <Check label="Print model colors" value={s.objectColors} onChange={(v) => set({ objectColors: v })} />
+          <p className="muted small">
+            Gives each model color its own filament. This needs a printer that can change filament. Painted models always print
+            in their colors.
+          </p>
           <SlicerDownload engine={s.engine} busy={busy} />
           <button className="btn" onClick={() => detect()} disabled={busy}>
             Find installed app

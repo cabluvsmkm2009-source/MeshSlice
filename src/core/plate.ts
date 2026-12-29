@@ -277,3 +277,13 @@ function flatLayerDepth(poly: Poly, edges: Edge[], i: number, nx: number, ny: nu
   }
   return best;
 }
+
+/**
+ * Model colors as sent to an external slicer. Every new model gets its own color on screen, so unpainted models
+ * share one filament unless the user asks for one filament per color. Painted models keep their colors.
+ */
+export function filamentColors(objects: { color: string; paint?: unknown[] }[], perColor: boolean): string[] {
+  const painted = objects.find((o) => o.paint?.length);
+  const shared = (painted ?? objects[0])?.color;
+  return objects.map((o) => (perColor || o.paint?.length ? o.color : shared));
+}

@@ -105,14 +105,32 @@ function tris(stl: Uint8Array): Float32Array {
   return stlToPositions(stl);
 }
 
-function meshXml(positions: Float32Array, indent: string): string[] {
-  const L: string[] = [];
-  L.push(`${indent}<vertices>`);
-  for (let i = 0; i < positions.length; i += 3) {
-    L.push(`${indent} <vertex x="${num(positions[i])}" y="${num(positions[i + 1])}" z="${num(positions[i + 2])}"/>`);
+/** Shortest text that reads back as the same 32-bit number, so equal corners stay equal. */
+const coord = (n: number) => String(Number(n.toPrecision(9)) || 0);
+
+/**
+ * Corner list of a triangle mesh and the corner numbers of its triangles. Triangles must share corners:
+ * the slicers do not join them, and a mesh of loose triangles loses layers.
+ */
+function sharedCorners(positions: Float32Array): { corners: string[]; index: Uint32Array } {
+  const corners: string[] = [];
+  const known = new Map<string, number>();
+  const index = new Uint32Array(Math.floor(positions.length / 3));
+  for (let i = 0; i < index.length; i++) {
+    const text = `x="${coord(positions[i * 3])}" y="${coord(positions[i * 3 + 1])}" z="${coord(positions[i * 3 + 2])}"`;
+    let n = known.get(text);
+    if (n === undefined) {
+      n = corners.length;
+      known.set(text, n);
+      corners.push(text);
+    }
+    index[i] = n;
   }
-  L.push(`${indent}</vertices>`);
-  return L;
+  return { corners, index };
+}
+
+function meshXml(corners: string[], indent: string): string[] {
+  return [`${indent}<vertices>`, ...corners.map((c) => `${indent} <vertex ${c}/>`), `${indent}</vertices>`];
 }
 
 interface ObjectColor {
@@ -213,6 +231,7 @@ function materialsXml(plan: ColorPlan, id: number, indent: string): string[] {
 
 function trianglesXml(
   positions: Float32Array,
+  index: Uint32Array,
   indent: string,
   color?: ObjectColor,
   materialId?: number,
@@ -239,7 +258,7 @@ function trianglesXml(
     const mode = support?.get(triangleKey(positions, t * 9));
     if (mode) extra += supportAttr(engine, mode);
     for (const m of marks) if (m.keys.has(triangleKey(positions, t * 9))) extra += ` ${m.attr}="${encodePaintState(1)}"`;
-    L.push(`${indent} <triangle v1="${t * 3}" v2="${t * 3 + 1}" v3="${t * 3 + 2}"${extra}/>`);
+    L.push(`${indent} <triangle v1="${index[t * 3]}" v2="${index[t * 3 + 1]}" v3="${index[t * 3 + 2]}"${extra}/>`);
   }
   L.push(`${indent}</triangles>`);
   return L;
@@ -290,8 +309,9 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
     const all: number[] = [];
     for (const p of parts) for (let k = 0; k < p.length; k++) all.push(p[k]);
     const positions = Float32Array.from(all);
-    M.push(...meshXml(positions, '    '));
-    M.push(...trianglesXml(positions, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
+    const mesh = sharedCorners(positions);
+    M.push(...meshXml(mesh.corners, '    '));
+    M.push(...trianglesXml(positions, mesh.index, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
     M.push('   </mesh>');
     M.push('  </object>');
 
@@ -374,8 +394,9 @@ function orcaFiles(input: MfInput): { model: string; config: string; ranges: str
     const colorAttrs = color?.base ? ` pid="${materialId}" pindex="${color.baseIndex}"` : '';
     M.push(`  <object id="${part.meshId}" type="model"${colorAttrs}>`);
     M.push('   <mesh>');
-    M.push(...meshXml(part.positions, '    '));
-    M.push(...trianglesXml(part.positions, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca', part.owner !== null
+    const mesh = sharedCorners(part.positions);
+    M.push(...meshXml(mesh.corners, '    '));
+    M.push(...trianglesXml(part.positions, mesh.index, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca', part.owner !== null
       ? [
           { attr: 'paint_seam', keys: triangleSet(objects[part.owner].seamPaint) },
           { attr: 'paint_fuzzy_skin', keys: triangleSet(objects[part.owner].fuzzyPaint) },

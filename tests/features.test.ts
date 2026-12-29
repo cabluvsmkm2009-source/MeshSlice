@@ -1263,10 +1263,10 @@ describe('external slicer profiles', () => {
     expect(p.process.enable_support).toBe('1');
     expect(p.process.brim_type).toBe('outer_only');
     expect(p.process.brim_width).toBe('3');
-    expect(p.process.wall_infill_order).toBe('inner wall/outer wall/infill');
+    expect(p.process.wall_sequence).toBe('inner wall/outer wall');
     expect(p.process.gap_fill_target).toBe('everywhere');
-    expect(p.process.gap_infill_speed).toBe('80');
-    expect(p.process.close_fan_the_first_x_layers).toBe('2');
+    expect(p.process.gap_infill_speed).toBe(String(S.gapFillSpeed));
+    expect(p.filament.close_fan_the_first_x_layers).toEqual(['2']);
     expect(p.process.support_speed).toBe('80');
     expect(p.process.default_acceleration).toBe('3000');
     // Brim only: no skirt loops.
@@ -1278,7 +1278,7 @@ describe('external slicer profiles', () => {
     const skirt = buildOrcaProfiles({ ...S, adhesion: 'skirt', skirtLoops: 2, wallOrder: 'outer-first', gapFill: false });
     expect(skirt.process.skirt_loops).toBe('2');
     expect(skirt.process.brim_width).toBe('0');
-    expect(skirt.process.wall_infill_order).toBe('outer wall/inner wall/infill');
+    expect(skirt.process.wall_sequence).toBe('outer wall/inner wall');
     expect(skirt.process.gap_fill_target).toBe('nowhere');
     const none = buildOrcaProfiles({ ...S, adhesion: 'none', skirtLoops: 2, brimWidth: 4 });
     expect(none.process.skirt_loops).toBe('0');

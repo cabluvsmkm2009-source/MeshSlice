@@ -26,6 +26,7 @@ export function staleSlice(st: AppState): Partial<AppState> {
     resinJob: null,
     sliceStats: null,
     sliceSource: null,
+    sliceWarnings: [],
     mode: st.mode === 'preview' ? 'model' : st.mode,
   };
 }

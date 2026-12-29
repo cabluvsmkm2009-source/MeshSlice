@@ -34,6 +34,8 @@ export interface StoredState {
   updateFeedUrl: string;
   /** Check the update feed when MeshSlice starts. */
   updateAutoCheck: boolean;
+  /** The slicer setup window was answered once. */
+  setupSeen: boolean;
 }
 
 const KEY = 'meshslice:state:v1';
@@ -208,6 +210,7 @@ export function loadStoredState(): Partial<StoredState> {
     if (typeof raw.openScadParams === 'string') out.openScadParams = raw.openScadParams;
     if (typeof raw.updateFeedUrl === 'string') out.updateFeedUrl = raw.updateFeedUrl.trim();
     if (typeof raw.updateAutoCheck === 'boolean') out.updateAutoCheck = raw.updateAutoCheck;
+    if (raw.setupSeen === true) out.setupSeen = true;
     return out;
   } catch {
     return {};

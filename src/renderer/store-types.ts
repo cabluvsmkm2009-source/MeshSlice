@@ -1,4 +1,5 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
 import type { BedClearMap } from '../core/farmQueue';
 import type { Manifold } from 'manifold-3d';
 import type { ExternalEngine, Feature, GcodeFlavor, HeightRange, ObjectSettings, PrintSettings, SliceEngine, Vec3 } from '../core/types';
@@ -323,6 +324,20 @@ export interface AppState {
   gcode: string | null;
   sliceStats: SliceStats | null;
   sliceSource: string | null;
+  /** Warnings the slicer gave about the plate shown in the preview. */
+  sliceWarnings: string[];
+  /** Show the outer wall start points in the preview. */
+  showSeams: boolean;
+  /** The slicer setup window is open. */
+  setupOpen: boolean;
+  /** The setup window was answered once, so it does not open by itself again. */
+  setupSeen: boolean;
+  /** Printers OrcaSlicer has profiles for; null until loaded. */
+  orcaPrinters: OrcaPrinterEntry[] | null;
+  /** Profiles that fit the picked OrcaSlicer printer. */
+  orcaOptions: OrcaPrinterOptions | null;
+  orcaBusy: boolean;
+  orcaError: string;
   busy: boolean;
   /** Text shown in the busy overlay while a shape operation runs. Empty for slicing. */
   busyText: string;
@@ -579,7 +594,19 @@ export interface AppState {
   setCutKeep: (keep: CutKeep) => void;
   setPending: (p: Partial<PendingXform>) => void;
   applyTool: () => void;
-  sliceNow: () => Promise<void>;
+  /** Slice the plate, with another engine than the chosen one when given. */
+  sliceNow: (engine?: SliceEngine) => Promise<void>;
+  setShowSeams: (on: boolean) => void;
+  openSetup: () => void;
+  /** Close the setup window; the engine becomes the chosen one. */
+  finishSetup: (engine?: SliceEngine) => void;
+  loadOrcaPrinters: () => Promise<void>;
+  loadOrcaOptions: () => Promise<void>;
+  pickOrcaPrinter: (printer: OrcaPrinterEntry) => Promise<void>;
+  pickOrcaProcess: (name: string) => Promise<void>;
+  pickOrcaFilament: (name: string) => Promise<void>;
+  /** Slice with MeshSlice's own settings again. */
+  clearOrcaProfile: () => void;
   exportModelStl: () => Promise<void>;
   exportModelObj: () => Promise<void>;
   exportModel3mf: () => Promise<void>;

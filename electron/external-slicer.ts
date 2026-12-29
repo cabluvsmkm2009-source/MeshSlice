@@ -1,4 +1,7 @@
 // External slicer support (OrcaSlicer / PrusaSlicer command line).
+import { ORCA_FILAMENT_OVERRIDES } from '../src/core/profile';
+import { applyChanges, bedOrigin, readOrcaBase, type OrcaProfile, type OrcaProfileSet } from '../src/core/orcaCatalog';
+import { orcaProfilesFor } from './orca-profiles';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -420,9 +423,13 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     name: `${printerName} - MeshSlice`,
     from: 'User',
     instantiation: '1',
-    layer_height: String(effectiveLayerHeight(s)),
+    // Adaptive and variable layers travel with each object as a layer height profile.
+    layer_height: String(s.layerHeight),
     initial_layer_print_height: String(s.firstLayerHeight),
     line_width: String(s.lineWidth),
+    ...Object.fromEntries(
+      ['outer_wall', 'inner_wall', 'sparse_infill', 'internal_solid_infill', 'top_surface', 'initial_layer'].map((k) => [`${k}_line_width`, String(s.lineWidth)]),
+    ),
     wall_loops: String(Math.round(s.perimeters)),
     wall_sequence: s.wallOrder === 'outer-first' ? 'outer wall/inner wall' : 'inner wall/outer wall',
     curr_bed_type: ORCA_PLATE,
@@ -483,6 +490,7 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     default_acceleration: String(s.acceleration),
     outer_wall_acceleration: String(s.acceleration),
     inner_wall_acceleration: String(s.acceleration),
+    top_surface_acceleration: String(s.acceleration),
     sparse_infill_acceleration: String(s.acceleration),
     internal_solid_infill_acceleration: String(s.acceleration),
     initial_layer_acceleration: String(s.acceleration),
@@ -504,6 +512,44 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
   return { machine, process, filament, filaments };
 }
 
+/** OrcaSlicer's own profiles with the user's later changes on top. */
+export function buildOfficialProfiles(
+  set: OrcaProfileSet,
+  s: PrintSettings,
+  colors?: string[],
+): { machine: OrcaProfile; process: OrcaProfile; filaments: OrcaProfile[] } {
+  const base = readOrcaBase(s.orcaBase);
+  const before = buildOrcaProfiles(base ? ({ ...s, ...base.settings } as PrintSettings) : s, colors);
+  const now = buildOrcaProfiles(s, colors);
+  const machine = applyChanges(set.machine, before.machine, now.machine);
+  const process = applyChanges(set.process, before.process, now.process);
+  const filaments = now.filaments.map((f, i) => {
+    const out = applyChanges(set.filament, before.filaments[i] ?? before.filament, f);
+    // A filament's own retraction beats the printer's, so a changed retraction must replace both.
+    for (const k of ORCA_FILAMENT_OVERRIDES) {
+      const own = `filament_${k}`;
+      if (own in set.filament && JSON.stringify(before.machine[k]) !== JSON.stringify(now.machine[k])) out[own] = now.machine[k];
+    }
+    if (now.filaments.length > 1) out.filament_colour = f.filament_colour;
+    return out;
+  });
+  const system = (p: OrcaProfile, type: string): OrcaProfile => ({ ...p, type, from: 'system', instantiation: 'true' });
+  return { machine: system(machine, 'machine'), process: system(process, 'process'), filaments: filaments.map((f) => system(f, 'filament')) };
+}
+
+/** Warnings and the last error from an OrcaSlicer log. */
+export function readOrcaLog(log: string): { warnings: string[]; error: string } {
+  const warnings = new Set<string>();
+  let error = '';
+  for (const line of log.split(/\r?\n/)) {
+    const w = /warning_step=\d+, message=(.+?), message_type=/.exec(line);
+    if (w) warnings.add(w[1].trim());
+    const e = /\[error\]\s*(.+)$/.exec(line);
+    if (e) error = e[1].trim();
+  }
+  return { warnings: [...warnings], error };
+}
+
 function tail(text: string, max = 900): string {
   const t = text.trim();
   return t.length > max ? t.slice(t.length - max) : t;
@@ -522,6 +568,12 @@ export function isOwnedAppRun(
 ): boolean {
   const own = userDataDir ? installedSlicerPath(userDataDir, engine, platform, arch) : null;
   return !!own && path.resolve(own) === path.resolve(exe);
+}
+
+/** Text of the log files in the work folder. OrcaSlicer can add a number to the name. */
+async function readLogs(dir: string): Promise<string> {
+  const names = (await fs.readdir(dir)).filter((n) => n.startsWith('orca') && n.includes('.log'));
+  return (await Promise.all(names.map((n) => fs.readFile(path.join(dir, n), 'utf8').catch(() => '')))).join('\n');
 }
 
 export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?: string): Promise<ExternalSliceResponse> {
@@ -556,13 +608,23 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
   if (objects.length === 0) return { ok: false, error: 'Nothing to slice: the plate is empty.' };
 
   const colors = plateColors(objects);
+  let official: OrcaProfileSet | null = null;
+  if (engine === 'orca' && settings.orcaMachine && userDataDir) {
+    try {
+      official = await orcaProfilesFor(userDataDir).set(settings.orcaVendor, settings.orcaMachine, settings.orcaProcess, settings.orcaFilament);
+    } catch (err) {
+      return { ok: false, error: `The OrcaSlicer profile for ${settings.orcaMachine} could not be read. ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+  const origin: [number, number] = official ? bedOrigin(official.machine) : [0, 0];
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-'));
   try {
     const inputs: string[] = [];
-    if (needsPlate3mf(objects, blockers, settings)) {
+    // OrcaSlicer always gets the plate file: its warnings then use the object names.
+    if (engine === 'orca' || needsPlate3mf(objects, blockers, settings)) {
       // A 3MF plate file carries per-object settings, colors, paint and support blocker parts into the slicer.
       const file = path.join(tmp, 'plate.3mf');
-      await fs.writeFile(file, buildPlate3mf({ engine, objects, blockers, settings }));
+      await fs.writeFile(file, buildPlate3mf({ engine, objects, blockers, settings, origin }));
       inputs.push(file);
     } else {
       for (let i = 0; i < objects.length; i++) {
@@ -575,7 +637,7 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
     let outPath: string;
     if (engine === 'orca') {
       // OrcaSlicer: JSON profiles, slice to an output folder.
-      const profiles = buildOrcaProfiles(settings, colors);
+      const profiles = official ? buildOfficialProfiles(official, settings, colors) : buildOrcaProfiles(settings, colors);
       const machinePath = path.join(tmp, 'machine.json');
       const processPath = path.join(tmp, 'process.json');
       await fs.writeFile(machinePath, JSON.stringify(profiles.machine), 'utf8');
@@ -607,6 +669,11 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
         `${machinePath};${processPath}`,
         '--load-filaments',
         filamentPath,
+        // Warnings and the reason of a failure are only in the log.
+        '--debug',
+        '4',
+        '--logfile',
+        path.join(tmp, 'orca.log'),
         ...inputs,
       ];
     } else {
@@ -618,14 +685,15 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
       args = ['--export-gcode', '--dont-arrange', '--merge', '--load', iniPath, '--output', outPath, ...inputs];
     }
     const res = await execFileP(exe, args, 300000);
+    const log = engine === 'orca' ? readOrcaLog(await readLogs(tmp)) : { warnings: [], error: '' };
     if (res.code !== 0 || !existsSync(outPath)) {
       return {
         ok: false,
-        error: `${engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer'} failed (exit ${res.code ?? '?'}). ${tail(res.stderr || res.stdout) || 'No output.'}`,
+        error: `${engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer'} failed (exit ${res.code ?? '?'}). ${log.error || tail(res.stderr || res.stdout) || 'No output.'}`,
       };
     }
     const gcode = await fs.readFile(outPath, 'utf8');
-    return { ok: true, gcode };
+    return { ok: true, gcode, warnings: log.warnings, origin };
   } finally {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }

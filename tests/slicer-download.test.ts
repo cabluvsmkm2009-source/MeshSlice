@@ -145,7 +145,7 @@ async function withRendererApi<T>(api: Record<string, unknown>, fn: () => Promis
 const CLEAN = {
   busy: false,
   busyText: '',
-  settings: { ...DEFAULT_SETTINGS },
+  settings: { ...DEFAULT_SETTINGS, engine: 'builtin' },
   detectedSlicers: [],
   slicerDownloads: [],
   slicerProgress: null,
@@ -341,7 +341,7 @@ describe('AppRun program check', () => {
       path: p,
       objects: [],
       blockers: [],
-      settings: { ...DEFAULT_SETTINGS },
+      settings: { ...DEFAULT_SETTINGS, engine: 'builtin' },
     });
     const foreignFile = touch(foreign);
     const hiddenFile = touch(hidden);

@@ -53,7 +53,7 @@ export function QualityGroup({ active }: { active: boolean }) {
           />
           <p className="muted small">
             Adaptive layers print thinner layers on slopes and curves, down to the min layer height. Straight walls
-            print at the layer height. Built-in engine only.
+            print at the layer height. Built-in engine and OrcaSlicer.
           </p>
         </>
       )}
@@ -123,7 +123,7 @@ export function QualityGroup({ active }: { active: boolean }) {
           </button>
           <p className="muted small">
             Bands are heights above the bed. Inside a band the layer prints at its layer height; outside it uses the
-            normal layer height. Adaptive layers stay on top of bands. Built-in engine only.
+            normal layer height. Adaptive layers stay on top of bands. Built-in engine and OrcaSlicer.
           </p>
         </>
       )}

@@ -209,7 +209,7 @@ export function HeightRangesSection({ active }: { active: boolean }) {
       </button>
       <p className="muted small">
         A modifier changes the layer height, walls and infill of this object between two heights above the bed. The
-        rest of the object keeps its settings. Built-in engine only.
+        rest of the object keeps its settings. Built-in engine and OrcaSlicer.
       </p>
     </section>
   );

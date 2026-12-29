@@ -30,6 +30,9 @@ export const ORCA_VENDORS = [
   'Z-Bolt', 'iQ', 're3D',
 ];
 
+/** Plate names OrcaSlicer knows. */
+const PLATES = ['Cool Plate', 'Engineering Plate', 'High Temp Plate', 'Textured PEI Plate', 'Textured Cool Plate', 'Supertack Plate'];
+
 type Kind = 'machine' | 'process' | 'filament';
 interface VendorIndex {
   [list: string]: { name?: string; sub_path?: string }[] | unknown;
@@ -190,6 +193,19 @@ export class OrcaProfiles {
     ]);
     if (!fitsPrinter(proc, printer)) throw new Error(`The profile "${process}" is not made for ${printer}.`);
     if (!fitsPrinter(fil, printer)) throw new Error(`The filament "${filament}" is not made for ${printer}.`);
-    return { machine, process: proc, filament: fil };
+    // Without a plate type Orca assumes a cool plate. Use the printer's own default, else the heated one.
+    const model = firstText(machine.printer_model);
+    const modelPath = model ? await this.subPath(vendor, 'machine_model', model) : null;
+    const plate = firstText(machine.default_bed_type) || (modelPath ? firstText((await this.file(modelPath)).default_bed_type) : '');
+    return { machine, process: { ...proc, curr_bed_type: PLATES.includes(plate) ? plate : 'High Temp Plate' }, filament: fil };
   }
+}
+
+const byFolder = new Map<string, OrcaProfiles>();
+
+/** One shared profile store for each data folder, so files stay in memory between slices. */
+export function orcaProfilesFor(userDataDir: string): OrcaProfiles {
+  let p = byFolder.get(userDataDir);
+  if (!p) byFolder.set(userDataDir, (p = new OrcaProfiles(userDataDir)));
+  return p;
 }

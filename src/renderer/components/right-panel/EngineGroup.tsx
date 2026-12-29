@@ -1,12 +1,12 @@
 import { useStore } from '../../store';
-import { SLICER_NAMES } from '../../../shared/slicer';
 import type { SliceEngine } from '../../../core/types';
+import { OrcaProfilePicker } from '../OrcaProfiles';
 import { Group, SlicerDownload } from './controls';
 
 const ENGINES: { id: SliceEngine; label: string }[] = [
-  { id: 'builtin', label: 'Built-in' },
   { id: 'orca', label: 'OrcaSlicer' },
   { id: 'prusaslicer', label: 'PrusaSlicer' },
+  { id: 'builtin', label: 'Built-in' },
 ];
 
 export function EngineGroup({ active }: { active: boolean }) {
@@ -37,18 +37,27 @@ export function EngineGroup({ active }: { active: boolean }) {
         </p>
       ) : (
         <div className="stack">
-          <p className="muted small">
-            {SLICER_NAMES[s.engine]} does the slicing. MeshSlice Studio sends the plate with per-object settings and support
-            blockers, and shows the result in Preview. The program needs its printer profile set up once.
-          </p>
-          <p className="muted small">
-            Support styles, interface pattern, placement, raft, wall generator, scarf seam, precise walls and per-extruder
-            temperature, flow and retraction lengths transfer to the external profiles. Adaptive layers and variable layer bands
-            use the lowest layer height in the external slicer. Ironing, monotonic top fill, fuzzy skin, seam and fuzzy paint,
-            negative and modifier parts and height range modifiers stay with the built-in engine. Purge, ooze, IDEX, IQEX and
-            belt printers depend on the printer profile in {SLICER_NAMES[s.engine]}. Windows and Linux downloaded engines are
-            not tested on this computer.
-          </p>
+          {s.engine === 'orca' ? (
+            <>
+              <p className="muted small">
+                <strong>Default for real prints.</strong> OrcaSlicer slices in the background and the result shows in Preview.
+                Everything you set in MeshSlice is sent along. For a fast look, use <strong>Quick preview</strong> at the top.
+              </p>
+              <OrcaProfilePicker />
+              {!s.orcaMachine && (
+                <p className="muted small">
+                  Without a printer from this list, OrcaSlicer uses only the settings on this panel. Pick your printer to get its
+                  full OrcaSlicer settings; changes you make afterwards replace those values.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="muted small">
+              PrusaSlicer does the slicing and the result shows in Preview. Adaptive and variable layers use the lowest layer
+              height. Ironing, monotonic top fill, fuzzy skin, seam and fuzzy paint, negative and modifier parts and height range
+              modifiers are not sent to PrusaSlicer.
+            </p>
+          )}
           <SlicerDownload engine={s.engine} busy={busy} />
           <button className="btn" onClick={() => detect()} disabled={busy}>
             Find installed app

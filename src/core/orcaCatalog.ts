@@ -89,6 +89,16 @@ export function bedOrigin(machine: OrcaProfile): [number, number] {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Limits and names that stay as the printer maker set them. */
+const PROFILE_OWNED = /^(name|from|type|instantiation|printer_model|printer_settings_id|emit_machine_limits_to_gcode|min_layer_height|max_layer_height|machine_max_.*)$/;
+
+/** A value with as many entries as the official one (one entry for each nozzle or filament). */
+function fitLength(value: unknown, official: unknown, key: string): unknown {
+  if (!Array.isArray(official) || official.length === 0 || key === 'printable_area') return value;
+  const list = Array.isArray(value) ? value : [value];
+  return official.map((_, i) => list[Math.min(i, list.length - 1)]);
+}
+
 /**
  * Put the user's own changes on top of an official profile. `before` is what MeshSlice would send for the
  * settings as they were when the profile was picked and `now` is what it would send today, so only fields
@@ -97,8 +107,26 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function applyChanges(official: OrcaProfile, before: OrcaProfile, now: OrcaProfile): OrcaProfile {
   const out: OrcaProfile = { ...official };
   for (const [k, v] of Object.entries(now)) {
-    if (k === 'name' || k === 'printer_settings_id' || FILE_KEYS.has(k)) continue;
-    if (!same(before[k], v)) out[k] = v;
+    if (PROFILE_OWNED.test(k) || same(before[k], v)) continue;
+    out[k] = fitLength(v, official[k], k);
   }
   return out;
+}
+
+/** What `orcaBase` holds. */
+export interface OrcaBase {
+  settings: Record<string, unknown>;
+  /** Lowest bed corner of the printer. */
+  origin: [number, number];
+}
+
+export function readOrcaBase(text: string): OrcaBase | null {
+  try {
+    const raw = JSON.parse(text) as OrcaBase;
+    if (!raw || typeof raw.settings !== 'object' || !raw.settings) return null;
+    const o = Array.isArray(raw.origin) ? raw.origin.map(Number) : [];
+    return { settings: raw.settings, origin: Number.isFinite(o[0]) && Number.isFinite(o[1]) ? [o[0], o[1]] : [0, 0] };
+  } catch {
+    return null;
+  }
 }

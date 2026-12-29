@@ -467,6 +467,13 @@ export interface PrintSettings {
   // Engine
   engine: SliceEngine;
   externalPath: string;
+  /** OrcaSlicer's own profiles picked for this print. Empty = send MeshSlice's settings on their own. */
+  orcaVendor: string;
+  orcaMachine: string;
+  orcaProcess: string;
+  orcaFilament: string;
+  /** Settings as they were when the profiles were picked (JSON), so only later changes replace profile values. */
+  orcaBase: string;
 }
 
 export const DEFAULT_SETTINGS: PrintSettings = {
@@ -572,6 +579,11 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   purgeLength: 0,
   oozeControl: false,
   printSequence: 'by-layer',
-  engine: 'builtin',
+  engine: 'orca',
   externalPath: '',
+  orcaVendor: '',
+  orcaMachine: '',
+  orcaProcess: '',
+  orcaFilament: '',
+  orcaBase: '',
 };

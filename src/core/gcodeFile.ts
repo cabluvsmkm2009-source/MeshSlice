@@ -1,6 +1,8 @@
 // Standalone G-code file summary for the viewer and file comparison.
 // Reads G-code from any slicer: layer count, filament length, print time and size.
 import { parseGcode, type ParsedGcode } from './parseGcode';
+import { getPrintTimeline } from './simulate';
+import type { SliceStats } from './slicer';
 
 export interface GcodeFileSummary {
   name: string;
@@ -22,11 +24,12 @@ export interface GcodeFileCompare {
 
 /** Parse a duration such as "1h 2m 3s" or "45m" from a time comment. */
 function durationSeconds(text: string): number | null {
+  const d = /(\d+(?:\.\d+)?)\s*d/i.exec(text);
   const h = /(\d+(?:\.\d+)?)\s*h/i.exec(text);
   const m = /(\d+(?:\.\d+)?)\s*m/i.exec(text);
   const s = /(\d+(?:\.\d+)?)\s*s/i.exec(text);
-  if (!h && !m && !s) return null;
-  return (h ? Number(h[1]) * 3600 : 0) + (m ? Number(m[1]) * 60 : 0) + (s ? Number(s[1]) : 0);
+  if (!d && !h && !m && !s) return null;
+  return (d ? Number(d[1]) * 86400 : 0) + (h ? Number(h[1]) * 3600 : 0) + (m ? Number(m[1]) * 60 : 0) + (s ? Number(s[1]) : 0);
 }
 
 /** Print time from a G-code time comment when the slicer wrote one. */
@@ -114,5 +117,31 @@ export function summarizeGcode(
     grams,
     timeSec: gcodeTimeSeconds(gcode),
     bytes: new TextEncoder().encode(gcode).length,
+  };
+}
+
+/** Filament length the slicer wrote at the end of the file, over all filaments, or null. */
+function gcodeFilamentNote(gcode: string): number | null {
+  const m = /;\s*filament used \[mm\]\s*=\s*([\d.,\s]+)/i.exec(gcode);
+  if (!m) return null;
+  const sum = m[1].split(',').reduce((a, v) => a + (Number(v) || 0), 0);
+  return sum > 0 ? sum : null;
+}
+
+/** Time, filament and path lengths of G-code from another slicer. Its own time and filament numbers win. */
+export function externalStats(gcode: string, parsed: ParsedGcode, filamentDiameter: number): SliceStats {
+  const length = (list: Float32Array): number => {
+    let sum = 0;
+    for (let i = 0; i + 5 < list.length; i += 6) sum += Math.hypot(list[i + 3] - list[i], list[i + 4] - list[i + 1], list[i + 5] - list[i + 2]);
+    return sum;
+  };
+  const filamentMm = gcodeFilamentNote(gcode) ?? gcodeFilamentMm(gcode);
+  return {
+    layers: parsed.layers.length,
+    filamentMm,
+    filamentCm3: (filamentMm * Math.PI * Math.pow(filamentDiameter / 2, 2)) / 1000,
+    timeSec: gcodeTimeSeconds(gcode) ?? getPrintTimeline(parsed).totalSec,
+    extrudedMm: length(parsed.segments),
+    travelMm: length(parsed.travels),
   };
 }

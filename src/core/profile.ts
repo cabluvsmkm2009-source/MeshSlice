@@ -26,6 +26,9 @@ export function exportSettingsText(settings: PrintSettings): string {
   );
 }
 
+/** Printer fields that an OrcaSlicer filament profile can replace with a filament_ field. */
+export const ORCA_FILAMENT_OVERRIDES = ['retraction_length', 'retraction_speed', 'z_hop', 'retraction_minimum_travel', 'wipe', 'wipe_distance'];
+
 type Out = Record<string, unknown>;
 
 function num(v: unknown): number | null {
@@ -114,15 +117,20 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   const shape = pick(map, ['bed_shape', 'printable_area']);
   if (shape !== undefined) {
     const text = Array.isArray(shape) ? shape.join(',') : String(shape);
-    let maxX = 0;
-    let maxY = 0;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
     for (const m of text.matchAll(/(-?\d+(?:\.\d+)?)x(-?\d+(?:\.\d+)?)/gi)) {
+      minX = Math.min(minX, Number(m[1]));
+      minY = Math.min(minY, Number(m[2]));
       maxX = Math.max(maxX, Number(m[1]));
       maxY = Math.max(maxY, Number(m[2]));
     }
-    if (maxX > 0 && maxY > 0) {
-      out.bedX = clamp(maxX, 20, 2000);
-      out.bedY = clamp(maxY, 20, 2000);
+    // Printers with the origin in the middle have negative corners, so the size is the distance between corners.
+    if (maxX > minX && maxY > minY) {
+      out.bedX = clamp(Math.round((maxX - minX) * 100) / 100, 20, 2000);
+      out.bedY = clamp(Math.round((maxY - minY) * 100) / 100, 20, 2000);
     }
   }
 
@@ -156,7 +164,7 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
     true,
   );
 
-  const flow = num(pick(map, ['extrusion_multiplier', 'print_flow_ratio']));
+  const flow = num(pick(map, ['extrusion_multiplier', 'filament_flow_ratio', 'print_flow_ratio']));
   if (flow !== null && flow > 0) out.flow = clamp(flow * 100, 10, 300);
 
   setNum(out, 'layerHeight', pick(map, ['layer_height']), 0.02, 2);
@@ -194,17 +202,23 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   // Adhesion only follows the profile when the profile states a brim or skirt.
   const brim = num(pick(map, ['brim_width']));
   const skirts = num(pick(map, ['skirts', 'skirt_loops']));
-  if (brim !== null && brim > 0) out.adhesion = 'brim';
+  // OrcaSlicer keeps a brim width even when its brim type is off or automatic.
+  const brimType = String(pick(map, ['brim_type']) ?? '');
+  const noBrim = brimType === 'no_brim' || brimType === 'auto_brim';
+  if (brim !== null && brim > 0 && !noBrim) out.adhesion = 'brim';
   else if (skirts !== null && skirts > 0) out.adhesion = 'skirt';
+  else if (noBrim && skirts === 0) out.adhesion = 'none';
 
   setSpeed(out, 'wallSpeed', pick(map, ['perimeter_speed', 'inner_wall_speed', 'outer_wall_speed']), 5, 600);
   setSpeed(out, 'infillSpeed', pick(map, ['infill_speed', 'sparse_infill_speed']), 5, 600);
   setSpeed(out, 'solidSpeed', pick(map, ['solid_infill_speed', 'internal_solid_infill_speed']), 5, 600);
-  setSpeed(out, 'gapFillSpeed', pick(map, ['gap_fill_speed']), 5, 600);
+  setSpeed(out, 'gapFillSpeed', pick(map, ['gap_fill_speed', 'gap_infill_speed']), 5, 600);
   setSpeed(out, 'skirtSpeed', pick(map, ['skirt_speed']), 5, 300);
   setSpeed(out, 'brimSpeed', pick(map, ['brim_speed']), 5, 300);
   setSpeed(out, 'supportInterfaceSpeed', pick(map, ['support_interface_speed']), 5, 600);
-  setSpeed(out, 'overhangSpeed', pick(map, ['overhang_speed', 'overhang_wall_speed']), 5, 600);
+  setSpeed(out, 'overhangSpeed', pick(map, ['overhang_speed', 'overhang_wall_speed', 'overhang_4_4_speed']), 5, 600);
+  setSpeed(out, 'bridgeSpeed', pick(map, ['bridge_speed']), 5, 600);
+  setSpeed(out, 'supportSpeed', pick(map, ['support_material_speed', 'support_speed']), 5, 600);
   setSpeed(out, 'firstLayerSpeed', pick(map, ['first_layer_speed', 'initial_layer_speed']), 5, 300);
   setSpeed(out, 'travelSpeed', pick(map, ['travel_speed']), 20, 1000);
   setNum(out, 'acceleration', pick(map, ['default_acceleration']), 100, 20000);
@@ -219,7 +233,34 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   setBool(out, 'wipeBeforeTravel', pick(map, ['wipe_before_travel']));
   setNum(out, 'wipeDistance', pick(map, ['wipe_distance', 'wipe_length']), 0, 20, true);
 
+  // Fields with the same words in both programs.
+  const walls = String(pick(map, ['wall_sequence']) ?? '');
+  if (walls === 'outer wall/inner wall') out.wallOrder = 'outer-first';
+  else if (walls === 'inner wall/outer wall') out.wallOrder = 'inner-first';
+  const seam = pick(map, ['seam_position']);
+  if (seam === 'nearest' || seam === 'aligned' || seam === 'random') out.seamPosition = seam;
+  const gen = pick(map, ['wall_generator', 'perimeter_generator']);
+  if (gen === 'classic' || gen === 'arachne') out.wallGenerator = gen;
+  setBool(out, 'preciseWalls', pick(map, ['precise_outer_wall']));
+  const supportType = String(pick(map, ['support_type']) ?? '');
+  if (supportType.startsWith('tree')) out.supportStyle = 'tree';
+  else if (supportType.startsWith('normal')) out.supportStyle = 'grid';
+  setNum(out, 'supportOverhangAngle', pick(map, ['support_material_threshold', 'support_threshold_angle']), 5, 89);
+  setNum(out, 'fanPercent', pick(map, ['max_fan_speed', 'fan_max_speed']), 0, 100, true);
+  setNum(out, 'fanFromLayer', pick(map, ['disable_fan_first_layers', 'close_fan_the_first_x_layers']), 0, 100, true);
+
   return out as Partial<PrintSettings>;
+}
+
+/** MeshSlice settings that say the same as an OrcaSlicer profile. A filament's own retraction beats the printer's. */
+export function settingsFromOrca(profile: Record<string, unknown>): Partial<PrintSettings> {
+  const map = new Map<string, unknown>(Object.entries(profile));
+  for (const k of ORCA_FILAMENT_OVERRIDES) {
+    const v = profile[`filament_${k}`];
+    if (num(v) !== null) map.set(k, v);
+  }
+  for (const k of ['wipe']) if (Array.isArray(map.get(k))) map.set(k, (map.get(k) as unknown[])[0]);
+  return mapSettings(map);
 }
 
 /** Read a settings file. Accepts MeshSlice Studio settings JSON, OrcaSlicer-style JSON, and PrusaSlicer-style .ini text. */

@@ -1,4 +1,5 @@
-import type { ExternalEngine, ObjectSettings, PrintSettings } from '../core/types';
+import type { ExternalEngine, HeightRange, ObjectSettings, PrintSettings } from '../core/types';
+import type { OrcaPrinterEntry, OrcaPrinterOptions, OrcaProfileSet } from '../core/orcaCatalog';
 import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
 import type { StepPart } from '../core/step';
 
@@ -69,6 +70,14 @@ export interface ExternalSliceRequest {
     paint?: PaintTriangles[];
     /** Support enforcer and blocker paint in the same coordinates as the STL. */
     supportPaint?: SupportPaintGroup[];
+    /** Painted seam and fuzzy skin triangles (OrcaSlicer only). */
+    seamPaint?: Float32Array;
+    fuzzyPaint?: Float32Array;
+    /** Negative and modifier parts of this object (OrcaSlicer only). */
+    parts?: { kind: 'negative' | 'modifier'; name: string; stl: Uint8Array; settings?: Partial<ObjectSettings> }[];
+    heightRanges?: HeightRange[];
+    /** Layer heights along Z as z, height, z, height, ... (OrcaSlicer only). */
+    layerProfile?: number[];
   }[];
   blockers: Uint8Array[];
   settings: PrintSettings;
@@ -77,6 +86,17 @@ export interface ExternalSliceRequest {
 export interface ExternalSliceResponse {
   ok: boolean;
   gcode?: string;
+  error?: string;
+  /** Warnings the slicer gave about the plate. */
+  warnings?: string[];
+  /** Lowest bed corner of the printer: the G-code is moved by this against the MeshSlice plate. */
+  origin?: [number, number];
+}
+
+/** Answer of an OrcaSlicer profile request. */
+export interface OrcaReply<T> {
+  ok: boolean;
+  data?: T;
   error?: string;
 }
 
@@ -497,6 +517,12 @@ export interface MeshSliceApi {
   deleteFont(font: FontFile): Promise<void>;
   detectSlicers(): Promise<ExternalSlicer[]>;
   runSlicer(req: ExternalSliceRequest): Promise<ExternalSliceResponse>;
+  /** Every printer OrcaSlicer has a profile for. */
+  orcaPrinters(): Promise<OrcaReply<OrcaPrinterEntry[]>>;
+  /** Process and filament profiles for one printer. */
+  orcaOptions(vendor: string, printer: string): Promise<OrcaReply<OrcaPrinterOptions>>;
+  /** The three complete profiles. */
+  orcaProfileSet(vendor: string, printer: string, process: string, filament: string): Promise<OrcaReply<OrcaProfileSet>>;
   /** Official downloads that are possible on this system. */
   slicerDownloads(): Promise<SlicerDownloadInfo[]>;
   /** Fetch, check and unpack one slicer into the MeshSlice data folder. */

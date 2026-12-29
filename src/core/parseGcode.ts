@@ -7,6 +7,8 @@ export interface ParsedLayer {
   segStart: number;
   /** First travel segment index of this layer (cumulative). */
   travelStart: number;
+  /** First seam index of this layer (cumulative). */
+  seamStart?: number;
 }
 
 export interface ParsedGcode {
@@ -17,6 +19,8 @@ export interface ParsedGcode {
   /** Feature index of each extrusion segment (index in FEATURES), so the preview can show or hide one type. */
   segFeatures?: Uint8Array;
   travels: Float32Array;
+  /** Points xyz where an outer wall starts, ordered by layer. */
+  seams?: Float32Array;
   layers: ParsedLayer[];
   segCount: number;
   travelCount: number;
@@ -139,6 +143,9 @@ export function parseGcode(gcode: string): ParsedGcode {
   const segs: number[] = [];
   const cols: number[] = [];
   const travels: number[] = [];
+  const seams: number[] = [];
+  // True after a move without plastic, until the next line: an outer wall that starts then has its seam there.
+  let jumped = true;
   const segFeatureList: number[] = [];
   const featureIdx = new Map(FEATURES.map((f, i) => [f, i]));
 
@@ -160,7 +167,7 @@ export function parseGcode(gcode: string): ParsedGcode {
   let travelCount = 0;
 
   const startLayer = (index: number) => {
-    curLayer = { index, z, segStart: segCount, travelStart: travelCount };
+    curLayer = { index, z, segStart: segCount, travelStart: travelCount, seamStart: seams.length / 3 };
     layers.push(curLayer);
   };
 
@@ -310,11 +317,14 @@ export function parseGcode(gcode: string): ParsedGcode {
           let pz = z;
           for (const [qx, qy, qz] of pts) {
             if (extruding) {
+              if (jumped && feature === 'Wall-Outer') seams.push(px, py, pz);
+              jumped = false;
               pushSeg(segs, px, py, pz, qx, qy, qz);
               for (let k = 0; k < 2; k++) cols.push(c[0], c[1], c[2]);
               segFeatureList.push(featureIdx.get(feature) ?? 0);
               segCount++;
             } else {
+              jumped = true;
               pushSeg(travels, px, py, pz, qx, qy, qz);
               travelCount++;
             }
@@ -342,8 +352,21 @@ export function parseGcode(gcode: string): ParsedGcode {
     colors: new Float32Array(cols),
     segFeatures: new Uint8Array(segFeatureList),
     travels: new Float32Array(travels),
+    seams: new Float32Array(seams),
     layers: used,
     segCount,
     travelCount,
   };
+}
+
+/** Move a preview by dx, dy. Used when the printer counts from another bed corner than the MeshSlice plate. */
+export function shiftPreview(p: ParsedGcode, dx: number, dy: number): void {
+  if (!dx && !dy) return;
+  for (const list of [p.segments, p.travels, p.seams]) {
+    if (!list) continue;
+    for (let i = 0; i + 2 < list.length; i += 3) {
+      list[i] += dx;
+      list[i + 1] += dy;
+    }
+  }
 }

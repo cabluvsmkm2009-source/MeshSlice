@@ -19,6 +19,7 @@ interface PreviewLines {
   dot: THREE.Mesh | null;
   stem: THREE.Line | null;
   layerStart: THREE.Mesh | null;
+  seams: THREE.Points | null;
 }
 
 /** Dim color for toolpath lines that are not printed yet. */
@@ -52,6 +53,7 @@ function clearPreviewLines(group: THREE.Group, lines: PreviewLines): void {
     lines.travel,
     lines.marker,
     lines.layerStart,
+    lines.seams,
   ];
   for (const obj of objs) {
     if (!obj) continue;
@@ -66,6 +68,7 @@ function clearPreviewLines(group: THREE.Group, lines: PreviewLines): void {
   lines.dot = null;
   lines.stem = null;
   lines.layerStart = null;
+  lines.seams = null;
   lines.source = null;
 }
 
@@ -94,6 +97,7 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
       dot: null,
       stem: null,
       layerStart: null,
+    seams: null,
     } satisfies PreviewLines;
   }
   const lines = group.userData.lines as PreviewLines;
@@ -166,6 +170,16 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
   lines.travel.frustumCulled = false;
   group.add(lines.travel);
 
+  // Seams: a white dot on every point where an outer wall starts.
+  if (preview.seams?.length) {
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(preview.seams, 3));
+    lines.seams = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false }));
+    lines.seams.frustumCulled = false;
+    lines.seams.renderOrder = 2;
+    group.add(lines.seams);
+  }
+
   // Nozzle marker: a bright dot at the current point and a thin line down to the bed.
   const marker = new THREE.Group();
   const dot = new THREE.Mesh(
@@ -232,6 +246,7 @@ export function applyPreviewRange(
   hiddenFeatures: Feature[],
   showGhost = true,
   sim: PreviewSim | null = null,
+  showSeams = false,
 ): void {
   const lines = group.userData.lines as PreviewLines | undefined;
   const p = lines?.source;
@@ -242,6 +257,13 @@ export function applyPreviewRange(
   const n = FEATURES.length;
   const shown = FEATURES.map((f) => !hidden.has(f));
   const travelShown = !hidden.has('Travel');
+  /** Seams of the layers up to li. They follow the outer walls when those are hidden. */
+  const seamsTo = (li: number) => {
+    if (!lines.seams || !p.seams) return;
+    const end = layers[li + 1]?.seamStart ?? p.seams.length / 3;
+    lines.seams.geometry.setDrawRange(0, end);
+    lines.seams.visible = showSeams && !hidden.has('Wall-Outer') && end > 0;
+  };
 
   if (sim && lines.marker && lines.dot && lines.stem && p.segCount > 0) {
     const tl = getPrintTimeline(p, sim.totalSec);
@@ -286,6 +308,7 @@ export function applyPreviewRange(
     pos.needsUpdate = true;
     lines.marker.visible = true;
     placeLayerStart(lines, p, li);
+    seamsTo(li);
     return;
   }
 
@@ -296,6 +319,7 @@ export function applyPreviewRange(
   if (lines.marker) lines.marker.visible = false;
   const li = Math.min(layers.length - 1, Math.max(0, Math.round(layer)));
   placeLayerStart(lines, p, li);
+  seamsTo(li);
   const next = layers[li + 1];
   const end = next ? next.segStart : p.segCount;
   for (let f = 0; f < n; f++) setRangeTo(lines, f, end, shown[f]);

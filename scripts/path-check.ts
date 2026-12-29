@@ -207,8 +207,8 @@ async function checkPath(): Promise<void> {
 async function checkFaults(userData: string): Promise<void> {
   console.log('\nLost connection');
   sims.moon.offline(true);
-  await refresh();
-  check((await notice()).includes('Lost connection to moon'), 'a lost printer is reported', await notice());
+  // The first refresh can join a status check that began before the connection was lost.
+  check(await until(async () => (await notice()).includes('Lost connection to moon')), 'a lost printer is reported', await notice());
   check((await history()).some((j) => j.printerId === 'moon' && j.state === 'printing'), 'its print stays open');
   machines.moon.advance(100); // The printer goes on alone and finishes.
   sims.moon.offline(false);
@@ -307,8 +307,8 @@ async function checkFullDisk(tmp: string): Promise<void> {
       }
     }
     await filler.close().catch(() => undefined);
-    await store(`await st.enqueueCurrent('')`);
-    const said = await notice();
+    // Read the message at once: the warning about the recovery copy can replace it a moment later.
+    const said = await store<string>(`await st.enqueueCurrent(''); const n = window.__store.getState().notice; return n ? n.kind + ': ' + n.text : ''`);
     check((await queue()).length === 0 && said.startsWith('error:') && /full|space/i.test(said), 'a job that cannot be saved is refused with the reason', said);
     const refused = await writeFileSafe(project, 'x'.repeat(1024 * 1024)).then(() => '', (err: Error) => err.message);
     check(/disk is full/.test(refused) && (await fs.readFile(project, 'utf8')) === 'the earlier project', 'saving a project leaves the earlier file whole', refused);

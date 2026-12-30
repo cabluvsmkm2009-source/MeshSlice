@@ -88,6 +88,7 @@ import { readUpdateFeedUrl, saveUpdateFeedUrl } from './update-feed';
 import { buildMenuTemplate } from './app-menu';
 import { deletePrinterSecret, loadSecrets, savePrinterSecret, type SecretCodec } from './secrets';
 import { deleteOutcome, listOutcomes, saveOutcome } from './outcomes';
+import { rememberSentJob, sentJobs } from './sent-jobs';
 
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 const devOrigin = isDev && process.env.VITE_DEV_SERVER_URL ? new URL(process.env.VITE_DEV_SERVER_URL).origin : '';
@@ -642,6 +643,8 @@ function registerIpc(): void {
   // The page keeps the queue, history and settings in its storage, and Chromium writes that to disk
   // only now and then. Write it at once, so a crash does not lose a queued job or a running print.
   ipcMain.on('app:stored', () => session.defaultSession.flushStorageData());
+  ipcMain.handle('queue:sent', async (): Promise<string[]> => sentJobs(app.getPath('userData')));
+  ipcMain.handle('queue:sending', async (_e, id: unknown): Promise<void> => rememberSentJob(app.getPath('userData'), id));
 
   // ---- Recovery copy of unsaved work ----
 

@@ -289,7 +289,6 @@ async function checkCrashWhileSending(userData: string): Promise<void> {
   sims.prusa.stall(true);
   await store(`void st.dispatchQueueJob('${job.id}', 'prusa')`);
   await until(async () => store<boolean>(`return !!st.sendingJob`));
-  await sleep(2000); // A slow computer needs a moment to write the queue to its disk.
   await killApp();
   sims.prusa.stall(false);
   await startApp(userData);

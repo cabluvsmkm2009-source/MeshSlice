@@ -1,6 +1,6 @@
 {
   "name": "meshslice",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "MeshSlice Studio - repair, reshape, slice, and print from one local app, with no account",
   "main": "dist-electron/main.cjs",

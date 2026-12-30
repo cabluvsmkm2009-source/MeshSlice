@@ -7,6 +7,7 @@ import { printJobStats } from '../../core/printStats';
 import { PrinterControls } from './PrinterControls';
 import { KIND_LABEL, PrinterExtras, extrasOf, extrasProblem, extrasToConfig, type PrinterExtraValues } from './PrinterExtras';
 import { FailureNoteBox } from './FailureNoteBox';
+import { SpoolmanUse } from './SpoolmanUse';
 import { SpoolPanel } from './SpoolPanel';
 import { gramsLeft, spoolProblem } from '../../core/spools';
 
@@ -89,7 +90,6 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   const obicoPrinters = useStore((s) => s.obicoPrinters);
   const obicoAction = useStore((s) => s.obicoAction);
   const spoolmanSpools = useStore((s) => s.spoolmanSpools);
-  const spoolmanUse = useStore((s) => s.spoolmanUse);
   const spools = useStore((s) => s.spools);
 
   const [editing, setEditing] = useState<PrinterConfig | null>(null);
@@ -351,12 +351,6 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
     removePrinter(editing.id);
     setEditing(null);
     setTestResult(null);
-  };
-
-  const onUseFilament = () => {
-    const text = window.prompt('How many grams of filament did you use from this spool?', '');
-    if (text === null || text.trim() === '') return;
-    void spoolmanUse(Number(text.trim().replace(',', '.')));
   };
 
   const fileName = printFileName(projectName, activePlateName);
@@ -849,13 +843,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                               ? `${st.spoolman.remainingWeight.toFixed(1)} g left`
                               : 'Weight unknown'}
                           </span>
-                          <button
-                            className="btn small"
-                            onClick={onUseFilament}
-                            title="Subtract filament you used from the linked Spoolman spool"
-                          >
-                            Use filament…
-                          </button>
+                          <SpoolmanUse key={activePrinterId} />
                         </div>
                       )}
                     </div>

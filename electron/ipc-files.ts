@@ -25,6 +25,7 @@ import { writeFileSafe } from './safe-write';
 import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
 import { isKnownProject, rememberProject } from './project-paths';
 import { deleteOutcome, listOutcomes, saveOutcome } from './outcomes';
+import { rememberSentJob, sentJobs } from './sent-jobs';
 
 // Electron opens file dialogs in Downloads unless told otherwise, so remember the last folder used.
 let lastOpenDir: string | undefined;
@@ -295,6 +296,9 @@ export function registerFileIpc(unsaved: UnsavedWork): void {
   // The page keeps the queue, history and settings in its storage, and Chromium writes that to disk
   // only now and then. Write it at once, so a crash does not lose a queued job or a running print.
   ipcMain.on('app:stored', () => session.defaultSession.flushStorageData());
+
+  ipcMain.handle('queue:sent', async (): Promise<string[]> => sentJobs(app.getPath('userData')));
+  ipcMain.handle('queue:sending', async (_e, id: unknown): Promise<void> => rememberSentJob(app.getPath('userData'), id));
 
   // ---- Recovery copy of unsaved work ----
 

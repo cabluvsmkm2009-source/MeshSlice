@@ -17,12 +17,13 @@ interface Pending<Reply> {
 /**
  * Make a request function for one worker. The worker starts on the first call.
  * A request resolves to null when no worker can run here (tests), so the caller works on the main thread.
+ * An aborted signal ends the worker, and with it every request that it had. The next request starts a new one.
  * Keep `start` as `() => new Worker(new URL('./worker.ts', import.meta.url))` so the bundler finds the worker.
  */
 export function createWorkerRpc<Payload, Reply extends WorkerReply>(
   start: () => Worker,
   pack: (payload: Payload) => { message: Record<string, unknown>; transfer: Transferable[] },
-): (payload: Payload) => Promise<Reply | null> {
+): (payload: Payload, signal?: AbortSignal) => Promise<Reply | null> {
   let worker: Worker | null = null;
   let broken = false;
   let seq = 0;
@@ -55,10 +56,19 @@ export function createWorkerRpc<Payload, Reply extends WorkerReply>(
     }
   };
 
-  return (payload) => {
+  return (payload, signal) => {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const w = getWorker();
     if (!w) return Promise.resolve(null);
     const id = ++seq;
+    const cancel = () => {
+      if (!waiting.has(id)) return;
+      w.terminate();
+      worker = null;
+      for (const p of waiting.values()) p.reject(signal?.reason);
+      waiting.clear();
+    };
+    signal?.addEventListener('abort', cancel);
     return new Promise<Reply | null>((resolve, reject) => {
       waiting.set(id, {
         resolve: (m) => {
@@ -79,7 +89,7 @@ export function createWorkerRpc<Payload, Reply extends WorkerReply>(
         waiting.delete(id);
         reject(new Error(WORKER_UNAVAILABLE));
       }
-    });
+    }).finally(() => signal?.removeEventListener('abort', cancel));
   };
 }
 

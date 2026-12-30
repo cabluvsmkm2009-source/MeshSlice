@@ -84,32 +84,48 @@ export function detectExternalSlicers(
   return found;
 }
 
-function execFileP(exe: string, args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
+/** End the program and what it started. On Linux and macOS it leads a process group of its own. */
+function killTree(child: ChildProcessByStdio<null, Readable, Readable>): void {
+  try {
+    if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
+    else child.kill('SIGKILL');
+  } catch {
+    // It ended already.
+  }
+}
+
+function execFileP(
+  exe: string,
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     let child: ChildProcessByStdio<null, Readable, Readable>;
     try {
-      child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     } catch (err) {
       resolve({ code: -1, stdout: '', stderr: String(err) });
       return;
     }
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* ignore */
-      }
-    }, timeoutMs);
+    const stop = () => killTree(child);
+    const timer = setTimeout(stop, timeoutMs);
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+    };
+    signal?.addEventListener('abort', stop);
+    if (signal?.aborted) stop();
     child.stdout?.on('data', (d) => (stdout += String(d)));
     child.stderr?.on('data', (d) => (stderr += String(d)));
     child.on('error', (err) => {
-      clearTimeout(timer);
+      done();
       resolve({ code: -1, stdout, stderr: `${stderr}\n${String(err)}` });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      done();
       resolve({ code, stdout, stderr });
     });
   });
@@ -600,10 +616,14 @@ async function readLogs(dir: string): Promise<string> {
   return (await Promise.all(names.map((n) => fs.readFile(path.join(dir, n), 'utf8').catch(() => '')))).join('\n');
 }
 
+const CANCELED: ExternalSliceResponse = { ok: false, error: 'Slicing was canceled.' };
+
+/** Slice with OrcaSlicer or PrusaSlicer. An aborted signal ends the program and removes its files. */
 export async function runExternalSlicer(
   req: ExternalSliceRequest,
   userDataDir?: string,
   writeFiles: PlateWriter = async (job) => writePlateFiles(job),
+  signal?: AbortSignal,
 ): Promise<ExternalSliceResponse> {
   const { engine, path: exe, objects, settings } = req;
   const blockers = req.blockers ?? [];
@@ -659,7 +679,8 @@ export async function runExternalSlicer(
   const origin: [number, number] = official ? bedOrigin(official.machine) : [0, 0];
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-'));
   try {
-    const inputs = await writeFiles({ folder: tmp, plate: { engine, objects, blockers, settings, origin } });
+    const inputs = await writeFiles({ folder: tmp, plate: { engine, objects, blockers, settings, origin } }, signal);
+    if (signal?.aborted) return CANCELED;
     let args: string[];
     let outPath: string;
     if (engine === 'orca') {
@@ -714,7 +735,8 @@ export async function runExternalSlicer(
       // --dont-arrange with --merge keeps all objects at their plate coordinates.
       args = ['--export-gcode', '--dont-arrange', '--merge', '--load', iniPath, '--output', outPath, ...inputs];
     }
-    const res = await execFileP(exe, args, 300000);
+    const res = await execFileP(exe, args, 300000, signal);
+    if (signal?.aborted) return CANCELED;
     const log = engine === 'orca' ? readOrcaLog(await readLogs(tmp)) : { warnings: [], error: '' };
     if (res.code !== 0 || !existsSync(outPath)) {
       return {

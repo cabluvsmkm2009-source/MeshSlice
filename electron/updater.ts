@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { feedIsSigned, signatureUrl, UPDATE_PUBLIC_KEYS } from './feed-signature';
 import type { UpdateAsset, UpdateCheckResult, UpdateDownloadResult, UpdateInstallResult, UpdateProgress } from '../src/shared/api';
 
 /** An update file larger than this is stopped (500 MB). */
@@ -160,7 +161,7 @@ function fetchError(err: unknown, feed: string): string {
 export async function checkForUpdate(
   feedUrl: string,
   currentVersion: string,
-  options: { fetchImpl?: typeof fetch; platformKey?: string } = {},
+  options: { fetchImpl?: typeof fetch; platformKey?: string; publicKeys?: string[] } = {},
 ): Promise<UpdateCheckResult> {
   const feed = String(feedUrl ?? '').trim();
   const current = String(currentVersion ?? '').trim();
@@ -174,12 +175,15 @@ export async function checkForUpdate(
   }
   const fetchImpl = options.fetchImpl ?? fetch;
   const key = options.platformKey ?? platformAssetKey();
-  let text: string;
-  try {
-    const res = await fetchImpl(feed, {
+  const get = (url: string) =>
+    fetchImpl(url, {
       headers: { Accept: 'application/json', 'User-Agent': `MeshSlice/${current}` },
       signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
     });
+  let text: string;
+  let signature = '';
+  try {
+    const res = await get(feed);
     if (!res.ok) {
       return {
         ok: false,
@@ -188,11 +192,30 @@ export async function checkForUpdate(
       };
     }
     text = await res.text();
+    const sig = await get(signatureUrl(feed));
+    if (sig.ok) signature = await sig.text();
+    else if (sig.status !== 404) {
+      return {
+        ok: false,
+        currentVersion: current,
+        error: `The signature of the update feed answered with status ${sig.status}. Try again later.`,
+      };
+    }
   } catch (err) {
     return { ok: false, currentVersion: current, error: fetchError(err, feed) };
   }
   if (text.length > MAX_FEED_CHARS) {
     return { ok: false, currentVersion: current, error: 'The update feed reply is too large.' };
+  }
+  // Before anything in the feed is read: only the owner of the app can say what the newest version is.
+  if (!feedIsSigned(text, signature, options.publicKeys ?? UPDATE_PUBLIC_KEYS)) {
+    return {
+      ok: false,
+      currentVersion: current,
+      error: signature
+        ? 'The update feed has a wrong signature, so MeshSlice Studio does not trust it. Try again in a few minutes, or get the new version from the release page.'
+        : 'The update feed is not signed, so MeshSlice Studio does not trust it. Get the new version from the release page.',
+    };
   }
   let raw: unknown;
   try {
@@ -337,14 +360,15 @@ export async function downloadUpdate(
   return { ok: true, filePath: finalPath, version: String(version ?? '') };
 }
 
-/** Remove left-over partial update files from an earlier stopped download. */
+/**
+ * Remove downloads of an earlier start: stopped ones, and the Windows Setup, which cannot delete itself.
+ * Only a download of this start can be installed. A Mac or Linux file stays: a message may have told the user to run it.
+ */
 export async function cleanUpdateParts(destDir: string): Promise<void> {
-  try {
-    for (const name of await fsp.readdir(destDir)) {
-      if (name.endsWith('.part')) await fsp.rm(path.join(destDir, name), { force: true });
-    }
-  } catch {
-    // No updates folder yet.
+  const names = await fsp.readdir(destDir).catch(() => []);
+  for (const name of names) {
+    // A Setup that is still ending keeps its file. The next start removes it.
+    if (/\.(part|exe)$/i.test(name)) await fsp.rm(path.join(destDir, name), { force: true }).catch(() => undefined);
   }
 }
 
@@ -407,6 +431,9 @@ export function macAppBundle(execPath: string): string | null {
  * MeshSlice again by itself. It starts the copy in the usual install place first, then
  * the app that ran the installer (for example a zip or tar.gz copy), and waits up to
  * 10 seconds for the new app file to appear.
+ *
+ * On Windows the helper itself runs from MeshSlice.exe, which Setup has to replace. So there it only starts Setup and
+ * ends. With /UPDATE, Setup waits until the file is free, and then does the rest itself: see installer.nsi.
  */
 export function updateLauncherScript(pid: number, file: string, platform: NodeJS.Platform, relaunch = ''): string {
   return `const { spawn, spawnSync } = require('child_process');
@@ -524,11 +551,7 @@ function installMac(done) {
 }
 function launch() {
   if (platform === 'darwin') { installMac(() => process.exit(0)); return; }
-  let cmd = file;
-  let args = [];
-  if (platform === 'win32') args = ['/S'];
-  else if (platform === 'linux') { cmd = 'sh'; args = [file]; }
-  else { process.exit(0); }
+  if (platform !== 'win32' && platform !== 'linux') process.exit(0);
   let ended = false;
   // The app must open again in every case. After a failure it is the old version, which reads the note and says so.
   const end = (code) => {
@@ -541,7 +564,13 @@ function launch() {
     relaunchApp(() => process.exit(code === 0 ? 0 : 1));
   };
   try {
-    const child = spawn(cmd, args, { stdio: 'ignore' });
+    if (platform === 'win32') {
+      const setup = spawn(file, ['/S', '/UPDATE'], { detached: true, stdio: 'ignore', env: appEnv() });
+      setup.on('error', () => end(null));
+      setup.on('spawn', () => process.exit(0));
+      return;
+    }
+    const child = spawn('sh', [file], { stdio: 'ignore' });
     child.on('error', () => end(null));
     child.on('exit', (code) => end(code));
   } catch { end(null); }
@@ -555,7 +584,7 @@ const iv = setInterval(() => {
 
 /**
  * Install a downloaded update in a packaged build. A small helper waits for MeshSlice
- * to close, then starts the installer (Windows: setup .exe /S; Linux: sh on the .run file).
+ * to close, then starts the installer (Windows: setup .exe /S /UPDATE; Linux: sh on the .run file).
  * The goal is that the installer never writes over a running MeshSlice.
  * MeshSlice does this only in a packaged build; a dev copy tells the user the file path.
  */

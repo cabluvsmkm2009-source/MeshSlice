@@ -5,7 +5,10 @@ import { setKernel } from '../core/kernel';
 import { useStore } from './store';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { logPageError, logPageErrors } from './page-errors';
 import './styles.css';
+
+logPageErrors();
 
 async function boot(): Promise<void> {
   const rootEl = document.getElementById('root');
@@ -23,6 +26,7 @@ async function boot(): Promise<void> {
 }
 
 boot().catch((err) => {
+  logPageError(err);
   const rootEl = document.getElementById('root');
   if (rootEl) {
     rootEl.innerHTML = `<div style="padding:40px;color:#fecaca;font-family:system-ui">

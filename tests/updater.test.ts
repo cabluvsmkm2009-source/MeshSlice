@@ -6,7 +6,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  checkForUpdate,
+  checkForUpdate as checkFeed,
   cleanUpdateParts,
   downloadUpdate,
   installUpdate,
@@ -19,6 +19,8 @@ import {
   takeFailedUpdate,
   updateLauncherScript,
 } from '../electron/updater';
+import { signatureUrl } from '../electron/feed-signature';
+import { lockKey, makeKey, signText, unlockKey } from '../scripts/update-key-file';
 import { buildReleaseManifest } from '../scripts/release-manifest';
 import type { UpdateCheckResult, UpdateDownloadResult, UpdateInstallResult, UpdateProgress } from '../src/shared/api';
 import { useStore } from '../src/renderer/store';
@@ -83,6 +85,10 @@ describe('update feed check', () => {
   const file = Buffer.from('fake installer bytes');
   let base = '';
   let server: ReturnType<typeof Bun.serve>;
+  const key = makeKey();
+  const publicKeys = [key.publicKey];
+  const checkForUpdate = (url: string, version: string, options: Parameters<typeof checkFeed>[2] = {}) =>
+    checkFeed(url, version, { publicKeys, ...options });
   const manifest = {
     version: '0.3.0',
     notes: 'Better updates.',
@@ -94,20 +100,31 @@ describe('update feed check', () => {
   };
 
   beforeAll(() => {
+    // Every feed has its signature next to it, except /unsigned.json. /changed.json was changed after it was signed.
+    const signedReply = (body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body));
+    const feed = (url: URL): Response => {
+      if (url.pathname === '/latest.json' || url.pathname === '/busy.json') return signedReply(manifest);
+      if (url.pathname === '/same.json') return signedReply({ ...manifest, version: '0.2.0' });
+      if (url.pathname === '/old.json') return signedReply({ ...manifest, version: '0.1.0' });
+      if (url.pathname === '/bad-version.json') return signedReply({ ...manifest, version: 'soon' });
+      if (url.pathname === '/assets.json') return signedReply({ ...manifest, assets: {} });
+      if (url.pathname === '/http-asset.json')
+        return signedReply({ ...manifest, assets: { 'win-x64': { url: 'http://example.com/a.exe', sha256: sha(file) } } });
+      if (url.pathname === '/no-json') return signedReply('<html>nope</html>');
+      if (url.pathname === '/missing') return new Response('gone', { status: 404 });
+      if (url.pathname === '/unsigned.json' || url.pathname === '/changed.json') return signedReply(manifest);
+      return new Response('nope', { status: 404 });
+    };
     server = Bun.serve({
       port: 0,
-      fetch(req) {
+      async fetch(req) {
         const url = new URL(req.url);
-        if (url.pathname === '/latest.json') return Response.json(manifest);
-        if (url.pathname === '/same.json') return Response.json({ ...manifest, version: '0.2.0' });
-        if (url.pathname === '/old.json') return Response.json({ ...manifest, version: '0.1.0' });
-        if (url.pathname === '/bad-version.json') return Response.json({ ...manifest, version: 'soon' });
-        if (url.pathname === '/assets.json') return Response.json({ ...manifest, assets: {} });
-        if (url.pathname === '/http-asset.json')
-          return Response.json({ ...manifest, assets: { 'win-x64': { url: 'http://example.com/a.exe', sha256: sha(file) } } });
-        if (url.pathname === '/no-json') return new Response('<html>nope</html>');
-        if (url.pathname === '/missing') return new Response('gone', { status: 404 });
-        return new Response('nope', { status: 404 });
+        if (!url.pathname.endsWith('.sig')) return feed(url);
+        url.pathname = url.pathname.slice(0, -4);
+        if (url.pathname === '/unsigned.json') return new Response('nope', { status: 404 });
+        if (url.pathname === '/busy.json') return new Response('later', { status: 503 });
+        const text = await feed(url).text();
+        return new Response(signText(url.pathname === '/changed.json' ? `${text} ` : text, key.privateKey));
       },
     });
     base = `http://127.0.0.1:${server.port}`;
@@ -178,6 +195,35 @@ describe('update feed check', () => {
     });
     expect(tooBig.error).toContain('too large');
   });
+
+  test('only a feed that the owner signed is trusted', async () => {
+    const ask = (name: string, keys = publicKeys) =>
+      checkForUpdate(`${base}/${name}`, '0.2.0', { platformKey: 'win-x64', publicKeys: keys });
+    const unsigned = await ask('unsigned.json');
+    expect(unsigned.ok).toBe(false);
+    expect(unsigned.error).toContain('not signed');
+    expect(unsigned.asset).toBeUndefined();
+    const changed = await ask('changed.json');
+    expect(changed.ok).toBe(false);
+    expect(changed.error).toContain('wrong signature');
+    expect((await ask('latest.json', [makeKey().publicKey])).error).toContain('wrong signature');
+    expect((await ask('latest.json', [])).ok).toBe(false);
+    expect((await ask('busy.json')).error).toContain('status 503');
+    // While a key is replaced, the app knows the old one and the new one.
+    expect((await ask('latest.json', [makeKey().publicKey, key.publicKey])).ok).toBe(true);
+  });
+
+  test('the signature is next to the feed, also with a query', () => {
+    expect(signatureUrl('https://example.com/a/latest.json?x=1')).toBe('https://example.com/a/latest.json.sig?x=1');
+  });
+
+  test('the key file opens only with its password', () => {
+    const text = lockKey(key.privateKey, 'a long password');
+    expect(text).not.toContain(key.privateKey);
+    expect(unlockKey(text, 'a long password')).toBe(key.privateKey);
+    expect(unlockKey(text, 'another password')).toBeNull();
+    expect(unlockKey('{}', 'a long password')).toBeNull();
+  });
 });
 
 describe('update download', () => {
@@ -232,12 +278,15 @@ describe('update download', () => {
     expect(await fsp.readdir(dir)).toEqual(['MeshSlice-0.3.0-win-x64-setup.exe']);
   });
 
-  test('left-over partial files are removed at start', async () => {
+  test('left-over partial files and the last Windows Setup are removed at start', async () => {
     await fsp.writeFile(path.join(dir, 'a.part'), 'x');
-    await fsp.writeFile(path.join(dir, 'keep.exe'), 'y');
+    await fsp.writeFile(path.join(dir, 'MeshSlice-0.3.0-win-x64-setup.exe'), 'y');
+    await fsp.writeFile(path.join(dir, 'keep.dmg'), 'z');
     await cleanUpdateParts(dir);
     const left = await fsp.readdir(dir);
-    expect(left).toContain('keep.exe');
+    expect(left).toContain('keep.dmg');
+    expect(left).not.toContain('MeshSlice-0.3.0-win-x64-setup.exe');
+    await fsp.rm(path.join(dir, 'keep.dmg'));
     expect(left.some((n) => n.endsWith('.part'))).toBe(false);
     await fsp.rm(path.join(dir, 'keep.exe'), { force: true });
     await cleanUpdateParts(path.join(dir, 'missing-folder'));
@@ -352,7 +401,7 @@ describe('install update', () => {
     expect(script).toContain(`const pid = 4242;`);
     expect(script).toContain(JSON.stringify(file));
     expect(script).toContain('platform = "win32"');
-    expect(script).toContain("if (platform === 'win32') args = ['/S'];");
+    expect(script).toContain("spawn(file, ['/S', '/UPDATE'], { detached: true");
     expect(calls[0].options.detached).toBe(true);
     expect((calls[0].options.env as Record<string, string>).ELECTRON_RUN_AS_NODE).toBe('1');
   });
@@ -377,7 +426,7 @@ describe('install update', () => {
     expect(calls.length).toBe(1);
     const script = calls[0].args[1];
     expect(script).toContain('platform = "linux"');
-    expect(script).toContain("else if (platform === 'linux') { cmd = 'sh'; args = [file]; }");
+    expect(script).toContain("spawn('sh', [file]");
     expect(script).toContain("'MeshSlice', 'meshslice'");
     expect(calls[0].options.detached).toBe(true);
     const direct = updateLauncherScript(7, file, 'win32');

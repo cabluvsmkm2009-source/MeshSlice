@@ -40,7 +40,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       ['Delete', 'Remove the selected models'],
       ['F', 'Show the selected model in full view'],
       ['Home', 'Reset the view'],
-      ['Esc', 'Close the open tool'],
+      ['Esc', 'Close the open tool, or cancel slicing'],
     ],
   },
   {

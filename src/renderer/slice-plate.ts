@@ -8,6 +8,7 @@ import { meshIssueText } from '../core/repair';
 import type { ParsedGcode } from '../core/parseGcode';
 import { resinJobFileName, sliceResin, type ResinManifest, type ResinStats } from '../core/resin';
 import type { PrintSettings } from '../core/types';
+import type { ExternalSliceRequest, ExternalSliceResponse } from '../shared/api';
 import { readGcode } from './gcode-client';
 import { meshReports, thinWalls } from './mesh-client';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
@@ -74,8 +75,31 @@ export function resinPlate(objects: SceneObject[], settings: PrintSettings, plat
   return { fileName: resinJobFileName(plateName), zip: res.zip, manifest: res.manifest, stats: res.stats };
 }
 
-/** G-code for one plate, read back for the preview. Throws with a message for the user when it fails. */
-export async function slicePlate(plate: SceneObject[], settings: PrintSettings): Promise<PlateGcode> {
+/** Wait for work that cannot be stopped itself, but only until the signal is aborted. */
+function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop);
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/** The slicer program, ended when the signal is aborted. */
+function runSlicer(req: ExternalSliceRequest, signal?: AbortSignal): Promise<ExternalSliceResponse> {
+  signal?.throwIfAborted();
+  const stop = () => window.api.cancelSlicer();
+  signal?.addEventListener('abort', stop);
+  return untilAborted(window.api.runSlicer(req), signal).finally(() => signal?.removeEventListener('abort', stop));
+}
+
+/**
+ * G-code for one plate, read back for the preview. Throws with a message for the user when it fails, and with the
+ * reason of the signal when that is aborted.
+ */
+export async function slicePlate(plate: SceneObject[], settings: PrintSettings, signal?: AbortSignal): Promise<PlateGcode> {
+  signal?.throwIfAborted();
   const { modelObjects, objs, blockers } = plateSolids(plate);
   const printable = printableSolids(objs, settings);
   // This check runs next to the slicer. A mesh that it cannot read has its own message.
@@ -113,7 +137,7 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings):
     };
     let res: { gcode: string; stats: SliceStats } | null = null;
     try {
-      res = await sliceInWorker(job);
+      res = await sliceInWorker(job, signal);
     } catch (err) {
       if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
     }
@@ -126,7 +150,7 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings):
   } else {
     // The built-in engine checks watertight in slice() inside the worker. External
     // engines need the check here.
-    const reports = await meshReports(modelObjects.map((o) => o.manifold));
+    const reports = await untilAborted(meshReports(modelObjects.map((o) => o.manifold)), signal);
     const meshErrors = modelObjects.flatMap((o, i) => meshIssueText(o.name, reports[i]));
     if (meshErrors.length) throw new Error(meshErrors.join(' '));
     // Objects stay in plate coordinates (0..bed). The external profiles set a
@@ -167,13 +191,16 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings):
       supportPaint: o.supportPaint,
       ...(settings.engine === 'orca' ? orcaExtras(o) : {}),
     }));
-    const resp = await window.api.runSlicer({
-      engine: settings.engine,
-      path: settings.externalPath,
-      objects,
-      blockers: blockers.map((b) => manifoldPositions(b)),
-      settings,
-    });
+    const resp = await runSlicer(
+      {
+        engine: settings.engine,
+        path: settings.externalPath,
+        objects,
+        blockers: blockers.map((b) => manifoldPositions(b)),
+        settings,
+      },
+      signal,
+    );
     if (!resp.ok || !resp.gcode) throw new Error(resp.error ?? 'The slicer failed without a message.');
     gcode = resp.gcode;
     warnings = resp.warnings ?? [];
@@ -185,7 +212,7 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings):
     origin = resp.origin ?? [0, 0];
     source = settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer';
   }
-  const read = await readGcode({ kind: 'finish', gcode, settings, origin });
+  const read = await untilAborted(readGcode({ kind: 'finish', gcode, settings, origin }), signal);
   const parsed = read.preview;
   gcode = read.gcode ?? gcode;
   stats ??= read.stats;
@@ -249,7 +276,7 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings):
     }
   }
   // Thin-wall warning: never blocks the slice.
-  notes.push(...(await thin));
+  notes.push(...(await untilAborted(thin, signal)));
   return { gcode, preview: parsed, stats, source, warnings, notes };
 }
 

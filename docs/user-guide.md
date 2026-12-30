@@ -158,6 +158,8 @@ Open it with **Checks** in the top bar. It has two more tabs, **Compare** and **
 
 ## Slice
 
+**Cancel** stops a slice that takes too long; Escape does the same. When you slice all plates, the finished ones stay. A resin plate cannot be canceled.
+
 **OrcaSlicer** is the default. Pick your printer from its own list of about 1,200, then its quality and filament. The settings you change afterwards replace the values of that profile. The profiles are downloaded once.
 
 **PrusaSlicer** is the second choice. It does not get modifier and negative parts, height ranges, seam paint or fuzzy skin; a note tells you.
@@ -249,7 +251,7 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 
 ## Updates
 
-MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. On a Mac, keep the app in Applications.
+MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. On a Mac, keep the app in Applications.
 
 ## Known limits
 

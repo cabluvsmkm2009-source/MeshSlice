@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './build';
+import { UPDATE_PUBLIC_KEYS } from '../electron/feed-signature';
 import { macSigning, notarizeApp, signAndNotarizeDmg, signMacApp } from './sign-mac';
 import { signWindowsFile, signingEnabled } from './sign-windows';
 import { buildReleaseManifest } from './release-manifest';
@@ -20,6 +21,8 @@ const pkg = JSON.parse(await fsp.readFile(path.join(root, 'package.json'), 'utf8
   version: string;
   description: string;
 };
+// Another version number, for a check that needs a newer app than this one.
+if (process.argv.includes('--app-version')) pkg.version = process.argv[process.argv.indexOf('--app-version') + 1] ?? pkg.version;
 const electronPkg = JSON.parse(await fsp.readFile(path.join(root, 'node_modules/electron/package.json'), 'utf8')) as { version: string };
 const electronVersion = electronPkg.version;
 // Electron's own list. It comes with the npm package, which bun.lock pins by its hash.
@@ -364,6 +367,11 @@ const manifest = await buildReleaseManifest(pkg.version, releaseDir, process.env
 const manifestPath = path.join(releaseDir, 'latest.json');
 await fsp.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Made ${path.relative(root, manifestPath)}`);
+if (UPDATE_PUBLIC_KEYS.length === 0) {
+  console.log('Do not publish this: it has no key for updates, so installed copies could not update (see Signing the update feed).');
+} else {
+  console.log('Sign the feed before you publish it: bun run update-key sign <key file> <folder>/latest.json');
+}
 if (!winSigned) console.log('Windows build is not signed (see Code signing in docs/developer-guide.md).');
 if (process.platform === 'darwin' && !macSign)
   console.log('macOS build is not signed or notarized (see Code signing in docs/developer-guide.md).');

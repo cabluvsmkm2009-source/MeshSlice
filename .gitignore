@@ -5,6 +5,7 @@ node_modules/
 dist/
 dist-electron/
 release/
+release-next/
 
 # OS files
 .DS_Store

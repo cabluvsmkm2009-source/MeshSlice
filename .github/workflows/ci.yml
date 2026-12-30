@@ -6,6 +6,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -49,6 +52,16 @@ jobs:
           path: |
             release/*.exe
             release/*.run
+          retention-days: 3
+      - name: The same app with a higher version, to update to
+        run: bun run package -- --no-build --only win-x64,linux-x64 --out release-next --app-version 99.0.0
+      - name: Keep it for the update check
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: next-packages
+          path: |
+            release-next/*.exe
+            release-next/*.run
           retention-days: 3
 
   # The same checks on the other systems. The Intel Mac is a real one, not a translation layer.
@@ -155,3 +168,41 @@ jobs:
           if (!(Test-Path "$shared\MeshSlice\MeshSlice.exe")) { throw 'The app is not in a folder of its own.' }
           Uninstall "$shared\MeshSlice"
           if (!(Test-Path "$shared\mine.stl")) { throw 'A file next to the app was deleted.' }
+
+  # Install update in the app: from the published version to this code, and from this code to a newer version.
+  update:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: packages
+      - name: Get the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern '*${{ runner.os == 'Windows' && '-win-x64-setup.exe' || '-linux-x64.run' }}' --dir published
+      - name: Prepare Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          # The app opens again without --no-sandbox, as for a person, so its sandbox has to work here.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo "SCREEN=xvfb-run -a" >> "$GITHUB_ENV"
+      - name: From the published version to this code
+        run: $SCREEN bun run update-check -- --setup "$(ls published/*)" --next packages/next-packages
+      - name: From this code to a newer version, with a signed feed
+        if: ${{ !cancelled() }}
+        run: $SCREEN bun run update-check -- --signed --setup "$(ls packages/packages/*${{ runner.os == 'Windows' && '.exe' || '.run' }})" --next packages/next-packages

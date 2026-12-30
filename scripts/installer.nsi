@@ -34,10 +34,21 @@ OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\MeshSlice"
 InstallDirRegKey HKCU "Software\MeshSlice" "InstallDir"
 RequestExecutionLevel user
+; A file that cannot be replaced ends Setup. Skipping it would leave a mix of two versions.
+AllowSkipFiles off
 
 ; Desktop icon choice: 1 = create a desktop shortcut, 0 = no desktop shortcut.
 Var DesktopIcon
 Var DesktopCheckbox
+
+; Updates. The app starts a small helper from its own MeshSlice.exe, and that starts Setup.
+; From 0.8.5 on the helper starts "Setup /S /UPDATE" and ends. Setup then waits until the app is closed,
+; installs, and opens the app again; after a failure it leaves a note, which the old version reads and shows.
+; Up to 0.8.4 the helper starts "Setup /S" and stays until Setup ends, so its MeshSlice.exe cannot be replaced. Such a
+; helper also takes Setup with it when it ends. So Setup starts itself again with /UPDATE /HELPER=<process id>, and
+; that second Setup, which does not depend on the helper, ends the helper first.
+Var Update
+Var Helper
 
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MeshSlice.exe"
@@ -78,9 +89,122 @@ Function UseOwnFolder
   ${EndIf}
 FunctionEnd
 
+; $0 = process id in, $1 = 1 when that process is the MeshSlice.exe of this folder, $2 = open handle to it.
+Function OpenHelper
+  StrCpy $1 0
+  ; 0x101001 = wait for it, end it, and read its name.
+  System::Call 'kernel32::OpenProcess(i 0x101001, i 0, i r0) p.r2'
+  ${If} $2 P<> 0
+    System::Call 'kernel32::QueryFullProcessImageName(p r2, i 0, t .r3, *i ${NSIS_MAX_STRLEN} r6) i.r4'
+    ${If} $4 <> 0
+    ${AndIf} $3 == "$INSTDIR\MeshSlice.exe"
+      StrCpy $1 1
+    ${Else}
+      System::Call 'kernel32::CloseHandle(p r2)'
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; Started by the helper of a version up to 0.8.4: go on in a Setup of its own.
+Function LeaveOldHelper
+  ; The process that started this one.
+  System::Call '*(p,p,p,p,p,p) p.r5'
+  System::Call 'ntdll::NtQueryInformationProcess(p -1, i 0, p r5, i 24, p 0) i.r6'
+  System::Call '*$5(p,p,p,p,p,p.r0)'
+  System::Free $5
+  ${If} $6 <> 0
+    Return
+  ${EndIf}
+  Call OpenHelper
+  ${If} $1 <> 1
+    Return
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p r2)'
+  ClearErrors
+  Exec '"$EXEPATH" /S /UPDATE /HELPER=$0 /D=$INSTDIR'
+  ${IfNot} ${Errors}
+    ; The second Setup ends the helper, and this one with it.
+    Sleep 60000
+  ${EndIf}
+  SetErrorLevel 4
+  Quit
+FunctionEnd
+
+Function EndOldHelper
+  StrCpy $0 $Helper
+  Call OpenHelper
+  ${If} $1 = 1
+    System::Call 'kernel32::TerminateProcess(p r2, i 0)'
+    System::Call 'kernel32::WaitForSingleObject(p r2, i 10000)'
+    System::Call 'kernel32::CloseHandle(p r2)'
+  ${EndIf}
+FunctionEnd
+
+; Leave the note for the app that opens next, and open it. $0 = code
+Function UpdateFailed
+  ${If} $Update == "1"
+    StrCpy $Update "0"
+    FileOpen $1 "$EXEDIR\update-failed.json" w
+    FileWrite $1 '{"code":$0}'
+    FileClose $1
+    ${If} ${FileExists} "$INSTDIR\MeshSlice.exe"
+      Exec '"$INSTDIR\MeshSlice.exe"'
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function .onInstFailed
+  StrCpy $0 2
+  Call UpdateFailed
+FunctionEnd
+
+; Windows does not let anyone write to a program that runs. Nothing is changed before it is closed.
+Function WaitUntilClosed
+  StrCpy $1 0
+  ${Do}
+    ${IfNot} ${FileExists} "$INSTDIR\MeshSlice.exe"
+      Return
+    ${EndIf}
+    ClearErrors
+    FileOpen $0 "$INSTDIR\MeshSlice.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      Return
+    ${EndIf}
+    ${If} ${Silent}
+      IntOp $1 $1 + 1
+      ${If} $1 >= 60
+        StrCpy $0 3
+        Call UpdateFailed
+        SetErrorLevel 3
+        Abort
+      ${EndIf}
+      Sleep 500
+    ${Else}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "MeshSlice Studio is open. Close it, also its icon by the clock, and click Retry." IDRETRY +2
+      Abort "MeshSlice Studio was still open. Close it and run Setup again."
+    ${EndIf}
+  ${Loop}
+FunctionEnd
+
 Function .onInit
   ${If} ${Silent}
     Call UseOwnFolder
+  ${EndIf}
+  ; The helper runs MeshSlice.exe as Node. An app that is opened from here must not.
+  System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Update "1"
+    ClearErrors
+    ${GetOptions} $R0 "/HELPER=" $Helper
+    ${If} $Helper != ""
+      Call EndOldHelper
+    ${EndIf}
+  ${ElseIf} ${Silent}
+    Call LeaveOldHelper
   ${EndIf}
   ; Keep the earlier choice when MeshSlice is already installed, so updates do not change the desktop icon.
   ; A new install starts with the box checked.
@@ -122,6 +246,7 @@ FunctionEnd
 
 Section "MeshSlice Studio" SecInstall
   SectionIn RO
+  Call WaitUntilClosed
   SetOutPath "$INSTDIR"
   File /r "${STAGE_DIR}/MeshSlice/*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -147,6 +272,9 @@ Section "MeshSlice Studio" SecInstall
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeshSlice" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeshSlice" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeshSlice" "NoRepair" 1
+  ${If} $Update == "1"
+    Exec '"$INSTDIR\MeshSlice.exe"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"

@@ -41,6 +41,8 @@ export default function App() {
   const activeTool = useStore((s) => s.tool);
   const busyText = useStore((s) => s.busyText);
   const busy = useStore((s) => s.busy);
+  const canCancel = useStore((s) => s.canCancelSlice);
+  const cancelSlice = useStore((s) => s.cancelSlice);
   const notice = useStore((s) => s.notice);
   const setNotice = useStore((s) => s.setNotice);
   const [menuOpen, setMenuOpen] = useState(true);
@@ -60,6 +62,14 @@ export default function App() {
   useEffect(() => {
     void checkRecovery();
   }, [checkRecovery]);
+
+  useEffect(() => {
+    if (typeof window.api.afterCrash !== 'function') return;
+    void window.api.afterCrash().then((crashed) => {
+      const text = 'The window stopped working and was loaded again. Models that were not saved in a project may be missing.';
+      if (crashed) setNotice({ kind: 'error', text });
+    });
+  }, [setNotice]);
 
   useEffect(() => {
     if (typeof window.api.onAskClose !== 'function') return;
@@ -217,13 +227,18 @@ export default function App() {
               {busy ? busyText || 'Slicing the plate…' : ''}
             </div>
             {busy && (
-              <div className="busy-overlay" aria-hidden="true">
+              <div className="busy-overlay">
                 <div className="busy-card">
                   <span className="spinner big" />
-                  <div>
+                  <div aria-hidden="true">
                     <div className="busy-title">{busyText || 'Slicing the plate…'}</div>
                     {!busyText && <div className="muted small">Building layers, walls, infill and G-code.</div>}
                   </div>
+                  {canCancel && (
+                    <button className="btn" onClick={cancelSlice} title="Stop slicing (Esc)">
+                      Cancel
+                    </button>
+                  )}
                 </div>
               </div>
             )}

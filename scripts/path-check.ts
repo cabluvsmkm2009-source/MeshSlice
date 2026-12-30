@@ -584,6 +584,76 @@ async function checkSecondCopy(tmp: string): Promise<void> {
   await killApp();
 }
 
+/** The page of the window ends by itself, twice. And a slice that takes long is canceled. */
+async function checkWindowCrash(tmp: string): Promise<void> {
+  console.log('\nThe window crashes');
+  const data = path.join(tmp, 'crash');
+  const inspect = await freePort();
+  await startApp(data, [`--inspect=${inspect}`]);
+  const main = await connectCdp(inspect, 20_000, undefined, 'node');
+  const electron = `(globalThis.process.mainModule ?? { require }).require('electron')`;
+  const crash = () => main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); true`);
+  const join = async () => {
+    cdp?.close();
+    cdp = await connectCdp(cdpPort, 30_000, onEvent);
+    return !!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 30_000));
+  };
+  const log = () => fs.readFile(path.join(data, 'logs', 'problems.log'), 'utf8').catch(() => '');
+  try {
+    await store(`st.finishSetup('builtin')`);
+    await store(`st.addShape('sphere')`);
+
+    // A fine sphere takes a while. Cancel must stop it at once, and the next slice must work.
+    await store(
+      `st.updateTransform(st.objects[0].id, { scale: [4, 4, 4] }); st.dropToBed(st.objects[0].id); st.setSettings({ layerHeight: 0.04, infillDensity: 100 })`,
+    );
+    await store(`window.__slice = st.sliceNow()`);
+    const clicked = await poll(
+      () =>
+        evaluate<boolean>(
+          `(() => { const b = document.querySelector('.busy-overlay button'); if (!b) return false; b.click(); return true; })()`,
+        ),
+      5000,
+    );
+    const ended = await poll(() => store<boolean>(`return !st.busy`), 2000);
+    check(!!clicked && !!ended && (await notice()) === 'info: Slicing was canceled.', 'Cancel stops a slice', await notice());
+    await store(`st.setSettings({ layerHeight: 0.3, infillDensity: 10 })`);
+    await store(`await st.sliceNow()`);
+    check(await store<boolean>(`return !!st.gcode`), 'the plate can be sliced again', await notice());
+
+    await evaluate(`setTimeout(() => { throw new Error('a fault in the page, key=secret123'); }, 0); true`);
+    const logged = await poll(async () => (await log()).includes('a fault in the page'), 5000);
+    check(!!logged && !(await log()).includes('secret123'), 'an error in the page is in the problem log, without keys', await log());
+    crashes.length = 0; // That one was on purpose.
+
+    check(
+      !!(await poll(async () => !!(await fs.stat(path.join(data, 'recovery.meshslice')).catch(() => null)), 20_000)),
+      'there is a copy of the unsaved work',
+    );
+    await crash();
+    await sleep(1500);
+    check(await join(), 'the window is loaded again by itself');
+    check(!!(await poll(async () => (await notice()).includes('loaded again'), 5000)), 'it says what happened', await notice());
+    check(!!(await poll(() => store<boolean>(`return !!st.recovery`), 5000)), 'it offers the unsaved work');
+    await store(`await st.recoverUnsaved()`);
+    check((await store<number>(`return st.objects.length`)) === 1, 'the unsaved work is back');
+
+    // Again at once: it asks, so a page that always crashes does not load for ever.
+    await main.evaluate(
+      `globalThis.__boxes = []; ${electron}.dialog.showMessageBox = (w, o) => { globalThis.__boxes.push(o.message); return new Promise((r) => (globalThis.__press = r)); }; true`,
+    );
+    await crash();
+    const boxes = () => main.evaluate<string[]>(`globalThis.__boxes`);
+    check(!!(await poll(async () => (await boxes()).length === 1, 5000)), 'after a second crash it asks first', await boxes());
+    await main.evaluate(`globalThis.__press({ response: 0 }); true`);
+    await sleep(1500);
+    check(await join(), 'Load it again works');
+  } finally {
+    main.close();
+    await killApp();
+  }
+}
+
 /** Unsaved work that cannot be opened after a crash stays on the disk. */
 async function checkDamagedRecovery(tmp: string): Promise<void> {
   console.log('\nDamaged unsaved work');
@@ -686,6 +756,7 @@ try {
   await checkCrashWhileSending(userData);
   await killApp();
   await checkSecondCopy(tmp);
+  await checkWindowCrash(tmp);
   await checkDamagedRecovery(tmp);
   await checkFullDisk(tmp);
   check(crashes.length === 0, 'no errors inside the app window', crashes.join(' | ').slice(0, 800));

@@ -661,6 +661,8 @@ export interface MeshSliceApi {
   deleteFont(font: FontFile): Promise<void>;
   detectSlicers(): Promise<ExternalSlicer[]>;
   runSlicer(req: ExternalSliceRequest): Promise<ExternalSliceResponse>;
+  /** End the slicer program that runSlicer started. */
+  cancelSlicer(): void;
   /** Every printer OrcaSlicer has a profile for. */
   /** OrcaSlicer's settings that MeshSlice has no control for, with the values these settings give them. */
   orcaSettings(settings: PrintSettings): Promise<OrcaReply<Record<string, string>>>;
@@ -808,6 +810,10 @@ export interface MeshSliceApi {
   onSecondInstance(cb: () => void): () => void;
   /** True: close this window and open a new one. False: keep this window. */
   answerSecondInstance(openNew: boolean): void;
+  /** True once after the page crashed and was loaded again. */
+  afterCrash(): Promise<boolean>;
+  /** Write an error of the page to the problem log. */
+  logProblem(text: string): void;
 }
 
 declare global {

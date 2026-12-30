@@ -13,7 +13,7 @@ export interface PlateFilesJob {
 }
 
 /** Makes the files and gives their paths. */
-export type PlateWriter = (job: PlateFilesJob) => Promise<string[]>;
+export type PlateWriter = (job: PlateFilesJob, signal?: AbortSignal) => Promise<string[]>;
 
 function stlBytes(mesh: MeshBytes): Uint8Array {
   if (mesh instanceof Uint8Array) return mesh;
@@ -39,9 +39,13 @@ export function writePlateFiles({ folder, plate }: PlateFilesJob): string[] {
 
 /** Write the files in a worker, so the app keeps answering. The worker ends after the job and gives its memory back. */
 export function plateWriter(workerFile: string): PlateWriter {
-  return (job) =>
+  return (job, signal) =>
     new Promise((resolve, reject) => {
       const worker = new Worker(workerFile, { workerData: job });
+      const stop = () => void worker.terminate();
+      signal?.addEventListener('abort', stop);
+      if (signal?.aborted) stop();
+      worker.once('exit', () => signal?.removeEventListener('abort', stop));
       worker.once('message', (files: string[]) => resolve(files));
       worker.once('error', reject);
       worker.once('exit', () => reject(new Error('The plate file could not be written.')));

@@ -62,7 +62,9 @@ The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the rea
 
 **`ui-check`** checks that every panel opens, typed settings, dropped files, settings search, keys, text size and contrast in both themes, printer setup, layout, slicing of all plates, phone alerts, maintenance, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
 
-**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. It answers the question about closing the window, and opens the app a second time. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, unsaved work that is damaged, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
+**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. It answers the question about closing the window, and opens the app a second time. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, unsaved work that is damaged, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder). It also crashes the window on purpose and cancels a slice.
+
+**`update-check`** installs a version, lets the app download and install a newer one from a feed on the same computer, and checks that every file was replaced and the new app opens by itself. It changes the installed app, so it runs only in GitHub's checks (Windows and Linux): from the published version to this code, and from this code to a newer version.
 
 **`speed-check`** fails when an import of 500,000 triangles takes over 5 s, the window stops for over 0.2 s, or the app needs over 2.5 GB.
 
@@ -138,7 +140,17 @@ No build has been signed with a real certificate yet, so the first signed releas
 - Installed copies read `https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json`, so **a published release is offered to everyone at once**. Upload to a draft first and compare the checksums.
 - Addresses may be relative to the feed. The feed and every download must use `https://`; plain `http://` works only for `localhost` and `127.0.0.1`.
 - The app keeps a download in `updates/` in its data folder only when the SHA-256 is right and the file is at most 500 MB.
-- A small helper waits until the app has closed. Then it runs the Windows setup with `/S`, the Linux `.run` file with `sh`, or replaces the Mac app from the dmg, deletes the download and starts the new version.
+- A small helper waits until the app has closed. Then it runs the Linux `.run` file with `sh`, or replaces the Mac app from the dmg, deletes the download and starts the new version. On Windows it only starts `Setup /S /UPDATE` and ends, because it runs from the `MeshSlice.exe` that Setup must replace. Setup waits up to 30 seconds until that file is free, installs, and opens the app. After a failure it writes `update-failed.json` and opens the old version, which shows the reason.
+- Copies up to 0.8.4 start `Setup /S` and wait for it. Setup sees that, starts itself again and ends the old helper. Keep this part of `scripts/installer.nsi` as long as such copies may exist.
+
+### Signing the update feed
+
+From 0.8.5 on, the app reads `latest.json` only when `latest.json.sig` next to it holds a signature from a key it knows (Ed25519, `UPDATE_PUBLIC_KEYS` in `electron/feed-signature.ts`). This also covers the installers, because their checksums are in the feed. Older copies ignore the signature and still update.
+
+- **Once:** `bun run update-key create <key file>` asks for a password and writes the key file, and its public half to `<key file>.pub`. Keep the key file outside the project, and keep a copy of it and the password in two safe places. Put the public half in `UPDATE_PUBLIC_KEYS`.
+- **For each release:** `bun run update-key sign <key file> <folder>/latest.json`, then upload `latest.json` and `latest.json.sig` together with the packages. Every change to `latest.json` needs a new signature.
+- **A new key:** add its public half to the list, publish that version signed with the old key, and use the new key from the next version on. **A lost key** cannot be replaced: copies in use then refuse every update, and people have to install the next version by hand.
+- A feed address of your own needs the same signature.
 
 ## How it works inside
 
@@ -160,7 +172,9 @@ No build has been signed with a real certificate yet, so the first signed releas
 
 **CAD parts.** A part is a list of steps (`src/core/cadPart.ts`) that `electron/cad-kernel.ts` builds with OpenCascade in its own process. Faces have names that come from the step that made them, so later steps find them again. A pattern repeats the solid that its step added or cut. A combine step holds a copy of the other part's steps and its place. OpenCascade often fails on a long helix in one piece, so a thread uses one piece for each turn, and the result is checked against the expected volume.
 
-**Problem log.** `electron/problem-log.ts` writes errors of the main process and crashed windows to `logs/problems.log` in the app data folder, without keys and without the name of the home folder. At 500 kB it starts a new file and keeps one old one.
+**A crashed window.** The page also watches the printers and starts the queue, so `electron/main.ts` loads it again after a crash. After a second crash within a minute it asks first.
+
+**Problem log.** `electron/problem-log.ts` writes errors of the main process and of the page, and crashed windows, to `logs/problems.log` in the app data folder, without keys and without the name of the home folder. At 500 kB it starts a new file and keeps one old one.
 
 **Print outcomes.** `electron/outcomes.ts` keeps each outcome in `<id>.json` and its G-code in `<id>.gcode`, so a list does not load the G-code.
 

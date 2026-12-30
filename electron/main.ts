@@ -300,6 +300,55 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+let lastCrash = 0;
+/** The page was loaded again after a crash and has not told the user yet. */
+let crashed = false;
+
+/** The page of the window ended by itself. The printer watch runs in it, so load it again. Unsaved work is in the recovery copy. */
+function afterCrash(win: BrowserWindow): void {
+  // A question that was open is gone with the page.
+  endAsk?.();
+  if (quitting || reopenRequested) {
+    // The app was closing anyway. The recovery copy stays, so nothing is lost by going on.
+    forceClose = true;
+    setImmediate(() => {
+      if (quitting) app.quit();
+      else if (!win.isDestroyed()) win.close();
+    });
+    return;
+  }
+  dirty = false;
+  forceClose = false;
+  const load = () => {
+    if (win.isDestroyed()) return;
+    crashed = true;
+    win.webContents.reload();
+  };
+  // One new start a minute by itself, so a page that always crashes does not do so forever.
+  const again = Date.now() - lastCrash > 60_000;
+  lastCrash = Date.now();
+  if (again) {
+    setImmediate(load);
+    return;
+  }
+  if (!win.isVisible()) win.show();
+  void dialog
+    .showMessageBox(win, {
+      type: 'error',
+      buttons: ['Load it again', 'Close MeshSlice Studio'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'MeshSlice Studio',
+      message: 'The window stopped working again.',
+      detail: 'Printers are not watched until it is loaded again. Help > Show Problem Log has the details.',
+    })
+    .then(({ response }) => {
+      if (response === 0) return load();
+      forceClose = true;
+      app.quit();
+    });
+}
+
 /** Send a menu pick to the window; open one first on macOS when all windows are closed. */
 function sendMenuAction(action: MenuAction): void {
   const win =
@@ -358,7 +407,12 @@ app.on('second-instance', () => {
 async function tellFailedUpdate(updatesDir: string): Promise<void> {
   const failed = await takeFailedUpdate(updatesDir);
   if (!failed) return;
-  const why = failed.code === null ? 'The setup did not start.' : `The setup ended with code ${failed.code}.`;
+  const why =
+    failed.code === null
+      ? 'The setup did not start.'
+      : failed.code === 3
+        ? 'MeshSlice Studio was still open, so its files could not be replaced.'
+        : `The setup ended with code ${failed.code}.`;
   logProblem('update', why);
   const options = {
     type: 'warning' as const,
@@ -371,8 +425,10 @@ async function tellFailedUpdate(updatesDir: string): Promise<void> {
 
 // The monitor only looks: Electron still shows its own message about the error.
 process.on('uncaughtExceptionMonitor', (err) => logProblem('main', err));
-app.on('render-process-gone', (_e, _wc, d) => {
-  if (d.reason !== 'clean-exit') logProblem('window', `${d.reason} (${d.exitCode})`);
+app.on('render-process-gone', (_e, wc, d) => {
+  if (d.reason === 'clean-exit') return;
+  logProblem('window', `${d.reason} (${d.exitCode})`);
+  if (mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents) afterCrash(mainWindow);
 });
 app.on('child-process-gone', (_e, d) => {
   if (d.reason !== 'clean-exit') logProblem(`process ${d.type}`, `${d.reason} (${d.exitCode})`);
@@ -435,6 +491,17 @@ function registerIpc(): void {
     // The renderer asked about unsaved work already; close without the close prompt.
     forceClose = true;
     app.quit();
+  });
+  ipcMain.handle('app:crashed', (): boolean => {
+    const was = crashed;
+    crashed = false;
+    return was;
+  });
+  // Errors inside the page. A fault that repeats must not fill the log.
+  let pageErrors = 0;
+  setInterval(() => (pageErrors = 0), 60_000).unref();
+  ipcMain.on('app:problem', (_e, text: unknown) => {
+    if (typeof text === 'string' && ++pageErrors <= 10) logProblem('page', text.slice(0, 4000));
   });
   ipcMain.on('app:answer-second-instance', (e, openNew: unknown) => {
     const win = mainWindow;

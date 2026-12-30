@@ -7,7 +7,7 @@ import type { Vec3 } from '../core/types';
 import { addRecent } from './persist';
 import { plateUid, type AppState, type DirectFeature, type PlateRecord, type SceneObject, type Snapshot, SIM_OFF } from './store-types';
 import { staleSlice } from './store-helpers';
-import { clearSculptSession } from './store-tools';
+import { clearSculptSession } from './store-sculpt';
 import { rectangleSketch, type Sketch } from '../core/sketch';
 import { defaultCadOperation, type CadOperation } from '../core/cad';
 import type { AssemblyJoint, Configuration } from '../core/engineering';

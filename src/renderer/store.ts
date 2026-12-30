@@ -13,12 +13,23 @@ import { setPrintStatusHandler } from './store-print-runtime';
 import { createPrintHelpers } from './store-print-shared';
 import { trayStatusOf } from './print-status';
 import { createSettingsActions } from './store-settings';
+import { createPresetActions } from './store-presets';
 import { createImportActions } from './store-import';
+import { createAddActions } from './store-import-project';
 import { createModelActions } from './store-model';
+import { createPaintActions } from './store-paint';
+import { createCopyActions } from './store-copy';
+import { createSplitActions } from './store-split';
+import { createShapeActions } from './store-shape';
 import { createToolsActions } from './store-tools';
+import { createSculptActions, createSculptLayerActions } from './store-sculpt';
+import { createDirectPickActions } from './store-direct-pick';
+import { createDirectEditActions, createDirectStepActions } from './store-direct';
+import { createCutActions } from './store-cut';
 import { createPartsActions } from './store-parts';
 import { createPlatesActions } from './store-plates';
 import { createSliceActions } from './store-slice';
+import { createPreviewActions } from './store-preview';
 import { createExportActions } from './store-export';
 import { createProjectActions } from './store-project';
 import { createAppActions } from './store-app';
@@ -33,6 +44,7 @@ import { createSpoolActions } from './store-spools';
 import { createFailureActions } from './store-failure';
 import { createPhoneActions, sendPhoneState } from './store-phone';
 import { createCadActions } from './store-cad';
+import { createEngineeringActions } from './store-engineering';
 import { defaultCadOperation } from '../core/cad';
 import { rectangleSketch } from '../core/sketch';
 export {
@@ -210,12 +222,25 @@ export const useStore = create<AppState>((set, get) => {
     selectMode: 'objects',
 
     ...createSettingsActions(core),
+    ...createPresetActions(core),
     ...createImportActions(core),
+    ...createAddActions(core),
     ...createModelActions(core),
+    ...createPaintActions(core),
+    ...createCopyActions(core),
+    ...createSplitActions(core),
+    ...createShapeActions(core),
     ...createToolsActions(core),
+    ...createSculptActions(core),
+    ...createSculptLayerActions(core),
+    ...createDirectPickActions(core),
+    ...createDirectEditActions(core),
+    ...createDirectStepActions(core),
+    ...createCutActions(core),
     ...createPartsActions(core),
     ...createPlatesActions(core),
     ...createSliceActions(core),
+    ...createPreviewActions(core),
     ...createExportActions(core),
     ...createProjectActions(core),
     ...createAppActions(core),
@@ -230,6 +255,7 @@ export const useStore = create<AppState>((set, get) => {
     ...createFailureActions(core),
     ...createPhoneActions(core),
     ...createCadActions(core),
+    ...createEngineeringActions(core),
   };
 });
 // A pre-slice check result belongs to the plate it was run on. Clear it when the plate or settings change.

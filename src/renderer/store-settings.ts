@@ -1,20 +1,9 @@
-// Store actions for settings, presets, undo/redo, object settings and selection.
+// Store actions for settings, undo/redo, object settings and selection.
 import { FLAVOR_END_GCODE, FLAVOR_START_GCODE, objectSettingsFrom, type HeightRange, type PrintSettings, type Vec3 } from '../core/types';
-import {
-  MATERIAL_PRESETS,
-  PRINTER_PRESETS,
-  addRecentPrinter,
-  isStockEndGcode,
-  isStockStartGcode,
-  materialPatchFrom,
-  printerPatchFrom,
-  type MaterialPreset,
-  type PrinterPreset,
-} from '../core/presets';
+import { isStockEndGcode, isStockStartGcode } from '../core/presets';
 import { engineForPath } from '../shared/slicer';
-import { NO_ORCA_PROFILE } from './store-orca';
 import { SIM_OFF, type AppState, type Snapshot } from './store-types';
-import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistoryStep } from './store-tools';
+import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistoryStep } from './store-sculpt';
 import { sculptMaskedCount } from '../core/sculpt';
 import { staleSlice, withLayerClamp } from './store-helpers';
 import { worldManifold } from './scene';
@@ -30,12 +19,6 @@ export function createSettingsActions(
   | 'selectEngine'
   | 'undo'
   | 'redo'
-  | 'applyPrinterPreset'
-  | 'applyMaterialPreset'
-  | 'savePrinterPreset'
-  | 'saveMaterialPreset'
-  | 'deletePrinterPreset'
-  | 'deleteMaterialPreset'
   | 'toggleObjectCustom'
   | 'patchObjectSettings'
   | 'addHeightRange'
@@ -49,55 +32,6 @@ export function createSettingsActions(
   | 'setSelectMode'
 > {
   const { set, get, snapshotOf, restoreOf, hist, editObjects, resetCoalesce } = c;
-  const allPrinter = (): PrinterPreset[] => [...PRINTER_PRESETS, ...get().userPrinterPresets];
-  const allMaterial = (): MaterialPreset[] => [...MATERIAL_PRESETS, ...get().userMaterialPresets];
-  /** Apply a printer or material preset: it fills the settings and is one undo step. */
-  const applyPreset = (kind: 'printer' | 'material', id: string) => {
-    const preset = (kind === 'printer' ? allPrinter() : allMaterial()).find((p) => p.id === id);
-    if (!preset) return;
-    set((st) => ({
-      ...hist(st),
-      ...staleSlice(st),
-      ...(kind === 'printer'
-        ? { printerPreset: id, recentPrinterPresets: addRecentPrinter(st.recentPrinterPresets, id) }
-        : { materialPreset: id }),
-      settings: withLayerClamp({ ...st.settings, ...(kind === 'printer' ? NO_ORCA_PROFILE : {}), ...preset.patch }),
-      // A saved printer can bring other OrcaSlicer profiles with it.
-      ...(kind === 'printer' ? { orcaOptions: null } : {}),
-    }));
-  };
-  /** Save the current settings as a new user preset and make it the active preset. */
-  const savePreset = (kind: 'printer' | 'material', name: string) => {
-    const label = name.trim();
-    if (!label) return;
-    const st = get();
-    const id = `${kind}_user_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
-    const patch = kind === 'printer' ? printerPatchFrom(st.settings) : materialPatchFrom(st.settings);
-    const preset = { id, label, patch };
-    if (kind === 'printer') {
-      set({
-        userPrinterPresets: [...st.userPrinterPresets, preset],
-        printerPreset: id,
-        recentPrinterPresets: addRecentPrinter(st.recentPrinterPresets, id),
-      });
-    } else set({ userMaterialPresets: [...st.userMaterialPresets, preset], materialPreset: id });
-  };
-  /** Remove a user preset; the active preset becomes empty when it was that preset. */
-  const deletePreset = (kind: 'printer' | 'material', id: string) => {
-    const st = get();
-    if (kind === 'printer') {
-      set({
-        userPrinterPresets: st.userPrinterPresets.filter((p) => p.id !== id),
-        printerPreset: st.printerPreset === id ? '' : st.printerPreset,
-        recentPrinterPresets: st.recentPrinterPresets.filter((p) => p !== id),
-      });
-    } else {
-      set({
-        userMaterialPresets: st.userMaterialPresets.filter((p) => p.id !== id),
-        materialPreset: st.materialPreset === id ? '' : st.materialPreset,
-      });
-    }
-  };
   /** State patch for undo or redo: the snapshot fields, the new history and the tool state reset. */
   const restoreHistory = (st: AppState, target: Snapshot, past: Snapshot[], future: Snapshot[], keepSculpt = false): Partial<AppState> => ({
     ...staleSlice(st),
@@ -171,18 +105,6 @@ export function createSettingsActions(
       if (!keepSculpt) clearSculptSession();
       set(restoreHistory(st, next, past, st.future.slice(1), keepSculpt));
     },
-
-    applyPrinterPreset: (id) => applyPreset('printer', id),
-
-    applyMaterialPreset: (id) => applyPreset('material', id),
-
-    savePrinterPreset: (name) => savePreset('printer', name),
-
-    saveMaterialPreset: (name) => savePreset('material', name),
-
-    deletePrinterPreset: (id) => deletePreset('printer', id),
-
-    deleteMaterialPreset: (id) => deletePreset('material', id),
 
     toggleObjectCustom: (id, enabled) => {
       set((st) => editObjects(st, (o) => (o.id === id ? { ...o, settings: enabled ? objectSettingsFrom(st.settings) : undefined } : o)));
@@ -275,7 +197,9 @@ export function createSettingsActions(
         set({ mode });
       }
     },
+
     setGizmoMode: (gizmoMode) => set({ gizmoMode }),
+
     // Custom drag speed: any number from 0.1 to 10; 1 is normal. A bad number resets to 1.
     setGizmoSpeed: (v) => set({ gizmoSpeed: Number.isFinite(v) ? Math.min(10, Math.max(0.1, v)) : 1 }),
 

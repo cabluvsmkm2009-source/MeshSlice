@@ -11,7 +11,7 @@ import {
   sampleSculptGrid,
 } from '../src/core/sculpt';
 import { useStore, worldManifold } from '../src/renderer/store';
-import { activeSculptGrid } from '../src/renderer/store-tools';
+import { activeSculptGrid } from '../src/renderer/store-sculpt';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 
 beforeAll(async () => {

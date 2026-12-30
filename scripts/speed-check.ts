@@ -94,8 +94,12 @@ interface CpuProfile {
   timeDeltas: number[];
 }
 
-/** Print the calls that took the most time in each gap. Times are in ms since the start of the profile. */
-function explainFreezes(profile: CpuProfile, gaps: [number, number][]): void {
+/** Not our code: drawing by the browser itself, and waiting. */
+const OUTSIDE = new Set(['(program)', '(idle)']);
+
+/** Longest time in ms that the app's own code ran in one gap. With `print` it also names the calls that took the most time. */
+function codeInFreezes(profile: CpuProfile, gaps: [number, number][], print: boolean): number {
+  let longest = 0;
   const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
   const parent = new Map(profile.nodes.flatMap((n) => (n.children ?? []).map((c) => [c, n.id] as const)));
   for (const [from, to] of gaps) {
@@ -113,9 +117,15 @@ function explainFreezes(profile: CpuProfile, gaps: [number, number][]): void {
       const key = stack.join(' < ');
       spent.set(key, (spent.get(key) ?? 0) + ms);
     });
+    longest = Math.max(
+      longest,
+      [...spent].reduce((sum, [key, ms]) => (OUTSIDE.has(key) ? sum : sum + ms), 0),
+    );
+    if (!print) continue;
     console.log(`      Freeze of ${Math.round(to - from)} ms:`);
     for (const [key, ms] of [...spent].sort((a, b) => b[1] - a[1]).slice(0, 6)) console.log(`        ${Math.round(ms)} ms  ${key}`);
   }
+  return longest;
 }
 
 // ---- The app ----
@@ -160,12 +170,26 @@ async function run(tmp: string): Promise<void> {
   await evaluate(`window.confirm = () => true; window.__store.getState().finishSetup('builtin'); ${FREEZE_METER} 1`);
   if (slicer) await evaluate(`window.__store.getState().setSettings({ engine: 'orca', externalPath: ${JSON.stringify(slicer)} })`);
   const pid = child.pid as number;
+  // Without a graphics card the processor draws every frame, which can take longer than any limit here. That time says
+  // nothing about the app, so on such a computer only the time of the app's own code counts.
+  const graphics = await evaluate<string>(`(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : 'none';
+  })()`);
+  const noCard = graphics === 'none' || /swiftshader|llvmpipe|software|basic render/i.test(graphics);
+  const profiling = explain || noCard;
+  console.log(`Graphics: ${graphics}${noCard ? ' (no graphics card: only the time of our own code is judged)' : ''}`);
+  const measureFreeze = (when: string, seen: { freeze: number; code: number }) => {
+    if (noCard) measure(`Longest freeze ${when}, with drawing`, seen.freeze, 's');
+    measure(`Longest freeze ${when}`, noCard ? seen.code : seen.freeze, 's', LIMITS.freeze * slack);
+  };
 
   /** Run code in the page and time it. After `minTailMs` it waits until the window is quiet, to catch the work that follows. */
   const timed = async (body: string, minTailMs: number) => {
     await evaluate(`Object.assign(window.__freeze, { longest: 0, last: performance.now(), log: [] }); 1`);
     const meter = watch(pid);
-    if (explain) {
+    if (profiling) {
       await cdp.send('Profiler.enable');
       await cdp.send('Profiler.start');
     }
@@ -174,13 +198,15 @@ async function run(tmp: string): Promise<void> {
     await sleep(minTailMs);
     await poll(() => evaluate<boolean>(`performance.now() - (window.__freeze.log.at(-1)?.[0] ?? 0) > 1200`), 20_000);
     const seen = meter.stop();
+    let code = 0;
     const freeze = await evaluate<{ longest: number; log: number[][] }>(`window.__freeze`);
-    if (explain) {
+    if (profiling) {
       const { profile } = (await cdp.send('Profiler.stop')) as { profile: CpuProfile };
-      const long = freeze.log.filter(([, ms]) => ms > LIMITS.freeze * 1000);
-      explainFreezes(profile, long.map(([at, ms]) => [at - ms - profiled, at - profiled]));
+      const gaps = freeze.log.map(([at, ms]): [number, number] => [at - ms - profiled, at - profiled]);
+      const isLong = ([from, to]: [number, number]) => to - from > LIMITS.freeze * 1000;
+      code = codeInFreezes(profile, gaps.filter(isLong), explain) / 1000;
     }
-    return { sec, freeze: freeze.longest / 1000, ...seen };
+    return { sec, freeze: freeze.longest / 1000, code, ...seen };
   };
 
   for (const [n, name, size] of [
@@ -196,7 +222,7 @@ async function run(tmp: string): Promise<void> {
     const objects = await evaluate<number>(`window.__store.getState().objects.length`);
     if (objects !== 1) throw new Error(`The import failed: ${await evaluate(`window.__store.getState().notice?.text`)}`);
     measure('Import', imported.sec, 's', big ? undefined : LIMITS.import500k * slack);
-    measure('Longest freeze during and after the import', imported.freeze, 's', LIMITS.freeze * slack);
+    measureFreeze('during and after the import', imported);
     if (imported.peakGb) measure('Peak memory, import', imported.peakGb, 'GB', LIMITS.memoryGb);
     if (slicer) {
       const sliced = await timed(`await window.__store.getState().sliceNow()`, 500);
@@ -205,7 +231,7 @@ async function run(tmp: string): Promise<void> {
       measure('Slice with OrcaSlicer', sliced.sec, 's');
       measure('OrcaSlicer itself', sliced.slicerSec, 's');
       measure('Time added to OrcaSlicer', sliced.sec - sliced.slicerSec, 's', big ? undefined : LIMITS.added500k * slack);
-      measure('Longest freeze during and after the slice', sliced.freeze, 's', LIMITS.freeze * slack);
+      measureFreeze('during and after the slice', sliced);
       measure('Peak memory, slice', sliced.peakGb, 'GB', LIMITS.memoryGb);
     }
     await evaluate(`(() => { const s = window.__store.getState(); s.removeMany(s.objects.map((o) => o.id)); window.__model = null; })(); 1`);

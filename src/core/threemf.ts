@@ -861,14 +861,28 @@ function readRoles(
   return [...groups.values()];
 }
 
+/** The longest text the app can hold, so no single file can be larger. */
+const MAX_ENTRY_BYTES = 2 ** 29;
+const MAX_ARCHIVE_BYTES = 2 ** 30;
+
 export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImport {
   if (!data || data.length < 4) throw new Error('This file is not a valid 3MF archive.');
   let files: Record<string, Uint8Array>;
+  let total = 0;
+  let tooLarge = false;
   try {
-    files = unzipSync(data);
+    // The unpacker takes the memory that the archive names for each file, and no more.
+    files = unzipSync(data, {
+      filter: ({ originalSize }) => {
+        total += originalSize;
+        tooLarge ||= originalSize > MAX_ENTRY_BYTES || total > MAX_ARCHIVE_BYTES;
+        return !tooLarge;
+      },
+    });
   } catch {
     throw new Error('This file is not a valid 3MF archive.');
   }
+  if (tooLarge) throw new Error('The 3MF file is too large to open.');
   const keyByLower = new Map<string, string>();
   for (const name of Object.keys(files)) keyByLower.set(resolveEntryPath(name).toLowerCase(), name);
   const readText = (path: string): string | null => {

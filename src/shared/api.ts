@@ -159,8 +159,11 @@ export type PrinterKind = 'octoprint' | 'moonraker' | 'prusalink' | 'bambu';
 
 /** Printer tokens kept encrypted by the operating system keychain, not in page storage. */
 export interface PrinterSecrets {
+  /** When saving: left out means "keep what is saved", empty means "a person cleared it". */
   apiKey?: string;
   obicoToken?: string;
+  /** When loading: keys are saved for this printer, but the keychain did not open them. */
+  unreadable?: boolean;
 }
 
 export interface SecretSaveResult {
@@ -362,6 +365,8 @@ export interface PrinterActionResult {
   error?: string;
   /** The file went to another app (Bambu Connect), where a person still has to start the print. */
   handedOff?: boolean;
+  /** With ok false: the command went out, but the printer has not said yet that it is done. It can still happen. */
+  unconfirmed?: boolean;
 }
 
 /** Answer of one camera check for a failed print. */
@@ -582,8 +587,8 @@ export interface PrintOutcome {
   /** Layer number reported by OctoPrint or Moonraker, when known. */
   failureLayer: number | null;
   totalLayers: number | null;
-  /** The exact G-code that was sent to the printer. */
-  gcode: string;
+  /** Characters of G-code that are saved in a file of their own next to this outcome. */
+  gcodeSize: number;
   settings: PrintSettings | null;
   /** Spoolman spool that was linked when the job was sent. */
   spoolId: string;
@@ -594,7 +599,11 @@ export interface PrintOutcome {
   notes: string;
 }
 
-export type PrintOutcomeInput = Partial<PrintOutcome> & Pick<PrintOutcome, 'state'>;
+export type PrintOutcomeInput = Partial<Omit<PrintOutcome, 'gcodeSize'>> &
+  Pick<PrintOutcome, 'state'> & {
+    /** The exact G-code that was sent to the printer. */
+    gcode?: string;
+  };
 
 export interface PrintOutcomeListResult {
   outcomes: PrintOutcome[];

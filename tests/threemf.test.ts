@@ -1,5 +1,6 @@
 import { answerQuestions } from './answer';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import Module from 'manifold-3d';
 import { buildPlate3mf } from '../electron/three-mf';
@@ -535,6 +536,12 @@ describe('damaged 3MF files', () => {
   test('give clear errors', () => {
     expect(() => parse3mf(new Uint8Array(0), 'empty.3mf')).toThrow(/valid 3MF archive/);
     expect(() => parse3mf(new Uint8Array([1, 2, 3, 4, 5]), 'bad.3mf')).toThrow(/valid 3MF archive/);
+    // The list at the end of the archive says how large each file gets.
+    // The data is long enough that it could unpack to that size.
+    const huge = zipOf({ '3D/3dmodel.model': crypto.randomBytes(600_000).toString('latin1') });
+    const entry = Buffer.from(huge).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    new DataView(huge.buffer, huge.byteOffset).setUint32(entry + 24, 2 ** 29 + 1, true);
+    expect(() => parse3mf(huge, 'huge.3mf')).toThrow(/too large/);
     expect(() => parse3mf(zipOf({ 'readme.txt': 'hello' }), 'nomodel.3mf')).toThrow(/no 3D model/);
     expect(() => parse3mf(zipOf({ '3D/3dmodel.model': '<model><resources/><build/></model>' }), 'none.3mf')).toThrow(/no models/);
   });

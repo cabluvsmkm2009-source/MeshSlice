@@ -46,11 +46,12 @@ export function isBusy(status: PrinterStatus): boolean {
   return status.state === 'printing' || status.state === 'paused' || (status.state !== 'offline' && !!status.busy);
 }
 
-type BusyState = Pick<AppState, 'printers' | 'printerStatuses' | 'seenBusy' | 'clearing'>;
+type BusyState = Pick<AppState, 'printers' | 'printerStatuses' | 'seenBusy' | 'clearing' | 'printHistory'>;
 
 /**
  * The printers that may be moving, for Emergency stop. A printer that does not answer counts as busy
  * when it was last seen busy or got a job since: only its own answer can say that it stands still.
+ * After a restart nothing was seen yet, and a job that was open when the app closed counts.
  */
 export function possiblyBusyPrinters(st: BusyState): PrinterConfig[] {
   return st.printers.filter((p) => {
@@ -58,7 +59,7 @@ export function possiblyBusyPrinters(st: BusyState): PrinterConfig[] {
     if (phase === 'clearing' || phase === 'settling') return true;
     const status = st.printerStatuses[p.id];
     if (status && status.state !== 'offline') return isBusy(status);
-    return !!st.seenBusy[p.id];
+    return st.seenBusy[p.id] ?? st.printHistory.some((j) => j.state === 'printing' && j.printerId === p.id);
   });
 }
 

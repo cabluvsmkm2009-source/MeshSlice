@@ -25,7 +25,7 @@ The builds are not signed yet, so your system warns on the first start.
 
 **Windows (x64).** Run the setup file. It installs for your user only, without admin rights. If SmartScreen warns, click **More info**, then **Run anyway**. On the **Shortcuts** page, choose if you want a desktop icon; later updates keep that choice.
 
-**Linux (x64).** Run `sh MeshSlice-<version>-linux-x64.run`. It installs to `~/.local/share/MeshSlice`, adds a menu entry and asks about a desktop icon. `--uninstall` removes it again. If the app stops with a sandbox error, start it with `./meshslice --no-sandbox`. On Ubuntu, OrcaSlicer also needs `sudo apt install libopengl0 libwebkit2gtk-4.1-0`.
+**Linux (x64).** Run `sh MeshSlice-<version>-linux-x64.run`. It installs to `~/.local/share/MeshSlice`, adds a menu entry and asks about a desktop icon. `--uninstall` removes it again and leaves your own files in that folder. If the app stops with a sandbox error, start it with `./meshslice --no-sandbox`. On Ubuntu, OrcaSlicer also needs `sudo apt install libopengl0 libwebkit2gtk-4.1-0`.
 
 **macOS 13 or later.** Open the dmg, drag MeshSlice Studio to **Applications** and open it. When macOS says it could not verify the app:
 
@@ -225,7 +225,7 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 - **A job starts by itself only when** you turned that on, the printer is idle, its model matches the file, its spool has enough filament, and you clicked **Bed is clear**. Each click allows one job. The queue shows why a job waits.
 - **Start now** sends one job, and first asks if the bed is clear.
 - **Automatic bed clearing** is only for printers with hardware that takes the print off. MeshSlice Studio cannot see if the bed is really empty.
-- **The library** keeps up to 200 sent files, so you can send one again or use **Retry** in the history. Both first ask if the bed is clear. Retry uses the printer that ran the job. The history keeps 200 jobs.
+- **The library** keeps up to 200 sent files, so you can send one again or use **Retry** in the history. Both first ask if the bed is clear. **Clear** and **Clear queue** ask too, because the list cannot be brought back. Retry uses the printer that ran the job. The history keeps 200 jobs.
 
 **Phone view** is a small web page with progress, camera, pause, resume and stop. Turn it on, then scan the code with your phone. At home, the phone must be on the same network, and the connection is not encrypted. The app must be running. **Make a new link** blocks the old one.
 
@@ -265,5 +265,8 @@ MeshSlice Studio looks for a new version when it starts; you can turn that off i
 - **A job is refused for a printer.** It was sliced for another model. Pick the right printer and slice again.
 - **The printer address sends MeshSlice Studio on to another address.** Enter the address from the message in the printer settings, for example with `https://`.
 - **The plate changed while it was sliced.** The finished file no longer fits the plate, so it is dropped. Slice again.
+- **A command was sent, but the printer did not confirm it.** The printer can still be working on it, for example while it heats. Look at the printer before you send it again. After an Emergency stop without an answer, use the switch on the printer.
+- **Something else went wrong.** **Help > Show Problem Log** opens the folder with the log of errors. It has no printer keys in it, so you can send it along with a report.
+- **The saved keys cannot be read.** The keychain of your system is locked. The keys stay saved: unlock the keychain and start the app again.
 - **A key cannot be saved.** Unlock the keychain of your system and click **Save** again. On Linux a real keyring is needed.
 - **OctoPrint takes the file but does not print.** The printer is busy or not connected to OctoPrint.

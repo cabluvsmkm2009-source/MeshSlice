@@ -7,8 +7,9 @@ export function buildMenuTemplate(opts: {
   appName: string;
   isMac: boolean;
   onAction: (action: MenuAction) => void;
+  onShowLog: () => void;
 }): MenuItemConstructorOptions[] {
-  const { appName, isMac, onAction } = opts;
+  const { appName, isMac, onAction, onShowLog } = opts;
   const appMenu: MenuItemConstructorOptions[] = isMac
     ? [
         {
@@ -68,6 +69,7 @@ export function buildMenuTemplate(opts: {
         { label: 'Keyboard Shortcuts', click: () => onAction('shortcuts') },
         { label: 'About MeshSlice Studio', click: () => onAction('about') },
         { label: 'Check for Updates…', click: () => onAction('check-updates') },
+        { label: 'Show Problem Log', click: onShowLog },
       ],
     },
   ];

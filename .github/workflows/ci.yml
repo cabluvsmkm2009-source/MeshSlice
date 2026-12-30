@@ -1,5 +1,7 @@
 name: CI
 
+# Bun and the actions are pinned, so the same commit always gets the same build. Raise them in a change of their own.
+
 on:
   push:
   pull_request:
@@ -8,10 +10,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
       - name: Install Linux smoke and package tools
         run: sudo apt-get update && sudo apt-get install -y xvfb zip unzip p7zip-full
       - run: bun install --frozen-lockfile
@@ -34,14 +36,14 @@ jobs:
         run: xvfb-run -a bun run speed-check -- --no-build --slack 3 --explain
       - name: Upload UI check screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-check-screenshots
           path: ui-check-shots
           if-no-files-found: ignore
       - run: bun run package -- --no-build
       - name: Keep the packages for the installed checks
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages
           path: |
@@ -61,10 +63,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - name: Get Electron before the tests, so a slow download is not a failed test
         shell: bash
@@ -80,7 +82,7 @@ jobs:
         if: ${{ !cancelled() }}
       - name: Upload UI check screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-check-screenshots-${{ matrix.os }}
           path: ui-check-shots
@@ -99,12 +101,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: packages
           path: packages
@@ -129,3 +131,27 @@ jobs:
         if: ${{ !cancelled() }}
       - run: $SCREEN bun run path-check -- --download-orca
         if: ${{ !cancelled() }}
+      # Last, because the app is gone afterwards.
+      - name: Uninstalling on Windows keeps the files of the person
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          function Uninstall($dir) {
+            # With _?= the uninstaller runs in place, so -Wait really waits. It cannot delete itself then.
+            Start-Process "$dir\uninstall.exe" -ArgumentList '/S', "_?=$dir" -Wait
+            if (Test-Path "$dir\MeshSlice.exe") { throw "The app is still in $dir." }
+            if (Test-Path "$dir\resources") { throw "The app files are still in $dir." }
+          }
+          $own = "$env:LOCALAPPDATA\Programs\MeshSlice"
+          Set-Content "$own\mine.stl" 'mine'
+          Uninstall $own
+          if (!(Test-Path "$own\mine.stl")) { throw 'A file of the person was deleted.' }
+          # A folder with other files gets a MeshSlice folder of its own.
+          $shared = 'C:\shared folder'
+          New-Item -ItemType Directory $shared | Out-Null
+          Set-Content "$shared\mine.stl" 'mine'
+          $setup = Get-ChildItem packages -Recurse -Filter *.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S', "/D=$shared" -Wait
+          if (!(Test-Path "$shared\MeshSlice\MeshSlice.exe")) { throw 'The app is not in a folder of its own.' }
+          Uninstall "$shared\MeshSlice"
+          if (!(Test-Path "$shared\mine.stl")) { throw 'A file next to the app was deleted.' }

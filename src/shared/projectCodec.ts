@@ -18,7 +18,14 @@ export function encodeProjectFile(content: string | Uint8Array): Uint8Array {
   }
 }
 
+/** The longest text the app can hold. Nothing above this can be read, so it is not worth unpacking. */
+const MAX_TEXT = 2 ** 29;
+
 /** Decode a plain or gzip-compressed project file. Throws when gzip data is damaged. */
 export function decodeProjectFile(data: Uint8Array): string {
-  return strFromU8(isGzipFile(data) ? gunzipSync(data) : data);
+  if (!isGzipFile(data)) return strFromU8(data);
+  // The last four bytes say how large the content is. The unpacker takes that much memory and no more.
+  const size = data.length < 18 ? 0 : new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(data.length - 4, true);
+  if (size > MAX_TEXT) throw new Error('The project file is too large to open.');
+  return strFromU8(gunzipSync(data));
 }

@@ -337,6 +337,15 @@ describe('compressed project files', () => {
     const packed = encodeProjectFile(text);
     expect(decodeProjectFile(packed)).toBe(text);
   });
+
+  test('a project that says it unpacks to more than can be read is refused before it is unpacked', () => {
+    const packed = encodeProjectFile('a'.repeat(1000));
+    new DataView(packed.buffer, packed.byteOffset).setUint32(packed.length - 4, 2 ** 29 + 1, true);
+    expect(() => decodeProjectFile(packed)).toThrow('too large');
+    // A file that lies about its size gets no more memory than it asked for.
+    new DataView(packed.buffer, packed.byteOffset).setUint32(packed.length - 4, 10, true);
+    expect(decodeProjectFile(packed).length).toBeLessThanOrEqual(10);
+  });
 });
 
 describe('WebSocket URL and live stream URL', () => {

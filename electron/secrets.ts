@@ -7,6 +7,8 @@ import path from 'node:path';
 export interface PrinterSecrets {
   apiKey?: string;
   obicoToken?: string;
+  /** Keys are saved, but the keychain did not open them. */
+  unreadable?: boolean;
 }
 
 export interface SecretCodec {
@@ -38,6 +40,10 @@ function cleanSecrets(raw: unknown): PrinterSecrets {
 
 function unavailableError(): string {
   return 'The operating system keychain is not available. MeshSlice Studio did not save the printer token to disk. Unlock the keychain (or install a keyring on Linux) and save the printer again.';
+}
+
+function lockedError(): string {
+  return 'The operating system keychain did not open the saved keys of this printer, so they were not changed. Unlock the keychain and save the printer again.';
 }
 
 async function readFile(file: string): Promise<SecretFile> {
@@ -73,25 +79,32 @@ function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Read and decrypt all saved printer tokens. Entries that cannot be decrypted are skipped. */
+/** The tokens of one entry. Null when the keychain does not open it. */
+async function openEntry(codec: SecretCodec, entry: SecretFileEntry): Promise<PrinterSecrets | null> {
+  const text = (await codec.available()) ? await codec.decrypt(entry.data) : null;
+  if (text === null) return null;
+  try {
+    return cleanSecrets(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+/** Read and decrypt all saved printer tokens. An entry that the keychain does not open is marked, not left out. */
 export async function loadSecrets(file: string, codec: SecretCodec): Promise<Record<string, PrinterSecrets>> {
-  const raw = await readFile(file);
   const out: Record<string, PrinterSecrets> = {};
-  if (!Object.keys(raw).length || !(await codec.available())) return out;
-  for (const [id, entry] of Object.entries(raw)) {
-    const text = await codec.decrypt(entry.data);
-    if (text === null) continue;
-    try {
-      const secrets = cleanSecrets(JSON.parse(text));
-      if (secrets.apiKey || secrets.obicoToken) out[id] = secrets;
-    } catch {
-      // Ignore a value that is not JSON.
-    }
+  for (const [id, entry] of Object.entries(await readFile(file))) {
+    const secrets = await openEntry(codec, entry);
+    if (!secrets) out[id] = { unreadable: true };
+    else if (secrets.apiKey || secrets.obicoToken) out[id] = secrets;
   }
   return out;
 }
 
-/** Save the tokens of one printer. Empty tokens remove the entry. No token is written unencrypted. */
+/**
+ * Save the tokens of one printer. A token that is left out keeps its saved value, an empty one is removed,
+ * and an entry without tokens goes. No token is written unencrypted.
+ */
 export function savePrinterSecret(file: string, codec: SecretCodec, id: string, raw: unknown): Promise<SecretSaveResult> {
   return oneAtATime(() => saveNow(file, codec, id, raw));
 }
@@ -99,7 +112,17 @@ export function savePrinterSecret(file: string, codec: SecretCodec, id: string, 
 async function saveNow(file: string, codec: SecretCodec, id: string, raw: unknown): Promise<SecretSaveResult> {
   const key = String(id ?? '').trim();
   if (!key) return { ok: false, error: 'The printer has no id.' };
+  const given = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const left = (['apiKey', 'obicoToken'] as const).filter((k) => typeof given[k] !== 'string');
+  // Nothing was typed or cleared, so there is nothing to change.
+  if (left.length === 2) return { ok: true };
   const secrets = cleanSecrets(raw);
+  if (left.length > 0) {
+    const entry = (await readFile(file))[key];
+    const saved = entry ? await openEntry(codec, entry) : {};
+    if (saved) for (const k of left) if (saved[k]) secrets[k] = saved[k];
+    if (!saved && !secrets.apiKey && !secrets.obicoToken) return { ok: false, error: lockedError() };
+  }
   if (!secrets.apiKey && !secrets.obicoToken) {
     const data = await readFile(file);
     if (data[key]) {

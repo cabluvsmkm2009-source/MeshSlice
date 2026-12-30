@@ -257,6 +257,17 @@ describe('Emergency stop', () => {
     expect(shown()).toEqual([]);
   });
 
+  test('shows after a restart while the printer of an open job does not answer', async () => {
+    const job = { id: 'j', printerId: 'p1', printerName: 'One', fileName: 'a.gcode', startedAt: 1, endedAt: null, grams: null, cost: null };
+    useStore.setState({ printHistory: [{ ...job, state: 'printing', restored: true }], printerStatuses: {}, seenBusy: {} });
+    expect(shown()).toEqual(['p1']);
+    await look(status('offline'));
+    expect(shown()).toEqual(['p1']);
+    api.printerControl = async () => ({ ok: true });
+    await st().printerControl({ type: 'emergency-stop' }, 'p1');
+    expect(shown()).toEqual([]);
+  });
+
   test('shows while the printer clears its bed by itself', async () => {
     await look(status('idle'));
     useStore.setState({ clearing: { p1: { phase: 'cooling', until: 0 } } });
@@ -319,6 +330,36 @@ describe('a queued job that is about to be sent', () => {
       expect(st().sendingJob).toBeNull();
     });
   }
+  test('says why when another job is still being sent', async () => {
+    const two = { ...printer, id: 'p2', name: 'Two' };
+    let sent = (_: { ok: boolean }) => {};
+    api.printerPrint = (_p: PrinterConfig, name: string) => {
+      printed.push(name);
+      return new Promise((done) => (sent = done));
+    };
+    useStore.setState({
+      printers: [printer, two],
+      printQueue: [
+        { ...queued, printerId: 'p1' },
+        { ...queued, id: 'q2', fileName: 'b.gcode', printerId: 'p2' },
+      ],
+      printerStatuses: { p1: status('idle'), p2: status('idle') },
+      bedClear: { p1: Date.now(), p2: Date.now() },
+    });
+    const first = st().dispatchQueueJob('q1');
+    await moment();
+    useStore.setState({ notice: null });
+    // A start by itself waits for the next look at the printers and needs no message.
+    await st().dispatchQueueJob();
+    expect(st().notice).toBeNull();
+    await st().dispatchQueueJob('q2');
+    expect(printed).toEqual(['a.gcode']);
+    expect(st().notice?.text).toContain('"a.gcode" is still being sent');
+    expect(st().notice?.text).toContain('"b.gcode" was not started');
+    sent({ ok: true });
+    await first;
+    expect(st().printQueue.map((q) => q.id)).toEqual(['q2']);
+  });
   test('waits when automatic starts are turned off', async () => {
     await changeBeforeSending('libraryRead', () => st().setAutoDispatch(false), auto);
     expect(printed).toEqual([]);

@@ -86,8 +86,21 @@ export function createQueueActions(
    */
   async function startQueuedJob(jobId?: string, bedClearOn?: string, onlyOn?: string): Promise<void> {
     await checkSentJobs();
-    if (dispatching) return;
     const st = get();
+    if (dispatching) {
+      // An automatic start comes again with the next look at the printers. A person must know that the click did nothing.
+      const job = st.printQueue.find((j) => j.id === jobId);
+      const other = st.sendingJob ? `"${st.sendingJob.fileName}"` : 'Another job';
+      if (job) {
+        set({
+          notice: {
+            kind: 'error',
+            text: `${other} is still being sent, so "${job.fileName}" was not started. Start it again in a moment.`,
+          },
+        });
+      }
+      return;
+    }
     if (st.printQueue.length === 0) return;
     let pick: QueuePick | null = null;
     if (jobId) {

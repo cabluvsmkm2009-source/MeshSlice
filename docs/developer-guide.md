@@ -53,6 +53,7 @@ GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request:
 
 - **Linux:** lint, typecheck, tests, build, the live checks, the speed check and the packages.
 - **Windows, Apple Silicon and Intel Macs:** tests and live checks.
+- **Pinned tools:** CI pins Bun by version and the actions by commit. Raise them in a change of their own.
 - **Installed app:** live checks on the copy that the Windows and Linux installers put in place, with a fresh OrcaSlicer download.
 
 The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the real app with a temporary data folder, so your own settings are not touched. They end with code 1 when something fails. Two options work with all of them: `-- --no-build` uses the files that are already built, and the variable `MESHSLICE_APP` points to the program file of a packaged or installed app.
@@ -158,6 +159,10 @@ No build has been signed with a real certificate yet, so the first signed releas
 - **Spoolman:** `PUT /api/v1/spool/{id}/use` with `use_weight`.
 
 **CAD parts.** A part is a list of steps (`src/core/cadPart.ts`) that `electron/cad-kernel.ts` builds with OpenCascade in its own process. Faces have names that come from the step that made them, so later steps find them again. A pattern repeats the solid that its step added or cut. A combine step holds a copy of the other part's steps and its place. OpenCascade often fails on a long helix in one piece, so a thread uses one piece for each turn, and the result is checked against the expected volume.
+
+**Problem log.** `electron/problem-log.ts` writes errors of the main process and crashed windows to `logs/problems.log` in the app data folder, without keys and without the name of the home folder. At 500 kB it starts a new file and keeps one old one.
+
+**Print outcomes.** `electron/outcomes.ts` keeps each outcome in `<id>.json` and its G-code in `<id>.gcode`, so a list does not load the G-code.
 
 **Phone.** `electron/phone.ts` serves the phone view on the local addresses, Tailscale's too. `electron/alerts.ts` posts alerts to an ntfy topic with a random name, kept sealed.
 

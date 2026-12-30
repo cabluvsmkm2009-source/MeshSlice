@@ -23,9 +23,19 @@ if [ -f "$ICON_STATE" ]; then
   OLD_DESKTOP_FILE=$(cat "$ICON_STATE" 2>/dev/null || true)
 fi
 
+ARCHIVE_LINE=$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit}' "$0")
+
 if [ "${1:-}" = "--uninstall" ]; then
   if [ -n "$OLD_DESKTOP_FILE" ]; then rm -f "$OLD_DESKTOP_FILE"; fi
-  rm -rf "$INSTALL_DIR"
+  # Only what this file put there. The folder can hold files of the person too.
+  tail -n +"$ARCHIVE_LINE" "$0" | tar -tzf - | cut -d/ -f2 | sort -u | while IFS= read -r ENTRY; do
+    case "$ENTRY" in
+      "" | . | ..) ;;
+      *) rm -rf "${INSTALL_DIR:?}/$ENTRY" ;;
+    esac
+  done
+  rm -f "$ICON_STATE"
+  rmdir "$INSTALL_DIR" 2>/dev/null || true
   rm -f "$BIN_DIR/meshslice" "$APPS_DIR/meshslice.desktop" "$DESKTOP_FILE"
   echo "MeshSlice Studio removed."
   exit 0
@@ -36,7 +46,6 @@ if [ -z "${MESHSLICE_INSTALL_DIR:-}" ] && [ -z "${HOME:-}" ]; then
   exit 1
 fi
 
-ARCHIVE_LINE=$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit}' "$0")
 mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$APPS_DIR"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xzf - -C "$INSTALL_DIR" --strip-components=1
 chmod +x "$INSTALL_DIR/meshslice"

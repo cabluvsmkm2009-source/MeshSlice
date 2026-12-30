@@ -2,6 +2,7 @@
 import { formatDuration } from '../../../core/printInfo';
 import { printJobStats } from '../../../core/printStats';
 import type { PrintJob } from '../../../shared/print';
+import { ask } from '../../ask';
 import { confirmStart } from '../../confirm-start';
 import { useStore } from '../../store';
 
@@ -26,6 +27,17 @@ export function HistorySection() {
     // Without the printer the store explains what to do, and sends nothing.
     if (!printer || (await confirmStart(printer, job.fileName))) await retryPrint(job.id);
   };
+  const onClear = async () => {
+    if (
+      await ask({
+        title: 'Clear the history?',
+        text: `${printHistory.length === 1 ? 'The job and its numbers are' : `All ${printHistory.length} jobs and their numbers are`} removed. This cannot be undone.`,
+        action: 'Clear history',
+        danger: true,
+      })
+    )
+      clearPrintHistory();
+  };
 
   return (
     <div className="print-section">
@@ -48,7 +60,7 @@ export function HistorySection() {
           <span className="muted small">per kg</span>
         </label>
         {printHistory.length > 0 && (
-          <button className="btn small" onClick={clearPrintHistory}>
+          <button className="btn small" onClick={() => void onClear()}>
             Clear
           </button>
         )}

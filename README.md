@@ -108,6 +108,13 @@ Run this with each printer on your network. A mock server is not a real printer.
 
 **New in 0.7.2**
 
+- **Detailed models slice again.** Models with more than about 120,000 triangles stopped with an error in 0.7.1.
+- **The window stays usable with very detailed models,** and OrcaSlicer waits less for MeshSlice Studio.
+- **Safer projects:** a project you open always uses the slicer program of your computer, on every plate.
+- **Fixed:** number boxes that changed what you typed, the CAD > Joints panel, and "Use filament" with Spoolman.
+
+**New in 0.7.1**
+
 - **OrcaSlicer slices by default**, with its own printer, process and filament profiles. A setup window downloads or finds it on the first start. PrusaSlicer is the second choice, and the built-in engine stays for quick previews.
 - **Real CAD with editable history:** sketches with sizes and rules, holes, rounded and beveled edges, and hollow parts. Changing an early size updates every later step. STEP files keep true curves, in and out.
 - **Bambu Lab printers on the local network** (experimental): status, AMS slots, camera, pause, resume and stop. Prints start through Bambu Connect, or directly when Developer Mode is on.

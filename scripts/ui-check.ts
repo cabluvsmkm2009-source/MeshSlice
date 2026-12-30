@@ -276,6 +276,76 @@ async function waitForUi(evaluate: <T>(expr: string) => Promise<T>): Promise<voi
   })()`);
 }
 
+/** Every panel opens without a fault, and a slicer setting keeps the number as typed. */
+async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
+  const failed = await evaluate<string[]>(`(async () => {
+    const bad = [];
+    const wait = () => new Promise((r) => setTimeout(r, 60));
+    const look = (name) => {
+      if (!document.querySelector('.topbar')) throw new Error('The window went blank at ' + name);
+      if (document.querySelector('.part-failed')) bad.push(name);
+    };
+    const tiles = [...document.querySelectorAll('.menu-group-grid .tool-tile')];
+    for (const tile of tiles) {
+      if (tile.getAttribute('aria-pressed') !== 'true') tile.click();
+      await wait();
+      const count = document.querySelectorAll('.menu-sub-btn').length;
+      for (let i = 0; i < count; i++) {
+        const item = document.querySelectorAll('.menu-sub-btn')[i];
+        const name = tile.textContent + ' > ' + item.textContent;
+        item.click();
+        await wait();
+        look(name);
+      }
+    }
+    for (const tile of [...document.querySelectorAll('.right-group-grid .tool-tile')]) {
+      tile.click();
+      await wait();
+      look('Settings > ' + tile.textContent);
+    }
+    tiles[0].click();
+    await wait();
+    return bad;
+  })()`);
+  check(failed.length === 0, 'every menu item and settings group opens', failed.join(', '));
+
+  // One key at a time, as a person types it.
+  const typed = await evaluate<any>(`(async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 40));
+    const store = window.__store;
+    const before = store.getState().settings;
+    const type = async (group, label, text) => {
+      const tile = [...document.querySelectorAll('.right-group-grid .tool-tile')].find((t) => t.textContent.trim() === group);
+      if (tile.getAttribute('aria-pressed') !== 'true') tile.click();
+      await wait();
+      const field = [...document.querySelectorAll('.right-group .field')].find((f) => f.querySelector('.field-label')?.textContent === label);
+      const box = field.querySelector('input');
+      box.focus();
+      window.__t.setValue(box, '');
+      await wait();
+      for (let i = 1; i <= text.length; i++) {
+        // A number box reports a half-typed "0." as empty; the letters stay in the box.
+        if (text[i - 1] !== '.') window.__t.setValue(box, text.slice(0, i));
+        await wait();
+      }
+      // A window in the background sends no blur event by itself.
+      box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      await wait();
+      return box.value;
+    };
+    const shown = [await type('Quality', 'Layer height', '0.2'), await type('Walls', 'Ironing speed', '15'), await type('Walls', 'Ironing speed', '2')];
+    const now = store.getState().settings;
+    const saved = [now.layerHeight, now.ironingSpeed];
+    store.getState().setSettings({ layerHeight: before.layerHeight, ironingSpeed: before.ironingSpeed });
+    return { shown, saved };
+  })()`);
+  check(
+    JSON.stringify(typed) === JSON.stringify({ shown: ['0.2', '15', '5'], saved: [0.2, 5] }),
+    'a typed setting is saved as typed, and the limit counts at the end',
+    JSON.stringify(typed),
+  );
+}
+
 async function run(): Promise<void> {
   buildFirst(root);
 
@@ -329,6 +399,8 @@ async function run(): Promise<void> {
     `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`,
   );
   check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
+
+  await checkPanels(evaluate);
 
   // 1. Slice a default box.
   const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {
@@ -1121,6 +1193,20 @@ async function run(): Promise<void> {
   );
   await evaluate(`window.__t.scrollTo('Filament spools')`);
   await shot('23-spools.png');
+
+  // 15f. Spoolman: the grams question shows in the window, and the server gets the number.
+  await evaluate(
+    `(() => { const s = window.__store.getState(); window.__store.setState({ printers: s.printers.map((p) => p.id === s.activePrinterId ? { ...p, spoolmanUrl: ${JSON.stringify(base)}, spoolmanSpoolId: '7' } : p) }); return s.refreshPrinterStatus(); })()`,
+  );
+  await poll(() => evaluate<boolean>(`!!window.__t.button('Use filament…')`), 5000);
+  await evaluate(`window.__t.click('Use filament…')`);
+  await sleep(150);
+  await evaluate(`window.__t.setValue(document.querySelector('.spoolman-use input'), '12,5')`);
+  await sleep(100);
+  await shot('24-spoolman-use.png');
+  await evaluate(`window.__t.click('Subtract')`);
+  await poll(async () => mock.spoolman.used.length === 1, 5000);
+  check(mock.spoolman.used[0] === 12.5, 'Use filament asks for the grams and sends them to Spoolman', JSON.stringify(mock.spoolman));
 
   // 16. Keychain storage check: tokens are not in localStorage, app shows no keychain error.
   const storage = await evaluate<any>(`(() => {

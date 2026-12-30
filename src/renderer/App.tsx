@@ -2,6 +2,7 @@ import { TopBar } from './components/TopBar';
 import { StatusBar } from './components/StatusBar';
 import { useEffect, useState } from 'react';
 import { useStore } from './store';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { SketchEditor } from './components/SketchEditor';
 import { Viewport } from './components/Viewport';
 import { LeftPanel } from './components/LeftPanel';
@@ -70,13 +71,23 @@ export default function App() {
       <TopBar setPrintOpen={setPrintOpen} setFarmOpen={setFarmOpen} />
 
       <div className="body">
-        <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
+        <ErrorBoundary name="The menu">
+          <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
+        </ErrorBoundary>
         <main className="stage">
           <Viewport />
-          {mode === 'model' && <TransformOverlay />}
+          {mode === 'model' && (
+            <ErrorBoundary name="The Move, Rotate and Scale bar">
+              <TransformOverlay />
+            </ErrorBoundary>
+          )}
           {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
           {mode === 'model' && <ToolBar />}
-          {mode === 'preview' && <PreviewPanel />}
+          {mode === 'preview' && (
+            <ErrorBoundary name="The preview panel">
+              <PreviewPanel />
+            </ErrorBoundary>
+          )}
           {busy && (
             <div className="busy-overlay">
               <div className="busy-card">
@@ -89,8 +100,14 @@ export default function App() {
             </div>
           )}
         </main>
-        <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
-        {sketching && <SketchEditor />}
+        <ErrorBoundary name="The slicer settings">
+          <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
+        </ErrorBoundary>
+        {sketching && (
+          <ErrorBoundary name="The sketch editor">
+            <SketchEditor />
+          </ErrorBoundary>
+        )}
       </div>
 
       {notice && (
@@ -102,8 +119,16 @@ export default function App() {
         </div>
       )}
 
-      {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
-      {farmOpen && <FarmDialog onClose={() => setFarmOpen(false)} />}
+      {printOpen && (
+        <ErrorBoundary name="The Print window">
+          <PrintDialog onClose={() => setPrintOpen(false)} />
+        </ErrorBoundary>
+      )}
+      {farmOpen && (
+        <ErrorBoundary name="The Farm window">
+          <FarmDialog onClose={() => setFarmOpen(false)} />
+        </ErrorBoundary>
+      )}
       <SlicerSetup />
       <RecoveryPrompt />
       <UpdatePrompt />

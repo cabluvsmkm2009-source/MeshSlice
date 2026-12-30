@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store';
+import { ErrorBoundary } from './ErrorBoundary';
 import { MenuGroupIcon } from './left-panel/controls';
 import { MENU_GROUPS, type MenuGroupId, type MenuItemId } from './left-panel/constants';
 import { FeatureSection } from './left-panel/FeatureSection';
@@ -122,29 +123,31 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         {openGroup === null && (
           <p className="muted small right-group-hint">Click a tile to open its items. Click the same tile again to close them.</p>
         )}
-        <PlatesSection active={openItem === 'plates'} />
-        <ObjectsSection active={openItem === 'objects'} />
-        <ShapeSection active={openItem === 'shape'} />
-        <PartsSection active={openItem === 'parts'} />
-        <CalibrationSection active={openItem === 'calibration'} />
-        {openItem === 'openscad' && <OpenScadSection />}
-        <TextSection active={openItem === 'text'} />
-        <SvgSection active={openItem === 'svg'} />
-        <SelectionSection active={openItem === 'selection'} />
-        <ToolsSection active={openItem === 'tools'} />
-        <EditModelSection active={openItem === 'edit-model'} />
-        <PreflightSection active={openItem === 'preflight'} />
-        <CompareSection active={openItem === 'compare'} />
-        <OutcomesSection active={openItem === 'fix-print'} />
-        {openItem === 'features' && <FeatureSection />}
-        <ObjectSettingsSection active={openItem === 'object-settings'} />
-        <HeightRangesSection active={openItem === 'height-ranges'} />
-        {openItem === 'cad' && <CadSection />}
-        {openItem === 'assembly' && <AssemblySection />}
-        {openItem === 'configs' && <ConfigsSection />}
-        {openItem === 'drawing' && <DrawingSection />}
-        {openItem === 'simulation' && <SimulationSection />}
-        {openItem === 'generative' && <GenerativeSection />}
+        <ErrorBoundary name="This panel" resetKey={openItem}>
+          <PlatesSection active={openItem === 'plates'} />
+          <ObjectsSection active={openItem === 'objects'} />
+          <ShapeSection active={openItem === 'shape'} />
+          <PartsSection active={openItem === 'parts'} />
+          <CalibrationSection active={openItem === 'calibration'} />
+          {openItem === 'openscad' && <OpenScadSection />}
+          <TextSection active={openItem === 'text'} />
+          <SvgSection active={openItem === 'svg'} />
+          <SelectionSection active={openItem === 'selection'} />
+          <ToolsSection active={openItem === 'tools'} />
+          <EditModelSection active={openItem === 'edit-model'} />
+          <PreflightSection active={openItem === 'preflight'} />
+          <CompareSection active={openItem === 'compare'} />
+          <OutcomesSection active={openItem === 'fix-print'} />
+          {openItem === 'features' && <FeatureSection />}
+          <ObjectSettingsSection active={openItem === 'object-settings'} />
+          <HeightRangesSection active={openItem === 'height-ranges'} />
+          {openItem === 'cad' && <CadSection />}
+          {openItem === 'assembly' && <AssemblySection />}
+          {openItem === 'configs' && <ConfigsSection />}
+          {openItem === 'drawing' && <DrawingSection />}
+          {openItem === 'simulation' && <SimulationSection />}
+          {openItem === 'generative' && <GenerativeSection />}
+        </ErrorBoundary>
       </div>
     </aside>
   );

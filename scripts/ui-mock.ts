@@ -66,6 +66,7 @@ export type MockState = {
   prusa: { state: string; file: string; progress: number; uploads: string[]; started: number };
   streamOk: boolean;
   missingStreamOk: boolean;
+  spoolman: { left: number; used: number[] };
 };
 
 /** Start the mock printer and camera server on a free local port. */
@@ -76,6 +77,7 @@ export function startUiMock() {
     prusa: { state: 'IDLE', file: '', progress: 0, uploads: [], started: 0 },
     streamOk: true,
     missingStreamOk: false,
+    spoolman: { left: 800, used: [] },
   };
 
   function liveStreamResponse(): Response {
@@ -115,6 +117,14 @@ export function startUiMock() {
     async fetch(req) {
       const url = new URL(req.url);
       const p = url.pathname;
+      if (p.startsWith('/api/v1/spool/7')) {
+        if (p.endsWith('/use')) {
+          const { use_weight } = (await req.json()) as { use_weight: number };
+          mock.spoolman.used.push(use_weight);
+          mock.spoolman.left -= use_weight;
+        }
+        return Response.json({ id: 7, remaining_weight: mock.spoolman.left, filament: { name: 'Test PLA', material: 'PLA' } });
+      }
       if (p === '/api/version') return Response.json({ text: '1.10.0', api: '0.9.0', server: 'mock' });
       if (p === '/api/job' && req.method === 'GET') {
         return Response.json({

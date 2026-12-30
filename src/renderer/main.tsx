@@ -4,6 +4,7 @@ import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { setKernel } from '../core/kernel';
 import { useStore } from './store';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles.css';
 
 async function boot(): Promise<void> {
@@ -14,7 +15,11 @@ async function boot(): Promise<void> {
   setKernel(wasm);
   // Debug / automation hook (used by the end-to-end check).
   (window as unknown as { __store: typeof useStore }).__store = useStore;
-  createRoot(rootEl).render(<App />);
+  createRoot(rootEl).render(
+    <ErrorBoundary name="MeshSlice Studio" whole>
+      <App />
+    </ErrorBoundary>,
+  );
 }
 
 boot().catch((err) => {

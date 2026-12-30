@@ -730,6 +730,10 @@ export interface MeshSliceApi {
   secretsDelete(id: string): Promise<void>;
   /** The page storage changed: write it to disk now, so a crash does not lose it. */
   stateStored(): void;
+  /** Ids of the queued jobs that were sent last, also when the app was killed right after. */
+  queueSent(): Promise<string[]>;
+  /** Write down on the disk that a queued job is about to be sent. */
+  queueSending(id: string): Promise<void>;
   /** Tell the main process what the tray indicator should show. */
   trayStatus(status: TrayStatus): void;
   /** Saved print outcomes for "Fix this print", newest first. */

@@ -8,10 +8,14 @@ import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { gcodeMachine, machineProblem } from '../core/machineMatch';
 import { gramsLeft } from '../core/spools';
+import { SENDING_CUT } from './store-stored';
 import { jobUid, labelMachine, type PrintHelpers } from './store-print-shared';
 
 /** True while a queued job is being sent, so two dispatches cannot start at once. */
 let dispatching = false;
+
+/** The look at the jobs that were sent before the app ended. No job starts by itself before it is done. */
+let sentChecked: Promise<void> | null = null;
 
 type QueueTargetState = Pick<AppState, 'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear' | 'clearing'>;
 
@@ -62,12 +66,26 @@ export function createQueueActions(
   const { set, get } = c;
   const { saveToLibrary, readGcode, deliver } = print;
 
+  /** A stored queue can still hold a job that was already on its way when the app was killed: mark it. */
+  function checkSentJobs(): Promise<void> {
+    sentChecked ??= (async () => {
+      if (typeof window === 'undefined' || typeof window.api?.queueSent !== 'function') return;
+      const sent = new Set(await window.api.queueSent().catch((): string[] => []));
+      if (!get().printQueue.some((q) => sent.has(q.id) && !q.error)) return;
+      set((st) => ({ printQueue: st.printQueue.map((q) => (sent.has(q.id) && !q.error ? { ...q, error: SENDING_CUT } : q)) }));
+    })();
+    return sentChecked;
+  }
+  // The store must exist before the first change.
+  queueMicrotask(() => void checkSentJobs());
+
   /**
    * Start one queued job now, or pick the next job that fits an idle printer.
    * No job starts on a printer whose bed is not confirmed clear. bedClearOn is the
    * printer whose bed the person confirmed for this one start. onlyOn picks a job for just that printer.
    */
   async function startQueuedJob(jobId?: string, bedClearOn?: string, onlyOn?: string): Promise<void> {
+    await checkSentJobs();
     if (dispatching) return;
     const st = get();
     if (st.printQueue.length === 0) return;
@@ -110,6 +128,16 @@ export function createQueueActions(
             q.id === job.id ? { ...q, error: 'The G-code file is no longer in the print library.' } : q,
           ),
           notice: { kind: 'error', text: `Cannot start "${job.fileName}": the G-code file is no longer in the print library.` },
+        }));
+        return;
+      }
+      try {
+        await window.api.queueSending?.(job.id);
+      } catch (err) {
+        const reason = `The job was not started, because MeshSlice Studio could not note it on the disk. ${err instanceof Error ? err.message : String(err)}`;
+        set((cur) => ({
+          printQueue: cur.printQueue.map((q) => (q.id === job.id ? { ...q, error: reason } : q)),
+          notice: { kind: 'error', text: reason },
         }));
         return;
       }

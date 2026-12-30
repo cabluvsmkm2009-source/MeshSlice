@@ -4,6 +4,7 @@
 // Run: bun run ui-check            (add -- --keep-shots, or -- --shots <dir>, to keep screenshots)
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -156,7 +157,7 @@ const HELPERS = `(() => {
     },
     section(title) {
       if (title === 'Controls') {
-        const d = document.querySelector('.farm-card.active details');
+        const d = document.querySelector('.farm-card.active details.controls');
         if (d) d.open = true;
         return d;
       }
@@ -280,7 +281,7 @@ const SECTION_OF: [RegExp, string][] = [
   [/farm-card|Refresh all/, 'Printers'],
   [/(section|rows|scrollTo)\('Queue|Add current plate|Clear queue/, 'Queue'],
   [/(section|rows|scrollTo)\('G-code library/, 'G-code library'],
-  [/(section|scrollTo)\('Phone view|phone-panel/, 'Phone'],
+  [/(section|scrollTo)\('Phone (view|alerts)|phone-panel|Send a test alert/, 'Phone'],
 ];
 
 /** Open the right section first, as a person would, then run the expression. */
@@ -1480,6 +1481,46 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.scrollTo('Phone view')`);
   await shot('20-farm-phone.png');
   await evaluate(`window.__store.setState({ phone: { on: false, links: [] } })`);
+
+  // Phone alerts go to a server on this computer in this check, never to ntfy.sh.
+  check(await evaluate<boolean>(`window.__store.getState().phoneAlerts?.on === false`), 'phone alerts are off by default');
+  const alerts: any[] = [];
+  const alertServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d));
+    req.on('end', () => {
+      alerts.push(JSON.parse(body));
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((done) => alertServer.listen(0, '127.0.0.1', done));
+  const alertUrl = `http://127.0.0.1:${(alertServer.address() as { port: number }).port}`;
+  try {
+    await evaluate(`window.__store.getState().setPhoneAlerts({ server: '${alertUrl}' })`);
+    await evaluate(`window.__store.getState().setPhoneAlerts({ on: true })`);
+    await sleep(150);
+    await evaluate(`window.__t.scrollTo('Phone alerts')`);
+    await shot('20b-farm-phone-alerts.png');
+    await evaluate(`window.__t.click('Send a test alert')`);
+    await poll(async () => alerts.length === 1, 4000);
+    await evaluate(`window.api.alertsSend({ kind: 'done', title: 'Print finished on Octo One', body: 'secret.gcode' })`);
+    await poll(async () => alerts.length === 2, 4000);
+    check(
+      alerts.length === 2 && alerts[0].message === 'Phone alerts work.' && !JSON.stringify(alerts[1]).includes('secret'),
+      'alerts reach the alert server without printer or file names',
+      JSON.stringify(alerts),
+    );
+  } finally {
+    await evaluate(`window.__store.getState().setPhoneAlerts({ on: false })`);
+    alertServer.close();
+  }
+  await evaluate(`[...document.querySelectorAll('.modal-tab')].find((t) => t.textContent.startsWith('Printers')).click()`);
+  await sleep(150);
+  await evaluate(`document.querySelector('.farm-card .care summary').click()`);
+  await sleep(100);
+  const careRows = await evaluate<number>(`document.querySelectorAll('.farm-card .care[open] .care-list li').length`);
+  check(careRows === 4, 'a printer card lists its maintenance', String(careRows));
+  await shot('20c-farm-care.png');
   await evaluate(`document.querySelector('[role="dialog"][aria-label="Print farm"] .modal-head .icon-btn').click()`);
   await sleep(250);
 

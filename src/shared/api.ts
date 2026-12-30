@@ -380,6 +380,23 @@ export interface FailureModelInfo {
   sizeBytes: number;
 }
 
+/** Something that happened at a printer, for an alert on the phone. */
+export interface PhoneAlert {
+  kind: 'done' | 'trouble';
+  title: string;
+  body: string;
+}
+
+export interface PhoneAlertSettings {
+  on: boolean;
+  /** ntfy server. */
+  server: string;
+  /** Private topic name. Anyone who knows it can read the alerts. */
+  topic: string;
+  /** Put printer names, file names and reasons in the alerts. */
+  details: boolean;
+}
+
 /** What the phone view shows. Sent by the window after every status check. */
 export interface PhoneSync {
   printers: PrinterConfig[];
@@ -676,6 +693,11 @@ export interface MeshSliceApi {
   /** Make a new private link. Phones with the old one lose access. */
   phoneNewLink(): Promise<PhoneInfo>;
   phoneSync(state: PhoneSync): void;
+  alertsInfo(): Promise<PhoneAlertSettings>;
+  alertsSet(patch: Partial<PhoneAlertSettings>): Promise<PhoneAlertSettings & { error?: string }>;
+  alertsTest(): Promise<PrinterActionResult>;
+  /** Send an alert to the phone. Does nothing while alerts are off. */
+  alertsSend(alert: PhoneAlert): void;
   /** Keep WebSocket push updates open for these Moonraker printers. */
   printerPushWatch(printers: PrinterConfig[]): void;
   /** One push event from a watched Moonraker printer. Returns a function that stops listening. */

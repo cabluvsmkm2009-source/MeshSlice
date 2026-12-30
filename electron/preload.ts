@@ -68,6 +68,10 @@ const api: MeshSliceApi = {
       ipcRenderer.removeListener('failure:progress', listener);
     };
   },
+  alertsInfo: () => ipcRenderer.invoke('alerts:info'),
+  alertsSet: (patch) => ipcRenderer.invoke('alerts:set', patch),
+  alertsTest: () => ipcRenderer.invoke('alerts:test'),
+  alertsSend: (alert) => ipcRenderer.send('alerts:send', alert),
   phoneInfo: () => ipcRenderer.invoke('phone:info'),
   phoneSet: (on) => ipcRenderer.invoke('phone:set', on),
   phoneNewLink: () => ipcRenderer.invoke('phone:newLink'),

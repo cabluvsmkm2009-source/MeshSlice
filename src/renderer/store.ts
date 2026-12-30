@@ -42,6 +42,7 @@ import { createFarmControlActions } from './store-farm-controls';
 import { createOutcomeActions } from './store-outcomes';
 import { createSpoolActions } from './store-spools';
 import { createFailureActions } from './store-failure';
+import { createCareActions } from './store-care';
 import { createPhoneActions, sendPhoneState } from './store-phone';
 import { createCadActions } from './store-cad';
 import { createEngineeringActions } from './store-engineering';
@@ -161,6 +162,8 @@ export const useStore = create<AppState>((set, get) => {
     failureModel: null,
     failureModelPart: null,
     phone: null,
+    phoneAlerts: null,
+    care: stored.care ?? {},
     printLibrary: [],
     printAlerts: {},
     printStatus: null,
@@ -260,6 +263,7 @@ export const useStore = create<AppState>((set, get) => {
     ...createSpoolActions(core),
     ...createFailureActions(core),
     ...createPhoneActions(core),
+    ...createCareActions(core),
     ...createCadActions(core),
     ...createEngineeringActions(core),
   };

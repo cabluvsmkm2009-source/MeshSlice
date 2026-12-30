@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { HistorySection } from './print/HistorySection';
 import { SpoolPanel } from './SpoolPanel';
+import { PhoneAlertsPanel } from './PhoneAlertsPanel';
 import { PhonePanel } from './PhonePanel';
 
 type FarmTab = 'printers' | 'queue' | 'library' | 'spools' | 'history' | 'stats' | 'phone';
@@ -51,7 +52,12 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
       {tab === 'spools' && <SpoolPanel printer={activePrinter} />}
       {tab === 'history' && <HistorySection />}
       {tab === 'stats' && <FarmStats />}
-      {tab === 'phone' && <PhonePanel />}
+      {tab === 'phone' && (
+        <>
+          <PhonePanel />
+          <PhoneAlertsPanel />
+        </>
+      )}
     </Modal>
   );
 }

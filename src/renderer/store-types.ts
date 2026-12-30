@@ -1,4 +1,6 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { PrinterCare } from '../core/maintenance';
+import type { PhoneAlertSettings } from '../shared/api';
 import type { Question } from './ask';
 import type { ResinJob } from './slice-plate';
 import type { Theme } from './theme';
@@ -412,6 +414,10 @@ export interface AppState {
   failureModelPart: number | null;
   /** Phone view; null until checked. */
   phone: PhoneInfo | null;
+  /** Alerts on the phone; null until they are loaded. */
+  phoneAlerts: PhoneAlertSettings | null;
+  /** Print hours and maintenance per printer id. */
+  care: Record<string, PrinterCare>;
   /** Saved G-code files in the local print library, newest first. */
   printLibrary: LibraryFile[];
   /** Built-in watchdog alerts by printer id. Empty when all checks pass. */
@@ -599,6 +605,10 @@ export interface AppState {
   setMode: (m: 'model' | 'preview') => void;
   setGizmoMode: (m: GizmoMode) => void;
   setTheme: (theme: Theme) => void;
+  setCare: (printerId: string, change: (care: PrinterCare) => PrinterCare) => void;
+  loadPhoneAlerts: () => Promise<void>;
+  setPhoneAlerts: (patch: Partial<PhoneAlertSettings>) => Promise<void>;
+  testPhoneAlert: () => Promise<void>;
   setGizmoSpeed: (v: number) => void;
   select: (id: string | null, additive?: boolean) => void;
   /** Select a group of objects from a box drag. additive toggles the given objects in the selection. */

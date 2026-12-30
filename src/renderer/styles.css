@@ -1074,6 +1074,7 @@ select {
 
 .field input[type="number"],
 .field input[type="text"],
+.care input,
 .field select {
   background: var(--field);
   border: 1px solid var(--border-2);
@@ -3381,4 +3382,44 @@ kbd {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.care-list {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.care-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.care-name {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+}
+
+.care-list input {
+  width: 72px;
+}
+
+.care .print-actions input {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.care-list .btn.small {
+  flex: none;
+}
+
+.care-due {
+  color: var(--warn);
+  font-weight: 600;
 }

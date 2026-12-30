@@ -1,4 +1,5 @@
 import { ask } from '../../ask';
+import { CareList } from './CareList';
 import { useStore } from '../../store';
 import { PrinterControls } from '../PrinterControls';
 import { KIND_LABEL } from '../PrinterExtras';
@@ -129,7 +130,8 @@ export function FarmPrinters() {
                   </button>
                 )}
               </div>
-              <details>
+              <CareList printer={p} />
+              <details className="controls">
                 <summary className="small">Controls</summary>
                 <PrinterControls printer={p} />
               </details>

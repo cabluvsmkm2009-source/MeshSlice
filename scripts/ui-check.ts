@@ -717,9 +717,12 @@ async function run(): Promise<void> {
   );
   check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
 
+  // Below 1200 px only one side panel is open, so these checks need a wider window than some CI computers have.
+  await resizeWindow(1440, 900);
   await checkPanels(evaluate);
   await checkSettings(evaluate);
   await checkEverydayUse(evaluate);
+  await resizeWindow(null);
 
   // 1. Slice a default box.
   const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {

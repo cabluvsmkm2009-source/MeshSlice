@@ -57,6 +57,10 @@ In the view, left-drag turns, right-drag pans and the wheel zooms.
 
 In a small window, the left menu closes while you look at the preview.
 
+When you close the window, the app asks what to do. **Send to taskbar** (on a Mac, **Keep in menu bar**) hides the window and keeps the app and your plate open. Click its icon by the clock or in the menu bar, or open the app again, to bring the window back. **Close** ends the app. With unsaved changes, the question says so.
+
+If you open the app again while its window is on screen, it asks if you want to close that window and open a new one.
+
 A tool turns on when you click it. Click it again, press Escape or pick another tool to stop it. Its settings show in the menu and in the bar at the bottom of the view.
 
 Press **?** to see all keys in the app. They rest while a window is open or you type.
@@ -200,7 +204,7 @@ Click **Print…** and add a printer. The window has four sections: **Print**, *
 
 Keys are kept in the keychain of your system, not in the project.
 
-**Watching a print.** The status updates every 4 seconds, also when the Print window is closed. Closing the main window hides it to the tray while a printer is watched. Open the app again, or click its icon in the tray, to bring the window back. You get a notice when a print ends, stops, stalls for 5 minutes, cools down by accident or loses its connection.
+**Watching a print.** The status updates every 4 seconds, also when the Print window is closed. To keep watching without the window, close it and choose **Send to taskbar** (on a Mac, **Keep in menu bar**). **Close** stops watching. You get a notice when a print ends, stops, stalls for 5 minutes, cools down by accident or loses its connection.
 
 **Controls.** You can set temperatures, fan and speed, move, home, calibrate, restart the firmware and use **Emergency stop**. Emergency stop acts at once, without a question. Moves and calibration are locked during a print. PrusaLink and Bambu Lab do not take these commands.
 

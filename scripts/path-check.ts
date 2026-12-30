@@ -36,6 +36,7 @@ function check(ok: boolean, label: string, detail: unknown = ''): void {
 
 let child: ChildProcess | null = null;
 let cdp: Awaited<ReturnType<typeof connectCdp>> | null = null;
+let cdpPort = 0;
 const crashes: string[] = [];
 const onEvent: CdpEvent = (method, params) => {
   if (method === 'Runtime.exceptionThrown') {
@@ -50,17 +51,22 @@ const evaluate = <T>(expr: string): Promise<T> => {
 const store = <T>(body: string): Promise<T> => evaluate<T>(`(async () => { const st = window.__store.getState(); ${body} })()`);
 const notice = () => store<string>(`return st.notice ? st.notice.kind + ': ' + st.notice.text : ''`);
 
+/** Record every question; answer it at once unless the check wants to read and click it (window.__holdAsk). */
+async function watchQuestions(): Promise<void> {
+  await evaluate(
+    `window.__asked = []; window.__holdAsk = false; window.__store.subscribe((s, prev) => { if (s.question && s.question !== prev.question) { window.__asked.push(s.question.title); if (!window.__holdAsk) setTimeout(() => s.question.answer(true), 0); } }); true`,
+  );
+}
+
 async function startApp(userData: string, extra: string[] = []): Promise<void> {
-  const port = await freePort();
-  child = spawn(await appProgram(), [...electronArgs(port, userData), ...extra], { cwd: root, stdio: 'ignore' });
-  cdp = await connectCdp(port, 90_000, onEvent);
+  cdpPort = await freePort();
+  child = spawn(await appProgram(), [...electronArgs(cdpPort, userData), ...extra], { cwd: root, stdio: 'ignore' });
+  cdp = await connectCdp(cdpPort, 90_000, onEvent);
   if (!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 60_000))) {
     throw new Error('The app window did not finish loading.');
   }
   await cdp.send('Runtime.enable');
-  await evaluate(
-    `window.__asked = []; window.__store.subscribe((s, prev) => { if (s.question && s.question !== prev.question) { window.__asked.push(s.question.title); setTimeout(() => s.question.answer(true), 0); } }); true`,
-  );
+  await watchQuestions();
 }
 
 /** End the app without any warning, as a crash or a power cut does. */
@@ -390,7 +396,7 @@ async function checkCrashWhileSending(userData: string): Promise<void> {
   check(machines.prusa.prints.length === 1, 'it does not start by itself');
 }
 
-/** The app is opened while it is still open, and hidden in the tray as the X does with a printer set up. */
+/** The X asks: close, or keep in the taskbar. Opened again, a hidden window comes back and one on screen asks if it should be replaced. */
 async function checkSecondCopy(tmp: string): Promise<void> {
   console.log('\nOpened a second time');
   const data = path.join(tmp, 'second');
@@ -400,27 +406,153 @@ async function checkSecondCopy(tmp: string): Promise<void> {
   const inspect = await freePort();
   await startApp(data, [`--inspect=${inspect}`]);
   const main = await connectCdp(inspect, 20_000, undefined, 'node');
-  const windows = () =>
-    main.evaluate<boolean[]>(
-      `(globalThis.process.mainModule ?? { require }).require('electron').BrowserWindow.getAllWindows().map((w) => w.isVisible())`,
+  const electron = `(globalThis.process.mainModule ?? { require }).require('electron')`;
+  const windows = () => main.evaluate<boolean[]>(`${electron}.BrowserWindow.getAllWindows().map((w) => w.isVisible())`);
+  const windowIds = () => main.evaluate<string>(`${electron}.BrowserWindow.getAllWindows().map((w) => w.webContents.id).join(',')`);
+  const closeWindow = () => main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].close(); true`);
+  const question = () =>
+    evaluate<{ title: string; text: string; buttons: string[] } | null>(
+      `(() => { const q = window.__store.getState().question; if (!q || !document.querySelector('.question-card')) return null; return { title: q.title, text: q.text, buttons: [...document.querySelectorAll('.question-card button')].map((b) => b.textContent.trim()) }; })()`,
     );
+  const click = (label: string) =>
+    evaluate<boolean>(
+      `(() => { const b = [...document.querySelectorAll('.question-card button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`,
+    );
+  const launchSecond = async () => {
+    const second = spawn(await appProgram(), electronArgs(await freePort(), data), { cwd: root, stdio: 'ignore' });
+    const ended = await poll(async () => second.exitCode !== null, 30_000);
+    if (!ended) second.kill('SIGKILL');
+    return !!ended;
+  };
+  const KEEP = process.platform === 'darwin' ? 'Keep in menu bar' : 'Send to taskbar';
+  const OPEN_NEW = 'Close it and open a new one';
+  const REOPEN_TITLE = 'MeshSlice Studio is already open';
   try {
     await store(`st.finishSetup('builtin')`);
     await store(
       `st.savePrinter(${JSON.stringify({ id: 'octo', name: 'kept printer', kind: 'octoprint', url: sims.octo.url, apiKey: 'test', model: MODELS.octo })})`,
     );
     await sleep(500);
-    await main.evaluate(
-      `(globalThis.process.mainModule ?? { require }).require('electron').BrowserWindow.getAllWindows()[0].close(); true`,
-    );
-    check(!!(await poll(async () => (await windows()).join() === 'false', 5000)), 'closing the window hides it', await windows());
 
-    const second = spawn(await appProgram(), electronArgs(await freePort(), data), { cwd: root, stdio: 'ignore' });
-    const ended = await poll(async () => second.exitCode !== null, 30_000);
-    if (!ended) second.kill('SIGKILL');
-    check(!!ended, 'a second copy closes by itself');
+    // The X asks: close, or send to the taskbar. With unsaved work it says so and offers Close without saving too.
+    await evaluate(`window.__holdAsk = true; window.api.setDirty(true); true`);
+    await sleep(200);
+    // Two clicks on the X: the answer must count for the question that is on screen.
+    await closeWindow();
+    await poll(question, 10_000);
+    await closeWindow();
+    await sleep(500);
+    const dirtyAsk = await poll(question, 10_000);
+    check(!!dirtyAsk && dirtyAsk.title === 'Close MeshSlice Studio?', 'closing the window with unsaved work asks', dirtyAsk);
+    check(
+      !!dirtyAsk && ['Cancel', 'Close without saving', KEEP].every((label) => dirtyAsk.buttons.includes(label)),
+      `the close question offers Cancel, Close without saving and ${KEEP}`,
+      dirtyAsk?.buttons,
+    );
+    check(!!dirtyAsk && dirtyAsk.text.includes('unsaved changes'), 'the close question names the unsaved changes', dirtyAsk?.text);
+    check(await click('Cancel'), 'Cancel works', await question());
+    check(!!(await poll(async () => (await windows()).join() === 'true', 5000)), 'Cancel keeps the window open', await windows());
+
+    // With unsaved work, the taskbar keeps the window and its page.
+    await closeWindow();
+    await poll(question, 10_000);
+    await closeWindow();
+    await sleep(500);
+    check(await click(KEEP), `${KEEP} can be picked with unsaved work, after two clicks on the X`);
+    check(
+      !!(await poll(async () => (await windows()).join() === 'false', 5000)),
+      'unsaved work stays in the hidden window',
+      await windows(),
+    );
+    await main.evaluate(`${electron}.BrowserWindow.getAllWindows()[0].show(); true`);
+
+    // Changed while the question is open: Close must not drop work that the question did not name.
+    await evaluate(`window.api.setDirty(false); true`);
+    await sleep(200);
+    await closeWindow();
+    await poll(question, 10_000);
+    await evaluate(`window.api.setDirty(true); true`);
+    await sleep(200);
+    await click('Close');
+    const late = await poll(async () => ((await question())?.text.includes('unsaved changes') ? question() : null), 5000);
+    check(!!late, 'a change made while the question is open is asked about', await question());
+    await click('Cancel');
+
+    // Saved and clean: the X asks about close or the taskbar.
+    await evaluate(`window.api.setDirty(false); window.__store.setState({ dirty: false }); true`);
+    await sleep(200);
+    await closeWindow();
+    const closeAsk = await poll(question, 10_000);
+    check(!!closeAsk && closeAsk.title === 'Close MeshSlice Studio?', 'closing the clean window asks: close, or keep it', closeAsk);
+    check(
+      !!closeAsk && ['Cancel', 'Close', KEEP].every((label) => closeAsk.buttons.includes(label)),
+      `the close question offers Cancel, Close and ${KEEP}`,
+      closeAsk?.buttons,
+    );
+    check(await click(KEEP), `the button ${KEEP} works`, await question());
+    check(!!(await poll(async () => (await windows()).join() === 'false', 5000)), 'it sends the window to the taskbar', await windows());
+
+    // Opened again while hidden: the window only comes back.
+    check(await launchSecond(), 'a second copy closes by itself');
     check(!!(await poll(async () => (await windows()).join() === 'true', 5000)), 'the window that was hidden comes back', await windows());
+    await sleep(1000);
+    check((await question()) === null, 'it comes back without a question', await question());
+
+    // Opened again while on screen: it asks if the window should be replaced.
+    check(await launchSecond(), 'another copy closes by itself');
+    const reopenAsk = await poll(question, 10_000);
+    check(!!reopenAsk && reopenAsk.title === REOPEN_TITLE, 'the app says it is already open', reopenAsk);
+    check(
+      !!reopenAsk && reopenAsk.text.includes('close the previous window') && reopenAsk.buttons.includes('Keep the open window'),
+      'it asks whether to close the previous window',
+      reopenAsk,
+    );
+    const firstId = await windowIds();
+    check(await click('Keep the open window'), 'Keep the open window works', await question());
+    await sleep(300);
+    check((await windows()).join() === 'true' && (await windowIds()) === firstId, 'the open window stays', {
+      windows: await windows(),
+      ids: await windowIds(),
+    });
+
+    // Opened again, answer yes: the old window closes and a new one opens.
+    check(await launchSecond(), 'one more copy closes by itself');
+    const askAgain = await poll(question, 10_000);
+    check(!!askAgain && askAgain.title === REOPEN_TITLE, 'the app asks again', askAgain);
+    await evaluate(
+      `[...document.querySelectorAll('.question-card button')].find((x) => x.textContent.trim() === ${JSON.stringify(OPEN_NEW)})?.click(); true`,
+    ).catch(() => undefined);
+    const replaced = await poll(async () => {
+      const ids = await windowIds().catch(() => '');
+      const seen = await windows().catch(() => [] as boolean[]);
+      return ids !== firstId && ids !== '' && seen.join() === 'true';
+    }, 20_000);
+    check(!!replaced, 'the old window closes and a new one opens', {
+      ids: await windowIds().catch(() => 'gone'),
+      windows: await windows().catch(() => []),
+    });
+    cdp?.close();
+    cdp = await connectCdp(cdpPort, 30_000, onEvent);
+    if (!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 30_000))) {
+      throw new Error('The new window did not finish loading.');
+    }
+    await cdp.send('Runtime.enable');
+    await watchQuestions();
+    check((await names()).join() === 'kept printer', 'the new window has the saved printer', await names());
+    check((await windows()).length === 1, 'only one window is open', await windows());
+    await sleep(3000);
     check(!(await asked()).includes(LOST), 'no warning while the settings are saved', await asked());
+
+    // Close in the close question ends the app.
+    await evaluate(`window.__holdAsk = true; true`);
+    await closeWindow();
+    const finalAsk = await poll(question, 10_000);
+    check(!!finalAsk && finalAsk.title === 'Close MeshSlice Studio?', 'closing the window asks again', finalAsk);
+    main.close(); // An app with a debugger attached waits for it before it ends.
+    await evaluate(
+      `[...document.querySelectorAll('.question-card button')].find((x) => x.textContent.trim() === 'Close')?.click(); true`,
+    ).catch(() => undefined);
+    check(!!(await poll(async () => child?.exitCode !== null, 15_000)), 'Close ends the app');
   } finally {
     main.close();
   }

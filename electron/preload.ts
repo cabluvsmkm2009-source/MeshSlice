@@ -16,6 +16,14 @@ ipcRenderer.on('menu:action', (_e, action: MenuAction) => {
   else pendingMenuAction = action;
 });
 
+// The app can be opened again before the page has mounted.
+let secondCb: (() => void) | null = null;
+let pendingSecond = false;
+ipcRenderer.on('app:second-instance', () => {
+  if (secondCb) secondCb();
+  else pendingSecond = true;
+});
+
 const api: MeshSliceApi = {
   openModels: () => ipcRenderer.invoke('dialog:openModels'),
   pathOfFile: (file) => webUtils.getPathForFile(file),
@@ -152,13 +160,24 @@ const api: MeshSliceApi = {
   openProjectPath: (filePath) => ipcRenderer.invoke('project:openPath', filePath),
   setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
   onAskClose: (cb) => {
-    const listener = () => cb();
+    const listener = (_e: unknown, kind: unknown, id: number) => cb(kind === 'window' || kind === 'dirty-window' ? kind : 'dirty', id);
     ipcRenderer.on('app:ask-close', listener);
     return () => {
       ipcRenderer.removeListener('app:ask-close', listener);
     };
   },
-  answerClose: (answer) => ipcRenderer.send('app:answer-close', answer),
+  answerClose: (answer, id) => ipcRenderer.send('app:answer-close', answer, id),
+  onSecondInstance: (cb) => {
+    secondCb = cb;
+    if (pendingSecond) {
+      pendingSecond = false;
+      cb();
+    }
+    return () => {
+      if (secondCb === cb) secondCb = null;
+    };
+  },
+  answerSecondInstance: (openNew) => ipcRenderer.send('app:answer-second-instance', openNew),
 };
 
 contextBridge.exposeInMainWorld('api', api);

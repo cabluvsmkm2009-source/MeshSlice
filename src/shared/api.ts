@@ -796,10 +796,18 @@ export interface MeshSliceApi {
   openProjectPath(filePath: string): Promise<OpenedProject>;
   /** Tell the main window that the plate has unsaved changes. */
   setDirty(dirty: boolean): void;
-  /** The window is about to close with unsaved work: the page asks the user and answers. */
-  onAskClose(cb: () => void): () => void;
-  /** "asking" while the question is on screen, then the answer. */
-  answerClose(answer: 'asking' | 'close' | 'stay'): void;
+  /**
+   * The window is about to close: the page asks the user and answers.
+   * 'dirty' = quit or reopen with unsaved work (close without saving, or stay).
+   * 'window' = the X was clicked: close, or send to the taskbar? 'dirty-window' = the same, with unsaved work.
+   */
+  onAskClose(cb: (kind: 'dirty' | 'window' | 'dirty-window', id: number) => void): () => void;
+  /** "asking" while the question is on screen, then the answer. id says which question it belongs to. */
+  answerClose(answer: 'asking' | 'close' | 'stay' | 'taskbar', id: number): void;
+  /** The app was opened again while this window was on screen: ask whether to replace this window. */
+  onSecondInstance(cb: () => void): () => void;
+  /** True: close this window and open a new one. False: keep this window. */
+  answerSecondInstance(openNew: boolean): void;
 }
 
 declare global {

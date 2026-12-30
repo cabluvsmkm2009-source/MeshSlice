@@ -5,7 +5,7 @@ import { parseRecoveryText, recoveryTimeText } from '../shared/recovery';
 import { addRecent } from './persist';
 import type { AppState } from './store-types';
 import { readProject } from './mesh-client';
-import { clearRecoveryCopy, currentProjectBytes } from './recovery';
+import { clearRecoveryCopy, currentProjectBytes, projectChanged } from './recovery';
 import type { StoreApi } from './store-core';
 import { ipcMessage } from './store-helpers';
 
@@ -33,13 +33,19 @@ export function createProjectActions(
         const saved = await window.api.saveProject(st.projectName, text);
         if (!saved) return;
         const base = saved.replace(/^.*[\\/]/, '').replace(/\.(meshslice|json)$/i, '');
+        // The file holds the project as it was when the save began. An edit since then is still unsaved work.
+        const cur = get();
+        const edited = projectChanged(cur, st);
         set({
-          projectName: base,
-          dirty: false,
-          recentProjects: addRecent(st.recentProjects, saved),
-          notice: { kind: 'info', text: `Saved project: ${saved}` },
+          projectName: cur.projectName === st.projectName ? base : cur.projectName,
+          dirty: edited && cur.dirty,
+          recentProjects: addRecent(cur.recentProjects, saved),
+          notice: {
+            kind: 'info',
+            text: `Saved project: ${saved}${edited && cur.dirty ? '. What you changed during the save is not in the file. Save again to keep it.' : ''}`,
+          },
         });
-        clearRecoveryCopy();
+        if (!edited) clearRecoveryCopy();
       } catch (err) {
         set({ notice: { kind: 'error', text: `The project was not saved. ${ipcMessage(err)}` } });
       }

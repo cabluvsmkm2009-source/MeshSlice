@@ -9,7 +9,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appProgram, buildFirst, connectCdp, electronArgs, freePort, poll, sleep, stopElectron, type CdpEvent } from './cdp';
+import { resolveElectron } from './electron-path';
+import { PACKAGED_APP, appProgram, buildFirst, connectCdp, electronArgs, freePort, poll, sleep, stopElectron, type CdpEvent } from './cdp';
 import { startHttpSim, type HttpSim } from '../tests/sim/http-sim';
 import { writeFileSafe } from '../electron/safe-write';
 import { SimMachine } from '../tests/sim/machine';
@@ -49,15 +50,17 @@ const evaluate = <T>(expr: string): Promise<T> => {
 const store = <T>(body: string): Promise<T> => evaluate<T>(`(async () => { const st = window.__store.getState(); ${body} })()`);
 const notice = () => store<string>(`return st.notice ? st.notice.kind + ': ' + st.notice.text : ''`);
 
-async function startApp(userData: string): Promise<void> {
+async function startApp(userData: string, extra: string[] = []): Promise<void> {
   const port = await freePort();
-  child = spawn(await appProgram(), electronArgs(port, userData), { cwd: root, stdio: 'ignore' });
+  child = spawn(await appProgram(), [...electronArgs(port, userData), ...extra], { cwd: root, stdio: 'ignore' });
   cdp = await connectCdp(port, 90_000, onEvent);
   if (!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 60_000))) {
     throw new Error('The app window did not finish loading.');
   }
   await cdp.send('Runtime.enable');
-  await evaluate(`window.__store.subscribe((s) => s.question && setTimeout(() => s.question.answer(true), 0)); true`);
+  await evaluate(
+    `window.__asked = []; window.__store.subscribe((s, prev) => { if (s.question && s.question !== prev.question) { window.__asked.push(s.question.title); setTimeout(() => s.question.answer(true), 0); } }); true`,
+  );
 }
 
 /** End the app without any warning, as a crash or a power cut does. */
@@ -376,6 +379,68 @@ async function checkCrashWhileSending(userData: string): Promise<void> {
   check(machines.prusa.prints.length === 1, 'it does not start by itself');
 }
 
+/** The app is opened while it is still open, and hidden in the tray as the X does with a printer set up. */
+async function checkSecondCopy(tmp: string): Promise<void> {
+  console.log('\nOpened a second time');
+  const data = path.join(tmp, 'second');
+  const LOST = 'Your settings are not being saved';
+  const asked = () => evaluate<string[]>(`window.__asked`);
+  const names = () => store<string[]>(`return st.printers.map((p) => p.name)`);
+  const inspect = await freePort();
+  await startApp(data, [`--inspect=${inspect}`]);
+  const main = await connectCdp(inspect, 20_000, undefined, 'node');
+  const windows = () =>
+    main.evaluate<boolean[]>(
+      `(globalThis.process.mainModule ?? { require }).require('electron').BrowserWindow.getAllWindows().map((w) => w.isVisible())`,
+    );
+  try {
+    await store(`st.finishSetup('builtin')`);
+    await store(
+      `st.savePrinter(${JSON.stringify({ id: 'octo', name: 'kept printer', kind: 'octoprint', url: sims.octo.url, apiKey: 'test', model: MODELS.octo })})`,
+    );
+    await sleep(500);
+    await main.evaluate(
+      `(globalThis.process.mainModule ?? { require }).require('electron').BrowserWindow.getAllWindows()[0].close(); true`,
+    );
+    check(!!(await poll(async () => (await windows()).join() === 'false', 5000)), 'closing the window hides it', await windows());
+
+    const second = spawn(await appProgram(), electronArgs(await freePort(), data), { cwd: root, stdio: 'ignore' });
+    const ended = await poll(async () => second.exitCode !== null, 30_000);
+    if (!ended) second.kill('SIGKILL');
+    check(!!ended, 'a second copy closes by itself');
+    check(!!(await poll(async () => (await windows()).join() === 'true', 5000)), 'the window that was hidden comes back', await windows());
+    check(!(await asked()).includes(LOST), 'no warning while the settings are saved', await asked());
+  } finally {
+    main.close();
+  }
+  await killApp();
+
+  // An older version that is still open does not know the rule of one copy.
+  const program = PACKAGED_APP ? await resolveElectron() : await appProgram();
+  const args = electronArgs(await freePort(), data).filter((a) => a !== '.');
+  const holder = spawn(program, [path.join(root, 'scripts/storage-holder.cjs'), ...args], {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let said = '';
+  holder.stdout?.on('data', (d: Buffer) => (said += d.toString()));
+  try {
+    check(!!(await poll(async () => said.includes('holding'), 30_000)), 'an older copy holds the settings', said);
+    await startApp(data);
+    const warned = await poll(async () => (await asked()).includes(LOST), 40_000);
+    check(!!warned, 'the app says that it cannot save the settings', { asked: await asked(), printers: await names() });
+    await killApp();
+  } finally {
+    await stopElectron(holder);
+  }
+  await sleep(500);
+  await startApp(data);
+  check((await names()).join() === 'kept printer', 'the printer is back after the older copy is closed', await names());
+  await sleep(3000);
+  check(!(await asked()).includes(LOST), 'and the warning is gone', await asked());
+  await killApp();
+}
+
 /** The app data folder on a disk that is full. macOS only: it uses a small disk image. */
 async function checkFullDisk(tmp: string): Promise<void> {
   if (process.platform !== 'darwin') return console.log('\nFull disk: skipped, it needs macOS disk images');
@@ -458,6 +523,7 @@ try {
   await checkFaults(userData);
   await checkCrashWhileSending(userData);
   await killApp();
+  await checkSecondCopy(tmp);
   await checkFullDisk(tmp);
   check(crashes.length === 0, 'no errors inside the app window', crashes.join(' | ').slice(0, 800));
 } catch (err) {

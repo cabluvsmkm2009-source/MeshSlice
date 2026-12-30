@@ -21,6 +21,12 @@ export async function sentJobs(folder: string): Promise<string[]> {
   }
 }
 
+/** Take a job off the list: it was held back before it was sent. */
+export async function forgetSentJob(folder: string, id: unknown): Promise<void> {
+  const list = await sentJobs(folder);
+  if (list.some((x) => x === id)) await writeFileSafe(path.join(folder, FILE), JSON.stringify(list.filter((x) => x !== id)));
+}
+
 /** Write down that a job is about to be sent. It is on the disk when this returns. */
 export async function rememberSentJob(folder: string, id: unknown): Promise<void> {
   if (!isId(id)) throw new Error('The queued job has no id.');

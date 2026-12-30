@@ -408,6 +408,8 @@ export interface AppState {
   activePrinterId: string;
   /** Last status of every configured printer, for the print farm dashboard. */
   printerStatuses: Record<string, PrinterStatus>;
+  /** Printers that were busy at their last answer, or got a job since. A check without an answer does not change it. */
+  seenBusy: Record<string, boolean>;
   /** Jobs waiting in the print queue. */
   printQueue: QueueJob[];
   /** Queued job on its way to a printer: it left the queue and is not in the history yet. */

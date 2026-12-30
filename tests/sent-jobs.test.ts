@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { rememberSentJob, sentJobs } from '../electron/sent-jobs';
+import { forgetSentJob, rememberSentJob, sentJobs } from '../electron/sent-jobs';
 
 describe('jobs that were sent to a printer', () => {
   const dirs: string[] = [];
@@ -26,6 +26,15 @@ describe('jobs that were sent to a printer', () => {
     const list = await sentJobs(dir);
     expect(list.length).toBe(50);
     expect(list.at(-1)).toBe('job59');
+  });
+
+  test('a job that was held back is taken off the list', async () => {
+    const dir = await folder();
+    await rememberSentJob(dir, 'a');
+    await rememberSentJob(dir, 'b');
+    await forgetSentJob(dir, 'a');
+    await forgetSentJob(dir, 'unknown');
+    expect(await sentJobs(dir)).toEqual(['b']);
   });
 
   test('a damaged list is ignored, and a job without an id is refused', async () => {

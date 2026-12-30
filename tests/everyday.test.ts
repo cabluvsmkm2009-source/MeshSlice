@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { busyPrinters, hasEmergencyStop } from '../src/renderer/print-status';
+import { hasEmergencyStop, possiblyBusyPrinters } from '../src/renderer/print-status';
 import { settingMatches } from '../src/renderer/settings-search';
 import { SHORTCUTS } from '../src/renderer/shortcut-list';
 import { isTheme, themeColors } from '../src/renderer/theme';
@@ -33,12 +33,17 @@ describe('emergency stop', () => {
   ];
 
   test('every printer that works now is on the list, watched or not', () => {
-    const busy = busyPrinters(printers, {
-      a: status('printing'),
-      b: status('paused'),
-      c: status('idle'),
-      d: status('idle', true),
-      e: status('offline', true),
+    const busy = possiblyBusyPrinters({
+      printers,
+      seenBusy: {},
+      clearing: {},
+      printerStatuses: {
+        a: status('printing'),
+        b: status('paused'),
+        c: status('idle'),
+        d: status('idle', true),
+        e: status('offline', true),
+      },
     });
     expect(busy.map((p) => p.id)).toEqual(['a', 'b', 'd']);
   });

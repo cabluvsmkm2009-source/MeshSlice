@@ -9,7 +9,7 @@ import type { StoreApi } from './store-core';
 import { gcodeMachine, machineProblem } from '../core/machineMatch';
 import { gramsLeft } from '../core/spools';
 import { SENDING_CUT } from './store-stored';
-import { jobUid, labelMachine, type PrintHelpers } from './store-print-shared';
+import { jobUid, type PrintHelpers } from './store-print-shared';
 
 /** True while a queued job is being sent, so two dispatches cannot start at once. */
 let dispatching = false;
@@ -118,7 +118,25 @@ export function createQueueActions(
     }
     if (!pick) return;
 
-    const { job, printer } = pick;
+    const { job } = pick;
+    /** The printer, when the job may still go to it. Reading the file and noting the job take a moment, and a person can change their mind. */
+    const stillOn = (): PrinterConfig | null => {
+      const cur = get();
+      if (!cur.printQueue.some((q) => q.id === job.id)) return null;
+      if (!jobId && st.autoDispatch && !cur.autoDispatch) return null;
+      const target = queueStartTarget(cur, { ...job, printerId: pick.printer.id });
+      if (!target.printer) {
+        if (jobId) set({ notice: { kind: 'error', text: target.error } });
+        return null;
+      }
+      const clear = bedClearOn === target.printer.id || confirmedBedIds(cur.bedClear, Date.now()).includes(target.printer.id);
+      if (!clear && jobId) {
+        set({
+          notice: { kind: 'error', text: `The bed of ${target.printer.name} is no longer marked clear. The queued job was not started.` },
+        });
+      }
+      return clear ? target.printer : null;
+    };
     dispatching = true;
     try {
       const gcode = await readGcode(job.fileId);
@@ -131,6 +149,7 @@ export function createQueueActions(
         }));
         return;
       }
+      if (!stillOn()) return;
       try {
         await window.api.queueSending?.(job.id);
       } catch (err) {
@@ -139,6 +158,12 @@ export function createQueueActions(
           printQueue: cur.printQueue.map((q) => (q.id === job.id ? { ...q, error: reason } : q)),
           notice: { kind: 'error', text: reason },
         }));
+        return;
+      }
+      // Nothing may wait between this last look and the upload.
+      const printer = stillOn();
+      if (!printer) {
+        await window.api.queueNotSent?.(job.id).catch(() => undefined);
         return;
       }
       // Remove the job before the upload so a poll cannot start it a second time.
@@ -189,7 +214,7 @@ export function createQueueActions(
   return {
     enqueueCurrent: async (printerId = '') => {
       const st = get();
-      const gcode = st.gcode && labelMachine(st, st.gcode);
+      const gcode = st.gcode;
       if (!gcode) {
         set({ notice: { kind: 'error', text: 'Slice the plate first. Then add the G-code to the print queue.' } });
         return;

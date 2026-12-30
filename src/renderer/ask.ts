@@ -8,6 +8,8 @@ export interface Question {
   action: string;
   /** For something that stops a print or cannot be undone. */
   danger?: boolean;
+  /** Something to know, not to choose: only one button. */
+  info?: boolean;
   answer: (yes: boolean) => void;
 }
 

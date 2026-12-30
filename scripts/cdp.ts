@@ -82,19 +82,19 @@ type EvalReply = {
 
 export type CdpEvent = (method: string, params: Record<string, any>) => void;
 
-async function findPage(port: number): Promise<string | undefined> {
+async function findPage(port: number, type = 'page'): Promise<string | undefined> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/json`);
     const targets = (await res.json()) as Array<{ type?: string; url?: string; webSocketDebuggerUrl?: string }>;
-    return targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !t.url?.startsWith('devtools:'))?.webSocketDebuggerUrl;
+    return targets.find((t) => t.type === type && t.webSocketDebuggerUrl && !t.url?.startsWith('devtools:'))?.webSocketDebuggerUrl;
   } catch {
     return undefined; // The app is not ready to answer yet.
   }
 }
 
-/** Join the first app page over the DevTools protocol. Optional onEvent gets non-reply events. */
-export async function connectCdp(port: number, timeoutMs: number, onEvent?: CdpEvent) {
-  const wsUrl = await poll(() => findPage(port), timeoutMs);
+/** Join the first app page over the DevTools protocol, or the main process (type 'node') when it runs with --inspect. Optional onEvent gets non-reply events. */
+export async function connectCdp(port: number, timeoutMs: number, onEvent?: CdpEvent, type: 'page' | 'node' = 'page') {
+  const wsUrl = await poll(() => findPage(port, type), timeoutMs);
   if (!wsUrl) throw new Error(`The app did not open a window in ${timeoutMs / 1000} s.`);
 
   const ws = new WebSocket(wsUrl);
@@ -132,7 +132,12 @@ export async function connectCdp(port: number, timeoutMs: number, onEvent?: CdpE
     });
 
   const evaluate = async <T>(expression: string): Promise<T> => {
-    const reply = (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })) as EvalReply;
+    const reply = (await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      ...(type === 'node' ? { includeCommandLineAPI: true } : {}),
+    })) as EvalReply;
     if (reply.exceptionDetails) {
       const text = reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text ?? 'Script error';
       throw new Error(`App script failed: ${text}`);

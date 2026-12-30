@@ -6,6 +6,7 @@ import { keepBedClear } from '../core/farmQueue';
 import { isOtherFile } from '../core/machineMatch';
 import { evaluateWatchdog, newWatchdogState, type WatchdogState } from '../core/printWatchdog';
 import { gramsUsed, takeFromSpool } from '../core/spools';
+import { isBusy } from './print-status';
 import { beginClearing, runClearing } from './store-clearing';
 import { countPrintTime } from './store-care';
 import type { StoreApi } from './store-core';
@@ -118,6 +119,8 @@ async function handleStatus(
     noteEnd(c.get(), look, look.ended);
     countPrintTime(c, printer, printedMs(look));
   }
+  // Emergency stop must not wait for a camera or Spoolman. A busy status starts nothing, so it can go in at once.
+  if (isBusy(status)) c.set((st) => statusPatch(st, printer.id, status));
   await takeFrame(c, look);
 
   let failed: JobContext | null = null;
@@ -312,6 +315,16 @@ async function takeFilament(c: StoreApi, look: Look, job: PrintJob, ended: Ended
   }
 }
 
+/** The last answer of a printer, unless it was removed meanwhile. */
+function statusPatch(st: AppState, id: string, status: PrinterStatus): Partial<AppState> {
+  if (!st.printers.some((p) => p.id === id)) return {};
+  return {
+    printerStatuses: { ...st.printerStatuses, [id]: status },
+    ...(status.state === 'offline' ? {} : { seenBusy: { ...st.seenBusy, [id]: isBusy(status) } }),
+    ...(st.activePrinterId === id ? { printStatus: status } : {}),
+  };
+}
+
 /** Write one look into the store. Everything is read again here, because other printers and prints go on meanwhile. */
 function storeLook(c: StoreApi, look: Look): void {
   const { status, changed, notice } = look;
@@ -324,8 +337,7 @@ function storeLook(c: StoreApi, look: Look): void {
     const { [id]: _clear, ...bedClear } = st.bedClear;
     return {
       ...history,
-      printerStatuses: { ...st.printerStatuses, [id]: status },
-      ...(st.activePrinterId === id ? { printStatus: status } : {}),
+      ...statusPatch(st, id, status),
       printAlerts: look.alert ? { ...printAlerts, [id]: look.alert } : printAlerts,
       bedClear: { ...bedClear, ...keepBedClear(_clear === undefined ? {} : { [id]: _clear }, { [id]: status }, look.now) },
       ...(notice ? { notice } : {}),

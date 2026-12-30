@@ -1,5 +1,7 @@
 // Store actions for slicing: the current plate, or every plate of the project.
 import { filamentGrams, formatDuration } from '../core/printInfo';
+import { stampMachine } from '../core/machineMatch';
+import { allPrinterPresets } from '../core/presets';
 import { resinSummary } from '../core/resin';
 import { resinPlate, sliceErrorText, slicePlate } from './slice-plate';
 import { SIM_OFF, type AppState, type PlateRecord, type PlateSlice } from './store-types';
@@ -41,6 +43,11 @@ export function showSlice(s: PlateSlice): Partial<AppState> {
   };
 }
 
+/** Name of the printer that a plate is sliced for. Empty when nothing names it. */
+function machineOf(st: Pick<AppState, 'printerPreset' | 'userPrinterPresets'>, settings: PlateRecord['settings']): string {
+  return settings.printerName || allPrinterPresets(st.userPrinterPresets).find((p) => p.id === st.printerPreset)?.label || '';
+}
+
 export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'sliceAllPlates'> {
   const { set, get } = c;
 
@@ -64,8 +71,11 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'sl
       const notes = [`Resin job ready: ${resinSummary(resinJob.stats)}. Open Resin and click Save resin job (.zip).`];
       return { ...base, resinJob, gcode: null, preview: null, stats: null, source: null, warnings: [], grams: null, notes };
     }
+    // Read before the slice: the printer can be changed while it runs, and the file is not for that one.
+    const machine = machineOf(get(), settings);
     const res = await slicePlate(plate.objects, settings);
-    return { ...base, ...res, resinJob: null, grams: filamentGrams(res.gcode, res.stats, settings.filamentDiameter) };
+    const gcode = stampMachine(res.gcode, machine);
+    return { ...base, ...res, gcode, resinJob: null, grams: filamentGrams(gcode, res.stats, settings.filamentDiameter) };
   };
 
   return {

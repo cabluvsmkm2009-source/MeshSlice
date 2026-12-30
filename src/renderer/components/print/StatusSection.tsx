@@ -3,6 +3,7 @@ import { formatDuration } from '../../../core/printInfo';
 import type { PrinterConfig } from '../../../shared/api';
 import { useStore } from '../../store';
 import { FailureNoteBox } from '../FailureNoteBox';
+import { SpoolmanUse } from '../SpoolmanUse';
 
 const STATE_LABEL: Record<string, string> = {
   idle: 'Idle',
@@ -72,14 +73,7 @@ function ObicoBox() {
 
 function SpoolmanBox() {
   const spoolman = useStore((s) => s.printStatus?.spoolman);
-  const spoolmanUse = useStore((s) => s.spoolmanUse);
   if (!spoolman) return null;
-
-  const onUseFilament = () => {
-    const text = window.prompt('How many grams of filament did you use from this spool?', '');
-    if (text === null || text.trim() === '') return;
-    void spoolmanUse(Number(text.trim().replace(',', '.')));
-  };
 
   return (
     <div className="spoolman-box">
@@ -97,9 +91,7 @@ function SpoolmanBox() {
           <span className="muted small">
             {spoolman.remainingWeight !== null ? `${spoolman.remainingWeight.toFixed(1)} g left` : 'Weight unknown'}
           </span>
-          <button className="btn small" onClick={onUseFilament} title="Subtract filament you used from the linked Spoolman spool">
-            Use filament…
-          </button>
+          <SpoolmanUse key={spoolman.spoolId} />
         </div>
       )}
     </div>

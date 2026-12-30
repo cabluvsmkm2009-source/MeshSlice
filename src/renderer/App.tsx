@@ -2,6 +2,7 @@ import { TopBar } from './components/TopBar';
 import { StatusBar } from './components/StatusBar';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { SketchEditor } from './components/SketchEditor';
 import { Viewport } from './components/Viewport';
 import { LeftPanel } from './components/LeftPanel';
@@ -66,8 +67,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), notice.kind === 'error' ? 9000 : 6000);
+    // An error stays until the user closes it.
+    if (!notice || notice.kind === 'error') return;
+    const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
   }, [notice, setNotice]);
 
@@ -106,11 +108,17 @@ export default function App() {
       <TopBar setPrintOpen={setPrintOpen} setFarmOpen={setFarmOpen} />
 
       <div className="body">
-        <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
+        <ErrorBoundary name="The menu">
+          <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
+        </ErrorBoundary>
         <div className="stage-wrap">
           <main className="stage">
             <Viewport />
-            {mode === 'model' && <TransformOverlay />}
+            {mode === 'model' && (
+              <ErrorBoundary name="The Move, Rotate and Scale bar">
+                <TransformOverlay />
+              </ErrorBoundary>
+            )}
             {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
             {mode === 'model' && <ToolBar />}
             {busy && (
@@ -125,14 +133,32 @@ export default function App() {
               </div>
             )}
           </main>
-          {mode === 'preview' && <PreviewPanel />}
+          {mode === 'preview' && (
+            <ErrorBoundary name="The preview panel">
+              <PreviewPanel />
+            </ErrorBoundary>
+          )}
         </div>
-        <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
-        {sketching && <SketchEditor />}
+        <ErrorBoundary name="The slicer settings">
+          <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
+        </ErrorBoundary>
+        {sketching && (
+          <ErrorBoundary name="The sketch editor">
+            <SketchEditor />
+          </ErrorBoundary>
+        )}
       </div>
 
-      {printOpen && <PrintDialog onClose={() => setPrintOpen(false)} />}
-      {farmOpen && <FarmDialog onClose={() => setFarmOpen(false)} />}
+      {printOpen && (
+        <ErrorBoundary name="The Print window">
+          <PrintDialog onClose={() => setPrintOpen(false)} />
+        </ErrorBoundary>
+      )}
+      {farmOpen && (
+        <ErrorBoundary name="The Farm window">
+          <FarmDialog onClose={() => setFarmOpen(false)} />
+        </ErrorBoundary>
+      )}
       <SlicerSetup />
       <RecoveryPrompt />
       <UpdatePrompt />

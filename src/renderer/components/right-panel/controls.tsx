@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from '../../store';
+import { NumberInput } from '../NumberInput';
 import { SLICER_NAMES, slicerPercent } from '../../../shared/slicer';
 import { settingMatches } from '../../settings-search';
 import type { ExternalEngine } from '../../../core/types';
@@ -33,21 +34,7 @@ export function Num(props: {
     <label className="field">
       <span className="field-label">{label}</span>
       <span className="field-input">
-        <input
-          type="number"
-          value={value}
-          min={min}
-          max={max}
-          step={step ?? 1}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            if (!Number.isFinite(v)) return;
-            let clamped = v;
-            if (min !== undefined) clamped = Math.max(min, clamped);
-            if (max !== undefined) clamped = Math.min(max, clamped);
-            onChange(clamped);
-          }}
-        />
+        <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} />
         {unit && <span className="unit">{unit}</span>}
       </span>
     </label>

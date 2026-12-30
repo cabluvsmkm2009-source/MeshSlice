@@ -16,7 +16,7 @@ export function EmergencyStop() {
   const stop = (printer: PrinterConfig) => {
     setOpen(false);
     if (hasEmergencyStop(printer)) {
-      if (!window.confirm(`EMERGENCY STOP on ${printer.name}? This stops the printer now.`)) return;
+      // No question first: every second counts.
       void printerControl({ type: 'emergency-stop' }, printer.id);
     } else {
       // These printers take no emergency stop over the network. Cancel is the fastest stop they offer.

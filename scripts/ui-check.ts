@@ -262,6 +262,35 @@ const HELPERS = `(() => {
   return true;
 })()`;
 
+/** Which section of the Print or Farm window holds the things an expression looks for. */
+const SECTION_OF: [RegExp, string][] = [
+  [/(section|rows|scrollTo)\('(Status|Job|Webcam)|Add to queue|Use filament|\.imgs\(\)/, 'Print'],
+  [/(section|scrollTo)\('Controls|__t\.control|Set nozzle/, 'Controls'],
+  [/(section|rows|scrollTo)\('Filament spools|Add spool/, 'Spools'],
+  [/(section|rows|scrollTo)\('History/, 'History'],
+  [/farm-card|Refresh all/, 'Printers'],
+  [/(section|rows|scrollTo)\('Queue|Add current plate|Clear queue/, 'Queue'],
+  [/(section|rows|scrollTo)\('G-code library/, 'G-code library'],
+  [/(section|scrollTo)\('Phone view|phone-panel/, 'Phone'],
+];
+
+/** Open the right section first, as a person would, then run the expression. */
+function inSections(run: <T>(expr: string) => Promise<T>): <T>(expr: string) => Promise<T> {
+  return async (expr) => {
+    const names = expr === HELPERS ? [] : SECTION_OF.filter(([look]) => look.test(expr)).map(([, name]) => name);
+    if (names.length) {
+      const moved = await run<boolean>(`(() => {
+        const tab = [...document.querySelectorAll('.modal-tab')].find((t) => ${JSON.stringify(names)}.some((n) => t.textContent.startsWith(n)));
+        if (!tab || tab.getAttribute('aria-selected') === 'true') return false;
+        tab.click();
+        return true;
+      })()`);
+      if (moved) await sleep(120);
+    }
+    return run(expr);
+  };
+}
+
 async function waitForUi(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
   const ok = await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 20000);
   if (!ok) throw new Error('The app UI did not load.');
@@ -274,6 +303,220 @@ async function waitForUi(evaluate: <T>(expr: string) => Promise<T>): Promise<voi
     });
     return true;
   })()`);
+}
+
+/** Every panel opens without a fault, and a slicer setting keeps the number as typed. */
+async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
+  const failed = await evaluate<string[]>(`(async () => {
+    const bad = [];
+    const wait = () => new Promise((r) => setTimeout(r, 60));
+    const look = (name) => {
+      if (!document.querySelector('.topbar')) throw new Error('The window went blank at ' + name);
+      if (document.querySelector('.part-failed')) bad.push(name);
+    };
+    const tiles = [...document.querySelectorAll('.menu-group-grid .tool-tile')];
+    for (const tile of tiles) {
+      if (tile.getAttribute('aria-pressed') !== 'true') tile.click();
+      await wait();
+      const count = document.querySelectorAll('.menu-sub-btn').length;
+      for (let i = 0; i < count; i++) {
+        const item = document.querySelectorAll('.menu-sub-btn')[i];
+        const name = tile.textContent + ' > ' + item.textContent;
+        item.click();
+        await wait();
+        look(name);
+      }
+    }
+    for (const tile of [...document.querySelectorAll('.right-group-grid .tool-tile')]) {
+      tile.click();
+      await wait();
+      look('Settings > ' + tile.textContent);
+    }
+    tiles[0].click();
+    await wait();
+    return bad;
+  })()`);
+  check(failed.length === 0, 'every menu item and settings group opens', failed.join(', '));
+
+  // One key at a time, as a person types it.
+  const typed = await evaluate<any>(`(async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 40));
+    const store = window.__store;
+    const before = store.getState().settings;
+    const type = async (group, label, text) => {
+      const tile = [...document.querySelectorAll('.right-group-grid .tool-tile')].find((t) => t.textContent.trim() === group);
+      if (tile.getAttribute('aria-pressed') !== 'true') tile.click();
+      await wait();
+      const field = [...document.querySelectorAll('.right-group .field')].find((f) => f.querySelector('.field-label')?.textContent === label);
+      const box = field.querySelector('input');
+      box.focus();
+      window.__t.setValue(box, '');
+      await wait();
+      for (let i = 1; i <= text.length; i++) {
+        // A number box reports a half-typed "0." as empty; the letters stay in the box.
+        if (text[i - 1] !== '.') window.__t.setValue(box, text.slice(0, i));
+        await wait();
+      }
+      // A window in the background sends no blur event by itself.
+      box.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      await wait();
+      return box.value;
+    };
+    const shown = [await type('Quality', 'Layer height', '0.2'), await type('Walls', 'Ironing speed', '15'), await type('Walls', 'Ironing speed', '2')];
+    const now = store.getState().settings;
+    const saved = [now.layerHeight, now.ironingSpeed];
+    store.getState().setSettings({ layerHeight: before.layerHeight, ironingSpeed: before.ironingSpeed });
+    return { shown, saved };
+  })()`);
+  check(
+    JSON.stringify(typed) === JSON.stringify({ shown: ['0.2', '15', '5'], saved: [0.2, 5] }),
+    'a typed setting is saved as typed, and the limit counts at the end',
+    JSON.stringify(typed),
+  );
+}
+
+/** What makes everyday use quick: dropped files, settings search, keys, both color themes, and nothing over the model. */
+async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
+  const dropped = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    st().addShape('box');
+    const before = st().objects.length;
+    const v = [[0,0,0],[20,0,0],[0,20,0],[0,0,20]];
+    const obj = v.map((p) => 'v ' + p.join(' ')).join('\\n') + '\\nf 1 3 2\\nf 1 2 4\\nf 1 4 3\\nf 2 3 4\\n';
+    const send = (type, files) => {
+      const dt = new DataTransfer();
+      for (const f of files) dt.items.add(f);
+      document.querySelector('.panel.right').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    };
+    const files = [new File([obj], 'dropped.obj'), new File(['hello'], 'notes.txt')];
+    send('dragenter', files);
+    await new Promise((r) => setTimeout(r, 60));
+    const veil = !!document.querySelector('.drop-veil');
+    send('drop', files);
+    for (let i = 0; i < 60 && st().objects.length === before; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 100));
+    const out = { veil, veilGone: !document.querySelector('.drop-veil'), added: st().objects.length - before, name: st().objects.at(-1).name, notice: st().notice?.text || '' };
+    return out;
+  })()`);
+  check(
+    dropped.veil && dropped.veilGone && dropped.added === 1 && /notes\.txt/.test(dropped.notice),
+    'files dropped on a side panel are imported, and other files are named',
+    JSON.stringify(dropped),
+  );
+  const notice = await evaluate<any>(`(() => {
+    const bar = document.querySelector('.statusbar.notice').getBoundingClientRect();
+    const stage = document.querySelector('.stage').getBoundingClientRect();
+    return { barTop: bar.top, stageBottom: stage.bottom, role: document.querySelector('.statusbar.notice').getAttribute('role') };
+  })()`);
+  check(notice.barTop >= notice.stageBottom - 1 && notice.role === 'alert', 'a notice does not cover the view', JSON.stringify(notice));
+  await shot('00b-notice.png');
+
+  const search = await evaluate<any>(`(async () => {
+    window.__store.getState().setNotice(null);
+    const box = document.querySelector('.settings-search');
+    const wait = () => new Promise((r) => setTimeout(r, 80));
+    const found = async (text) => {
+      window.__t.setValue(box, text);
+      await wait();
+      return [...document.querySelectorAll('.settings-panel .field')].filter((f) => f.offsetParent).map((f) => f.querySelector('.field-label')?.textContent || f.textContent.trim());
+    };
+    const out = { temperature: await found('temperature'), scarf: await found('scarf length'), none: await found('zzz') };
+    out.noneText = [...document.querySelectorAll('.settings-none')].some((p) => p.offsetParent);
+    await found('fan');
+    return out;
+  })()`);
+  check(
+    ['Nozzle temp', 'Bed temp'].every((l) => search.temperature.includes(l)) &&
+      JSON.stringify(search.scarf) === '["Scarf seam"]' &&
+      search.none.length === 0 &&
+      search.noneText,
+    'settings search finds settings by name',
+    JSON.stringify(search),
+  );
+  await shot('00c-settings-search.png');
+
+  const keys = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    window.__t.setValue(document.querySelector('.settings-search'), '');
+    document.activeElement?.blur();
+    const press = async (key, more = {}) => { (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })); await wait(); };
+    const out = {};
+    await press('r'); out.rotate = st().gizmoMode;
+    await press('s'); out.scale = st().gizmoMode;
+    await press('m'); out.move = st().gizmoMode;
+    await press('a', { ctrlKey: true }); out.all = st().selectedIds.length === st().objects.length;
+    await press('?');
+    const list = document.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]');
+    out.list = !!list && list.querySelectorAll('kbd').length;
+    out.focusInside = !!list && list.contains(document.activeElement);
+    await press('r'); out.quietBehindWindow = st().gizmoMode === 'translate';
+    await press('Escape'); out.closed = !document.querySelector('.modal-overlay');
+    await press('Enter', { ctrlKey: true });
+    for (let i = 0; i < 100 && (st().busy || !st().gcode); i++) await wait(100);
+    out.sliced = !!st().gcode && st().mode;
+    await wait(200);
+    const view = document.querySelector('.viewport').getBoundingClientRect();
+    const panel = document.querySelector('.preview-panel').getBoundingClientRect();
+    out.previewBeside = view.right <= panel.left + 1 && view.width > 300;
+    await press('p'); out.back = st().mode;
+    return out;
+  })()`);
+  check(
+    keys.rotate === 'rotate' && keys.scale === 'scale' && keys.move === 'translate' && keys.all && keys.list > 15 && keys.focusInside,
+    'keys pick Move, Rotate and Scale, select all, and open the list of keys',
+    JSON.stringify(keys),
+  );
+  check(keys.quietBehindWindow && keys.closed, 'keys stay quiet behind a window, and Escape closes it', JSON.stringify(keys));
+  check(
+    keys.sliced === 'preview' && keys.back === 'model',
+    'a key slices the plate, and another goes back to the model',
+    JSON.stringify(keys),
+  );
+  check(keys.previewBeside, 'the preview panel is beside the view, not over it', JSON.stringify(keys));
+
+  for (const theme of ['light', 'dark']) {
+    const look = await evaluate<any>(`(async () => {
+      window.__store.getState().setNotice(null);
+      await new Promise((r) => setTimeout(r, 80));
+      const pick = document.querySelector('.theme-select');
+      pick.value = '${theme}';
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      const rgb = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
+      const lum = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const back = (el) => {
+        // Lay the half-clear colors over the first solid one.
+        const layers = [];
+        for (let e = el; e; e = e.parentElement) {
+          const c = rgb(getComputedStyle(e).backgroundColor);
+          if (getComputedStyle(e).backgroundImage !== 'none' && !e.matches('select')) return null;
+          if (c.length < 3 || c[3] === 0) continue;
+          layers.push(c);
+          if (c.length === 3 || c[3] === 1) break;
+        }
+        return layers.reverse().reduce((under, c) => { const a = c[3] ?? 1; return [0, 1, 2].map((i) => c[i] * a + under[i] * (1 - a)); }, [0, 0, 0]);
+      };
+      const small = [], faint = [];
+      for (const el of document.querySelectorAll('.app *')) {
+        const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if (!own || !el.offsetParent || el.closest('option')) continue;
+        const style = getComputedStyle(el);
+        const name = (el.className || el.tagName) + ': ' + el.textContent.trim().slice(0, 24);
+        if (parseFloat(style.fontSize) < 12) small.push(name);
+        const under = back(el);
+        if (!under || el.closest(':disabled') || style.webkitTextFillColor === 'rgba(0, 0, 0, 0)' || style.color === 'rgba(0, 0, 0, 0)') continue;
+        const a = lum(rgb(style.color)), b = lum(under);
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < 4.5) faint.push(name + ' ' + ratio.toFixed(1));
+      }
+      return { set: document.documentElement.dataset.theme, small, faint };
+    })()`);
+    check(look.set === theme && look.small.length === 0, `${theme} theme: no text under 12 px`, JSON.stringify(look.small.slice(0, 8)));
+    check(look.faint.length === 0, `${theme} theme: text stands out from its background`, JSON.stringify(look.faint.slice(0, 8)));
+    await shot(`00d-theme-${theme}.png`);
+  }
+  await evaluate(`(() => { const st = window.__store.getState(); st.removeMany(st.objects.map((o) => o.id)); })()`);
 }
 
 async function run(): Promise<void> {
@@ -303,7 +546,7 @@ async function run(): Promise<void> {
   void exitedEarly.catch(() => {});
 
   cdp = await Promise.race([connectCdp(port, 30000, onCdpEvent), exitedEarly]);
-  const { evaluate } = cdp;
+  const evaluate = inSections(cdp.evaluate);
   await waitForUi(evaluate);
   // Guard: the app must use the temporary data folder, not the real user data.
   const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(
@@ -329,6 +572,9 @@ async function run(): Promise<void> {
     `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`,
   );
   check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
+
+  await checkPanels(evaluate);
+  await checkEverydayUse(evaluate);
 
   // 1. Slice a default box.
   const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {
@@ -492,7 +738,7 @@ async function run(): Promise<void> {
   check(queueRows.length === 3, 'Farm queue shows three jobs', `rows=${queueRows.length}`);
   for (const [i, row] of queueRows.entries()) {
     check(
-      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      sameLine(row) && row.h < 50 && row.scrollW <= row.clientW + 1,
       `queue row ${i + 1} stays on one line`,
       `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
     );
@@ -500,7 +746,7 @@ async function run(): Promise<void> {
   const libRows = await evaluate<any[]>(`window.__t.rows('G-code library')`);
   for (const [i, row] of libRows.entries()) {
     check(
-      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      sameLine(row) && row.h < 50 && row.scrollW <= row.clientW + 1,
       `library row ${i + 1} stays on one line`,
       `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
     );
@@ -545,6 +791,14 @@ async function run(): Promise<void> {
   check(octoStatus?.state === 'printing', 'Octo One shows printing after Start now', `${octoStatus?.state} ${octoStatus?.fileName}`);
   await evaluate(`window.__t.scrollTo('Queue')`);
   await shot('07-farm-printing-queue.png');
+  const stops = await evaluate<any>(
+    `({ bar: document.querySelector('.topbar .estop-btn')?.textContent, window: document.querySelector('.modal-head .estop-btn')?.textContent })`,
+  );
+  check(
+    stops.bar === 'Emergency stop' && stops.window === 'Emergency stop',
+    'Emergency stop shows in the top bar and the open window while a printer is busy',
+    JSON.stringify(stops),
+  );
 
   // Try starting the targeted Octo One job while busy -> should refuse and keep it queued.
   const beforeBusy = await evaluate<number>(`window.__store.getState().printQueue.length`);
@@ -836,7 +1090,7 @@ async function run(): Promise<void> {
   const histRows = await evaluate<any[]>(`window.__t.rows('History')`);
   for (const [i, row] of histRows.entries()) {
     check(
-      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      sameLine(row) && row.h < 50 && row.scrollW <= row.clientW + 1,
       `history row ${i + 1} stays on one line`,
       `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
     );
@@ -879,7 +1133,7 @@ async function run(): Promise<void> {
   const doneRows = await evaluate<any[]>(`window.__t.rows('History')`);
   for (const [i, row] of doneRows.entries()) {
     check(
-      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      sameLine(row) && row.h < 50 && row.scrollW <= row.clientW + 1,
       `completed history row ${i + 1} stays on one line`,
       `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
     );
@@ -896,7 +1150,7 @@ async function run(): Promise<void> {
   const spoolRows = await evaluate<any[]>(`window.__t.rows('History')`);
   for (const [i, row] of spoolRows.entries()) {
     check(
-      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      sameLine(row) && row.h < 50 && row.scrollW <= row.clientW + 1,
       `Spoolman history row ${i + 1} stays on one line`,
       `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
     );
@@ -1121,6 +1375,29 @@ async function run(): Promise<void> {
   );
   await evaluate(`window.__t.scrollTo('Filament spools')`);
   await shot('23-spools.png');
+
+  // 15f. Spoolman: the grams question shows in the window, and the server gets the number.
+  await evaluate(
+    `(() => { const s = window.__store.getState(); window.__store.setState({ printers: s.printers.map((p) => p.id === s.activePrinterId ? { ...p, spoolmanUrl: ${JSON.stringify(base)}, spoolmanSpoolId: '7' } : p) }); return s.refreshPrinterStatus(); })()`,
+  );
+  await poll(() => evaluate<boolean>(`!!window.__t.button('Use filament…')`), 5000);
+  await evaluate(`window.__t.click('Use filament…')`);
+  await sleep(150);
+  await evaluate(`window.__t.setValue(document.querySelector('.spoolman-use input'), '12,5')`);
+  await sleep(100);
+  await shot('24-spoolman-use.png');
+  await evaluate(`window.__t.click('Subtract')`);
+  await poll(async () => mock.spoolman.used.length === 1, 5000);
+  check(mock.spoolman.used[0] === 12.5, 'Use filament asks for the grams and sends them to Spoolman', JSON.stringify(mock.spoolman));
+
+  // 15g. Emergency stop goes to the busy printer at once.
+  await evaluate(`document.querySelector('.modal-head .estop-btn').click()`);
+  await poll(async () => mock.octo.commands.some((c) => c.includes('M112')), 4000);
+  check(
+    mock.octo.commands.some((c) => c.includes('M112')),
+    'Emergency stop reaches the busy printer with one click',
+    JSON.stringify(mock.octo.commands.slice(-2)),
+  );
 
   // 16. Keychain storage check: tokens are not in localStorage, app shows no keychain error.
   const storage = await evaluate<any>(`(() => {

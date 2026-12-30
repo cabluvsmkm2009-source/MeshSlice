@@ -1,3 +1,4 @@
+import { NumberInput } from '../NumberInput';
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { formatDuration } from '../../../core/printInfo';
@@ -124,14 +125,7 @@ export function CompareSection({ active }: { active: boolean }) {
       <label className="field">
         <span className="field-label">Alternate layer height (mm)</span>
         <span className="field-input">
-          <input
-            type="number"
-            min={0.04}
-            max={1}
-            step={0.02}
-            value={layerHeight}
-            onChange={(e) => setLayerHeight(Math.max(0.04, Math.min(1, Number(e.target.value) || 0.04)))}
-          />
+          <NumberInput min={0.04} max={1} step={0.02} value={layerHeight} onChange={setLayerHeight} />
         </span>
       </label>
       <label className="field">

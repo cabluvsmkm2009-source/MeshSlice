@@ -15,6 +15,7 @@ jobs:
       - name: Install Linux smoke and package tools
         run: sudo apt-get update && sudo apt-get install -y xvfb zip unzip p7zip-full
       - run: bun install --frozen-lockfile
+      - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
       - run: bun run build

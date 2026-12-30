@@ -1,18 +1,40 @@
 // Store actions for the preview: layers, print simulation, and opening and comparing G-code files.
 import type { SliceStats } from '../core/slicer';
-import { compareSlices } from '../core/compare';
+import { compareSlices, type CompareResult, type CompareRow } from '../core/compare';
+import { filamentGrams } from '../core/printInfo';
+import { sanitizeSettings } from '../core/project';
 import type { PrintSettings } from '../core/types';
 import type { ParsedGcode } from '../core/parseGcode';
 import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
-import { checkPlate } from '../core/plate';
 import { readGcode } from './gcode-client';
-import { worldFuzzyPaint, worldManifold, worldPaint, worldSeamPaint, worldSupportPaint } from './scene';
-import { SIM_OFF, type AppState } from './store-types';
+import { thinWalls } from './mesh-client';
+import { plateSolids, printableSolids, sliceErrorText, slicePlate } from './slice-plate';
+import { SIM_OFF, type AppState, type SceneObject } from './store-types';
 import type { StoreApi } from './store-core';
 
 /** Time line of a preview scaled to the time estimate when there is one. */
 function timelineOf(preview: ParsedGcode | null, stats: SliceStats | null) {
   return preview ? getPrintTimeline(preview, stats?.timeSec) : null;
+}
+
+/** One side of a comparison, from the program that also makes the print file. */
+async function externalRow(label: string, objects: SceneObject[], settings: PrintSettings): Promise<CompareRow> {
+  try {
+    const res = await slicePlate(objects, settings);
+    return {
+      label,
+      settings,
+      ok: true,
+      stats: res.stats,
+      grams: filamentGrams(res.gcode, res.stats, settings.filamentDiameter),
+      gcodeBytes: res.gcode.length,
+      segments: res.preview.segCount,
+      warnings: [...res.warnings, ...(await thinWalls(plateSolids(objects).objs, settings).catch(() => []))],
+    };
+  } catch (err) {
+    const error = await sliceErrorText(err, objects, settings);
+    return { label, settings, ok: false, error, stats: null, grams: null, gcodeBytes: 0, segments: 0, warnings: [] };
+  }
 }
 
 export function createPreviewActions(
@@ -43,30 +65,16 @@ export function createPreviewActions(
       set({ busy: true, busyText: 'Comparing slices…', notice: null });
       await new Promise((r) => setTimeout(r, 40));
       try {
-        const visible = get().objects.filter((o) => o.visible);
-        const modelObjects = visible.filter((o) => !o.blocker);
-        const objs = modelObjects.map((o) => ({
-          id: o.id,
-          name: o.name,
-          manifold: worldManifold(o),
-          settings: o.settings,
-          heightRanges: o.heightRanges,
-          color: o.color,
-          paint: worldPaint(o),
-          supportPaint: worldSupportPaint(o),
-          seamPaint: worldSeamPaint(o),
-          fuzzyPaint: worldFuzzyPaint(o),
-          ...(o.negative ? { negative: true } : {}),
-          ...(o.modifier ? { modifier: true } : {}),
-          ...(o.hostId ? { hostId: o.hostId } : {}),
-        }));
-        const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
-        const printable = objs.filter((o) => !o.negative && !o.modifier);
-        if (printable.length === 0) throw new Error('The plate is empty. Add or import a model first.');
-        const settings = get().settings;
-        const issues = checkPlate(printable, settings.bedX, settings.bedY, settings.bedZ);
-        if (issues.length) throw new Error(issues.map((i) => i.text).join(' '));
-        const result = compareSlices(objs, blockers, settings, patch, label);
+        const { objects, settings } = get();
+        const { objs, blockers } = plateSolids(objects);
+        printableSolids(objs, settings);
+        const result: CompareResult =
+          settings.engine === 'builtin'
+            ? compareSlices(objs, blockers, settings, patch, label)
+            : {
+                left: await externalRow('Current', objects, settings),
+                right: await externalRow(label, objects, sanitizeSettings({ ...settings, ...patch })),
+              };
         set({ sliceCompare: result, busy: false, busyText: '' });
       } catch (err) {
         set({

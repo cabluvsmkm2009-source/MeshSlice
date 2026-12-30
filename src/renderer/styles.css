@@ -3189,3 +3189,20 @@ kbd {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Time and filament of every plate */
+.plate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.plate-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}

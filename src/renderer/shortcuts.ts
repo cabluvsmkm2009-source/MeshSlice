@@ -50,6 +50,8 @@ export function useMenuActions(open: WindowActions): void {
         void st.exportModelObj();
       } else if (action === 'export-selected') {
         void st.exportSelectedFiles();
+      } else if (action === 'export-all-plates') {
+        void st.exportAllPlates();
       } else if (action === 'export-gcode') {
         void st.exportGcode();
       }

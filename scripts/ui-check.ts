@@ -475,6 +475,26 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
   );
   check(keys.previewBeside, 'the preview panel is beside the view, not over it', JSON.stringify(keys));
 
+  const plates = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    st().addPlate(); st().addShape('cylinder');
+    st().addPlate(); st().addShape('box');
+    await wait();
+    window.__t.click('Slice all plates');
+    for (let i = 0; i < 100 && (i < 2 || st().busy); i++) await wait(100);
+    const rows = [...document.querySelectorAll('.plate-list li')].map((r) => r.textContent);
+    const out = { rows, notice: st().notice?.text };
+    while (st().otherPlates.length) st().deletePlate(st().activePlateId);
+    st().setNotice(null);
+    return out;
+  })()`);
+  check(
+    plates.rows.length === 3 && plates.rows.every((r: string) => / g$/.test(r)) && /^Sliced 3 of 3/.test(plates.notice),
+    'one click slices three plates',
+    JSON.stringify(plates),
+  );
+
   for (const theme of ['light', 'dark']) {
     const look = await evaluate<any>(`(async () => {
       window.__store.getState().setNotice(null);

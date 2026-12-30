@@ -522,7 +522,8 @@ export type MenuAction =
   | 'export-obj'
   | 'export-step'
   | 'export-selected'
-  | 'export-gcode';
+  | 'export-gcode'
+  | 'export-all-plates';
 
 export interface UpdateDownloadResult {
   ok: boolean;

@@ -5,6 +5,7 @@ import { exportSettingsText } from '../core/profile';
 import { worldManifold, worldPaint, worldSupportPaint } from './scene';
 import type { AppState, SceneObject } from './store-types';
 import { exportName, ipcMessage, pickExportModels } from './store-helpers';
+import { allPlates, plateSliceOf } from './store-slice';
 import type { StoreApi } from './store-core';
 
 export function createExportActions(
@@ -16,6 +17,7 @@ export function createExportActions(
   | 'exportSelectedFiles'
   | 'exportModelStl'
   | 'exportGcode'
+  | 'exportAllPlates'
   | 'exportResinJob'
   | 'exportSettingsProfile'
 > {
@@ -103,6 +105,29 @@ export function createExportActions(
       if (!gcode) return;
       const saved = await window.api.saveGcode('model.gcode', gcode);
       if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}` } });
+    },
+
+    exportAllPlates: async () => {
+      if (!(await get().sliceAllPlates())) return;
+      const st = get();
+      const used = new Set<string>();
+      const files = allPlates(st).flatMap((p) => {
+        const s = plateSliceOf(st.plateSlices, p);
+        if (!s) return [];
+        const ext = s.resinJob ? 'zip' : 'gcode';
+        const stem = safeExportBaseName(`${st.projectName || 'project'}-${p.name.trim() || 'Plate'}`);
+        // Two plates can have the same name.
+        let name = stem;
+        for (let n = 2; used.has(name.toLowerCase()); n++) name = `${stem}-${n}`;
+        used.add(name.toLowerCase());
+        return [{ name: `${name}.${ext}`, data: s.resinJob?.zip ?? new TextEncoder().encode(s.gcode ?? '') }];
+      });
+      try {
+        const res = await window.api.saveFiles('plates', files);
+        if (res) set({ notice: { kind: 'info', text: `Saved ${res.count} plate${res.count === 1 ? '' : 's'} to ${res.folder}` } });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: ipcMessage(err) || 'Export failed.' } });
+      }
     },
 
     exportResinJob: async () => {

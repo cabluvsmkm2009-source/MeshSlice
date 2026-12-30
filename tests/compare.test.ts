@@ -78,6 +78,7 @@ describe('Slice Compare core', () => {
 describe('Slice Compare store action', () => {
   test('slices the plate two ways and clears the answer when the settings change', async () => {
     useStore.getState().addShape('box');
+    useStore.getState().setSettings({ engine: 'builtin' });
     await useStore.getState().runSliceCompare({ layerHeight: 0.3, infillDensity: 15 }, 'Draft');
     const st = useStore.getState();
     expect(st.busy).toBe(false);

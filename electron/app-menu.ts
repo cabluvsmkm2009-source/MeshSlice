@@ -42,6 +42,7 @@ export function buildMenuTemplate(opts: {
           { label: 'STEP (B-rep)', click: () => onAction('export-step') },
           { label: 'Selected as files…', click: () => onAction('export-selected') },
           { label: 'G-code', click: () => onAction('export-gcode') },
+          { label: 'G-code of all plates…', click: () => onAction('export-all-plates') },
         ],
       },
       // Quit lives in the app menu on macOS; elsewhere it stays at the end of File.

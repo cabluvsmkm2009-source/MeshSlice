@@ -184,14 +184,15 @@ function registerDialogs(): void {
           .basename(String(f.name || 'model.stl'))
           .replace(/[\\/:*?"<>|]+/g, '_')
           .trim() || 'model.stl';
-      const name = raw.toLowerCase().endsWith('.stl') ? raw : `${raw}.stl`;
-      const stem = name.replace(/\.stl$/i, '');
+      const ext = /\.(stl|gcode|zip)$/i.exec(raw)?.[0] ?? '';
+      const name = ext ? raw : `${raw}.stl`;
+      const stem = name.slice(0, name.length - (ext || '.stl').length);
       let target = path.join(folder, name);
       let n = 2;
       for (;;) {
         try {
           await fs.access(target);
-          target = path.join(folder, `${stem}-${n}.stl`);
+          target = path.join(folder, `${stem}-${n}${ext || '.stl'}`);
           n++;
         } catch {
           break;

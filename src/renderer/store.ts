@@ -108,6 +108,7 @@ export const useStore = create<AppState>((set, get) => {
     ...SIM_OFF,
     simSpeed: 60,
     gcode: null,
+    plateSlices: {},
     resinJob: null,
     sliceStats: null,
     sliceSource: null,

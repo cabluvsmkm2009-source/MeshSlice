@@ -1,5 +1,53 @@
 import { formatDims, useStore } from '../../store';
+import { formatDuration } from '../../../core/printInfo';
+import { allPlates, plateSliceOf } from '../../store-slice';
 import { AXES } from './controls';
+
+/** Slice and export every plate, with the time and filament of each one. */
+function AllPlates() {
+  const objects = useStore((s) => s.objects);
+  const settings = useStore((s) => s.settings);
+  const otherPlates = useStore((s) => s.otherPlates);
+  const activePlateId = useStore((s) => s.activePlateId);
+  const activePlateName = useStore((s) => s.activePlateName);
+  const plates = allPlates({ objects, settings, otherPlates, activePlateId, activePlateName });
+  const slices = useStore((s) => s.plateSlices);
+  const busy = useStore((s) => s.busy);
+  const toolActive = useStore((s) => s.tool !== null);
+  const sliceAllPlates = useStore((s) => s.sliceAllPlates);
+  const exportAllPlates = useStore((s) => s.exportAllPlates);
+  return (
+    <>
+      <div className="btn-row">
+        <button className="btn primary" onClick={() => void sliceAllPlates()} disabled={busy || toolActive}>
+          Slice all plates
+        </button>
+        <button
+          className="btn"
+          onClick={() => void exportAllPlates()}
+          disabled={busy || toolActive}
+          title="Slice what is missing, then save one G-code file for each plate"
+        >
+          Export all…
+        </button>
+      </div>
+      <ul className="plate-list">
+        {plates.map((p) => {
+          const s = plateSliceOf(slices, p);
+          const sec = s?.stats?.timeSec ?? s?.resinJob?.stats.timeSec ?? null;
+          return (
+            <li key={p.id}>
+              <span>{p.name.trim() || 'Plate'}</span>
+              <span className="muted">
+                {s ? `${formatDuration(sec)}${s.grams ? `, ${s.grams.toFixed(1)} g` : ''}` : p.objects.length ? 'Not sliced' : 'Empty'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
 
 export function PlatesSection({ active }: { active: boolean }) {
   const objects = useStore((s) => s.objects);
@@ -67,9 +115,8 @@ export function PlatesSection({ active }: { active: boolean }) {
           Delete plate
         </button>
       </div>
-      <p className="muted small">
-        Each plate has its own objects and settings. Slice and export use the current plate only. Save keeps all plates.
-      </p>
+      {plates > 1 && <AllPlates />}
+      <p className="muted small">Each plate has its own objects and settings. Slice uses the plate you see. Save keeps all plates.</p>
     </section>
   );
 }

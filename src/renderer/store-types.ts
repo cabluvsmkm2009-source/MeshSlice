@@ -1,4 +1,5 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { ResinJob } from './slice-plate';
 import type { Theme } from './theme';
 import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
 import type { BedClearMap } from '../core/farmQueue';
@@ -14,7 +15,6 @@ import type { CadPart, FeatureOf } from '../core/cadPart';
 import type { AnalysisMapKind, PreflightKind, PreflightMap, PreflightReport } from '../core/preflight';
 import type { CompareResult } from '../core/compare';
 import type { GcodeFileCompare } from '../core/gcodeFile';
-import type { ResinManifest, ResinStats } from '../core/resin';
 import type { CadOperation } from '../core/cad';
 import type { AssemblyJoint, Configuration, GenerativeOptions, JointKind } from '../core/engineering';
 import type { JointStyle } from '../core/split';
@@ -263,6 +263,19 @@ export interface PlateRecord {
   settings: PrintSettings;
 }
 
+/** A finished slice of one plate. It counts only while the plate still has these models and settings. */
+export interface PlateSlice {
+  objects: SceneObject[];
+  settings: PrintSettings;
+  gcode: string | null;
+  resinJob: ResinJob | null;
+  preview: ParsedGcode | null;
+  stats: SliceStats | null;
+  source: string | null;
+  warnings: string[];
+  grams: number | null;
+}
+
 export interface PendingXform {
   position: Vec3;
   rotation: Vec3;
@@ -471,7 +484,9 @@ export interface AppState {
   /** Answer of the last G-code file comparison: two files from any slicer. */
   gcodeCompare: GcodeFileCompare | null;
   /** Last resin mask job made by the resin slicer. */
-  resinJob: { fileName: string; zip: Uint8Array; manifest: ResinManifest; stats: ResinStats } | null;
+  resinJob: ResinJob | null;
+  /** Finished slices by plate, for as long as the plate stays as it was. */
+  plateSlices: Record<string, PlateSlice>;
   /** Corners of the polygon sketch on the bed (plate X/Y in mm). */
   sketchPoints: [number, number][];
   /** Color used by the paint tool (#rrggbb). */
@@ -643,6 +658,10 @@ export interface AppState {
   applyTool: () => void;
   /** Slice the plate, with another engine than the chosen one when given. */
   sliceNow: (engine?: SliceEngine) => Promise<void>;
+  /** Slice every plate that has models. True when all of them worked. */
+  sliceAllPlates: () => Promise<boolean>;
+  /** Slice what is still missing, then save one file for each plate. */
+  exportAllPlates: () => Promise<void>;
   setShowSeams: (on: boolean) => void;
   openSetup: () => void;
   /** Close the setup window; the engine becomes the chosen one. */

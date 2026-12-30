@@ -2,6 +2,7 @@ import { NumberInput } from '../NumberInput';
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { formatDuration } from '../../../core/printInfo';
+import { SLICER_NAMES } from '../../../shared/slicer';
 import type { CompareRow } from '../../../core/compare';
 
 function timeText(row: CompareRow): string {
@@ -99,14 +100,18 @@ export function CompareSection({ active }: { active: boolean }) {
           right: result.right.ok ? String(result.right.segments) : '—',
           diff: '',
         },
-        { name: 'Thin-wall warnings', left: String(result.left.warnings.length), right: String(result.right.warnings.length), diff: '' },
+        { name: 'Warnings', left: String(result.left.warnings.length), right: String(result.right.warnings.length), diff: '' },
       ]
     : [];
 
   return (
     <div className="menu-section compare-section">
       <p className="muted small">
-        Slice the plate two ways with the built-in engine and compare time, filament, layers and warnings. No second slicer needed.
+        Slice the plate two ways with {settings.engine === 'builtin' ? 'the built-in engine' : SLICER_NAMES[settings.engine]} and compare
+        time, filament, layers and warnings.
+        {settings.engine === 'builtin'
+          ? ' Pick OrcaSlicer as the engine for the numbers of the real print file.'
+          : ' The numbers are those of the real print file.'}
       </p>
       <div className="row-actions">
         <button type="button" className="btn small" onClick={() => preset('Draft')} disabled={busy} title="Coarser layers">

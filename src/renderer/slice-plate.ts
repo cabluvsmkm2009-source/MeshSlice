@@ -1,0 +1,259 @@
+// Slices one plate with the engine its settings name. The store actions decide what to do with the result.
+import { orcaLayerProfile, planLayers, slice, type SliceStats } from '../core/slicer';
+import { readOrcaBase } from '../core/orcaCatalog';
+import { manifoldPositions } from '../core/stl';
+import { checkPlate, filamentColors } from '../core/plate';
+import { meshIssueText } from '../core/repair';
+import type { ParsedGcode } from '../core/parseGcode';
+import { resinJobFileName, sliceResin, type ResinManifest, type ResinStats } from '../core/resin';
+import type { PrintSettings } from '../core/types';
+import { readGcode } from './gcode-client';
+import { meshReports, thinWalls } from './mesh-client';
+import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
+import { worldFuzzyPaint, worldManifold, worldPaint, worldSeamPaint, worldSupportPaint } from './scene';
+import type { SceneObject } from './store-types';
+
+export interface ResinJob {
+  fileName: string;
+  zip: Uint8Array;
+  manifest: ResinManifest;
+  stats: ResinStats;
+}
+
+export interface PlateGcode {
+  gcode: string;
+  preview: ParsedGcode;
+  stats: SliceStats | null;
+  /** Name of the engine that made it. */
+  source: string;
+  /** What the slicer itself warned about. */
+  warnings: string[];
+  /** Everything the user should know, the warnings included. */
+  notes: string[];
+}
+
+/** The visible models and support blockers of a plate as solids in plate coordinates. */
+export function plateSolids(objects: SceneObject[]) {
+  const visible = objects.filter((o) => o.visible);
+  const modelObjects = visible.filter((o) => !o.blocker);
+  const objs = modelObjects.map((o) => ({
+    id: o.id,
+    name: o.name,
+    manifold: worldManifold(o),
+    settings: o.settings,
+    heightRanges: o.heightRanges,
+    color: o.color,
+    paint: worldPaint(o),
+    supportPaint: worldSupportPaint(o),
+    seamPaint: worldSeamPaint(o),
+    fuzzyPaint: worldFuzzyPaint(o),
+    ...(o.negative ? { negative: true } : {}),
+    ...(o.modifier ? { modifier: true } : {}),
+    ...(o.hostId ? { hostId: o.hostId } : {}),
+  }));
+  const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
+  return { modelObjects, objs, blockers };
+}
+
+/** Models that print, after the check that they fit the bed and do not overlap. */
+export function printableSolids(objs: ReturnType<typeof plateSolids>['objs'], settings: PrintSettings) {
+  const printable = objs.filter((o) => !o.negative && !o.modifier);
+  if (printable.length === 0) throw new Error('The plate is empty. Add or import a model first.');
+  // Negative and modifier parts may overlap by design.
+  const issues = checkPlate(printable, settings.bedX, settings.bedY, settings.bedZ);
+  if (issues.length) throw new Error(issues.map((i) => i.text).join(' '));
+  return printable;
+}
+
+/** Layer pictures for a resin printer. */
+export function resinPlate(objects: SceneObject[], settings: PrintSettings, plateName: string): ResinJob {
+  const { objs, blockers } = plateSolids(objects);
+  printableSolids(objs, settings);
+  const res = sliceResin(objs, settings, blockers);
+  return { fileName: resinJobFileName(plateName), zip: res.zip, manifest: res.manifest, stats: res.stats };
+}
+
+/** G-code for one plate, read back for the preview. Throws with a message for the user when it fails. */
+export async function slicePlate(plate: SceneObject[], settings: PrintSettings): Promise<PlateGcode> {
+  const { modelObjects, objs, blockers } = plateSolids(plate);
+  const printable = printableSolids(objs, settings);
+  // This check runs next to the slicer. A mesh that it cannot read has its own message.
+  const thin = thinWalls(objs, settings).catch(() => []);
+  let gcode: string;
+  let stats: SliceStats | null = null;
+  let source = 'Built-in';
+  let warnings: string[] = [];
+  let origin: [number, number] = [0, 0];
+  // Models above the bed: OrcaSlicer lowers them onto it.
+  const lowered: string[] = [];
+  const sentColors = filamentColors(printable, settings.objectColors);
+  if (settings.engine === 'builtin') {
+    // Slice in a worker so the window stays responsive. Fall back to this thread if the worker cannot start.
+    const job = {
+      objects: objs.map((o) => ({
+        id: o.id,
+        name: o.name,
+        settings: o.settings,
+        heightRanges: o.heightRanges,
+        color: o.color,
+        // Copies: the worker takes ownership of these buffers. If the worker fails, the
+        // fallback slice still needs the paint of this thread.
+        paint: o.paint.map((g) => ({ color: g.color, positions: new Float32Array(g.positions) })),
+        supportPaint: o.supportPaint.map((g) => ({ mode: g.mode, positions: new Float32Array(g.positions) })),
+        ...(o.seamPaint ? { seamPaint: new Float32Array(o.seamPaint) } : {}),
+        ...(o.fuzzyPaint ? { fuzzyPaint: new Float32Array(o.fuzzyPaint) } : {}),
+        negative: o.negative,
+        modifier: o.modifier,
+        ...(o.hostId ? { hostId: o.hostId } : {}),
+        ...manifoldPositions(o.manifold),
+      })),
+      blockers: blockers.map((b) => manifoldPositions(b)),
+      settings,
+    };
+    let res: { gcode: string; stats: SliceStats } | null = null;
+    try {
+      res = await sliceInWorker(job);
+    } catch (err) {
+      if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
+    }
+    if (!res) {
+      const direct = slice(objs, settings, blockers);
+      res = { gcode: direct.gcode, stats: direct.stats };
+    }
+    gcode = res.gcode;
+    stats = res.stats;
+  } else {
+    // The built-in engine checks watertight in slice() inside the worker. External
+    // engines need the check here.
+    const reports = await meshReports(modelObjects.map((o) => o.manifold));
+    const meshErrors = modelObjects.flatMap((o, i) => meshIssueText(o.name, reports[i]));
+    if (meshErrors.length) throw new Error(meshErrors.join(' '));
+    // Objects stay in plate coordinates (0..bed). The external profiles set a
+    // bed that starts at 0,0, and the slicers are told not to rearrange them.
+    const orcaLayers = settings.adaptiveLayers || (settings.variableLayerHeight && settings.layerHeightBands.length > 0);
+    const onBed = printable.map((o) => {
+      const z = o.manifold.boundingBox().min[2];
+      if (z <= 0.01) return o;
+      lowered.push(o.name);
+      return { ...o, manifold: o.manifold.translate([0, 0, -z]) };
+    });
+    const topZ = Math.max(...onBed.map((o) => o.manifold.boundingBox().max[2]));
+    const plan = settings.engine === 'orca' && orcaLayers ? planLayers(topZ, settings, onBed) : null;
+    const orcaExtras = (o: (typeof objs)[number]) => {
+      const bb = o.manifold.boundingBox();
+      const parts = objs
+        .filter((p) => (p.negative || p.modifier) && (!p.hostId || p.hostId === o.id))
+        .map((p) => ({
+          kind: p.negative ? ('negative' as const) : ('modifier' as const),
+          name: p.name,
+          stl: manifoldPositions(p.manifold),
+          settings: p.settings,
+        }));
+      return {
+        ...(o.seamPaint ? { seamPaint: o.seamPaint } : {}),
+        ...(o.fuzzyPaint ? { fuzzyPaint: o.fuzzyPaint } : {}),
+        ...(parts.length ? { parts } : {}),
+        ...(o.heightRanges?.length ? { heightRanges: o.heightRanges } : {}),
+        ...(plan ? { layerProfile: orcaLayerProfile(plan, bb.max[2] - bb.min[2]) } : {}),
+      };
+    };
+    const objects = printable.map((o, i) => ({
+      name: o.name,
+      stl: manifoldPositions(o.manifold),
+      settings: o.settings,
+      color: sentColors[i],
+      paint: o.paint,
+      supportPaint: o.supportPaint,
+      ...(settings.engine === 'orca' ? orcaExtras(o) : {}),
+    }));
+    const resp = await window.api.runSlicer({
+      engine: settings.engine,
+      path: settings.externalPath,
+      objects,
+      blockers: blockers.map((b) => manifoldPositions(b)),
+      settings,
+    });
+    if (!resp.ok || !resp.gcode) throw new Error(resp.error ?? 'The slicer failed without a message.');
+    gcode = resp.gcode;
+    warnings = resp.warnings ?? [];
+    origin = resp.origin ?? [0, 0];
+    source = settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer';
+  }
+  const read = await readGcode({ kind: 'finish', gcode, settings, origin });
+  const parsed = read.preview;
+  gcode = read.gcode ?? gcode;
+  stats ??= read.stats;
+  const notes: string[] = [...warnings];
+  const plateColorSet = new Set<string>();
+  const bedCorner = readOrcaBase(settings.orcaBase)?.origin ?? [0, 0];
+  if (settings.engine === 'builtin' && settings.orcaMachine && (bedCorner[0] || bedCorner[1])) {
+    notes.push(
+      `${settings.orcaMachine} counts from the middle of its bed. Use this quick preview to look only, and slice with OrcaSlicer to print.`,
+    );
+  }
+  if (settings.engine !== 'builtin') {
+    if (settings.engine === 'orca' && lowered.length) {
+      notes.push(
+        `${lowered.join(', ')} ${lowered.length === 1 ? 'is' : 'are'} above the bed. OrcaSlicer prints ${lowered.length === 1 ? 'it' : 'them'} on the bed.`,
+      );
+    }
+    if (sentColors.some((color, i) => color !== printable[i].color)) {
+      notes.push(
+        'Models without paint print in one filament. To print each model in its own color, turn on Print model colors under Slicing engine.',
+      );
+    }
+    printable.forEach((o, i) => {
+      plateColorSet.add(sentColors[i].toLowerCase());
+      for (const g of o.paint ?? []) plateColorSet.add(g.color.toLowerCase());
+    });
+    if (plateColorSet.size > 1) {
+      notes.push(
+        'Each color goes to the external slicer as one filament per color (tool changes T0, T1, ...). The printer needs several extruders or a tool-change macro.',
+      );
+    }
+  }
+  if (settings.engine === 'prusaslicer' && settings.adaptiveLayers) {
+    notes.push(
+      `Adaptive layers are approximated for ${source}: it prints one layer height, the lowest adaptive height (${Math.max(0.04, Math.min(settings.layerHeight, settings.minLayerHeight))} mm). Use variable layer height in ${source} for per-layer changes.`,
+    );
+  }
+  const variableOn = settings.variableLayerHeight && settings.layerHeightBands.length > 0;
+  const rangeOn = objs.some((o) => (o.heightRanges?.length ?? 0) > 0);
+  if (settings.engine === 'prusaslicer' && (variableOn || rangeOn)) {
+    notes.push(
+      `Variable layer height bands are approximated for ${source} with the lowest band layer height and layer height limits. Height range modifiers stay with the Built-in engine.`,
+    );
+  }
+  if (settings.engine !== 'builtin') {
+    const lost: string[] = [];
+    if (settings.ironing) lost.push('ironing');
+    if (settings.monotonicTop) lost.push('monotonic top fill');
+    if (settings.fuzzySkin) lost.push('fuzzy skin');
+    if (objs.some((o) => o.seamPaint?.length || o.fuzzyPaint?.length)) lost.push('seam and fuzzy paint');
+    if (objs.some((o) => o.negative || o.modifier)) lost.push('negative and modifier parts');
+    if (settings.engine === 'prusaslicer' && lost.length) {
+      notes.push(
+        `${lost.join(', ')} work${lost.length === 1 ? 's' : ''} with the Built-in engine only and did not transfer to ${source}. Check ${lost.length === 1 ? 'it' : 'them'} in ${source} if you need ${lost.length === 1 ? 'it' : 'them'}.`,
+      );
+    }
+    if (plateColorSet.size > 1) {
+      notes.push(
+        'Per-extruder temperature, flow and retraction lengths are sent to the external profiles. Purge and ooze control depend on the printer preset in the external slicer. IDEX, IQEX and belt printers are not configured by MeshSlice.',
+      );
+    }
+  }
+  // Thin-wall warning: never blocks the slice.
+  notes.push(...(await thin));
+  return { gcode, preview: parsed, stats, source, warnings, notes };
+}
+
+/** The reason for a failed slice. A part made only of walls thinner than the line width gives no lines. */
+export async function sliceErrorText(err: unknown, plate: SceneObject[], settings: PrintSettings): Promise<string> {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message !== 'The slicer output has no extrusion moves.') return message;
+  const thin = await thinWalls(
+    plate.filter((o) => o.visible && !o.blocker).map((o) => ({ name: o.name, manifold: worldManifold(o) })),
+    settings,
+  );
+  return thin.length ? `${thin.join(' ')} The slicer made no lines for this model: its walls are thinner than the line width.` : message;
+}

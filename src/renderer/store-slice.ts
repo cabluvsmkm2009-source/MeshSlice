@@ -1,285 +1,140 @@
-// Store actions for slicing.
-import { orcaLayerProfile, planLayers, slice, type SliceStats } from '../core/slicer';
-import { readOrcaBase } from '../core/orcaCatalog';
-import { manifoldPositions } from '../core/stl';
-import { checkPlate, filamentColors } from '../core/plate';
-import { meshIssueText } from '../core/repair';
-import { resinJobFileName, resinSummary, sliceResin } from '../core/resin';
-import { readGcode } from './gcode-client';
-import { meshReports, thinWalls } from './mesh-client';
-import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
-import { worldFuzzyPaint, worldManifold, worldPaint, worldSeamPaint, worldSupportPaint } from './scene';
-import { SIM_OFF, type AppState } from './store-types';
+// Store actions for slicing: the current plate, or every plate of the project.
+import { filamentGrams, formatDuration } from '../core/printInfo';
+import { resinSummary } from '../core/resin';
+import { resinPlate, sliceErrorText, slicePlate } from './slice-plate';
+import { SIM_OFF, type AppState, type PlateRecord, type PlateSlice } from './store-types';
 import type { StoreApi } from './store-core';
 
-export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow'> {
+/** Every plate of the project in name order, the open one included. */
+export function allPlates(st: Pick<AppState, 'otherPlates' | 'activePlateId' | 'activePlateName' | 'objects' | 'settings'>): PlateRecord[] {
+  const open = { id: st.activePlateId, name: st.activePlateName, objects: st.objects, settings: st.settings };
+  return [...st.otherPlates, open].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/** The result of a plate, unless its models or settings changed after it was sliced. */
+export function plateSliceOf(slices: AppState['plateSlices'], plate: PlateRecord): PlateSlice | null {
+  const s = slices[plate.id];
+  return s && s.objects === plate.objects && s.settings === plate.settings ? s : null;
+}
+
+/** Results that still fit their plate. The others only cost memory. */
+export function freshSlices(st: AppState): AppState['plateSlices'] {
+  const kept = allPlates(st).flatMap((p) => {
+    const s = plateSliceOf(st.plateSlices, p);
+    return s ? [[p.id, s] as const] : [];
+  });
+  return Object.fromEntries(kept);
+}
+
+/** The view of a finished plate: its preview, or its resin job. */
+export function showSlice(s: PlateSlice): Partial<AppState> {
+  return {
+    gcode: s.gcode,
+    resinJob: s.resinJob,
+    preview: s.preview,
+    sliceStats: s.stats,
+    sliceSource: s.source,
+    sliceWarnings: s.warnings,
+    mode: s.preview ? 'preview' : 'model',
+    previewLayer: s.preview ? s.preview.layers.length - 1 : 0,
+    ...SIM_OFF,
+  };
+}
+
+export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'sliceAllPlates'> {
   const { set, get } = c;
+
+  /** Open the setup window when a plate needs OrcaSlicer and it is not there yet. */
+  const missingSlicer = async (plates: PlateRecord[]): Promise<boolean> => {
+    const needs = () => plates.some((p) => p.settings.engine === 'orca' && p.settings.printerType !== 'resin' && !p.settings.externalPath);
+    if (!needs() || typeof window.api.slicerDownloads !== 'function') return false;
+    // The program may have been installed since the start.
+    await get().loadSlicerDownloads();
+    if (get().settings.externalPath) return false;
+    set({ setupOpen: true });
+    return true;
+  };
+
+  const runPlate = async (plate: PlateRecord): Promise<PlateSlice & { notes: string[] }> => {
+    // Another plate can be older than the slicer program of this computer.
+    const settings = plate.settings.externalPath ? plate.settings : { ...plate.settings, externalPath: get().settings.externalPath };
+    const base = { objects: plate.objects, settings: plate.settings };
+    if (settings.printerType === 'resin') {
+      const resinJob = resinPlate(plate.objects, settings, settings.printerName || get().projectName || 'plate');
+      const notes = [`Resin job ready: ${resinSummary(resinJob.stats)}. Open Resin and click Save resin job (.zip).`];
+      return { ...base, resinJob, gcode: null, preview: null, stats: null, source: null, warnings: [], grams: null, notes };
+    }
+    const res = await slicePlate(plate.objects, settings);
+    return { ...base, ...res, resinJob: null, grams: filamentGrams(res.gcode, res.stats, settings.filamentDiameter) };
+  };
 
   return {
     sliceNow: async (engine) => {
       const st = get();
       if (st.busy) return;
-      if ((engine ?? st.settings.engine) === 'orca' && !st.settings.externalPath && typeof window.api.slicerDownloads === 'function') {
-        // The program may have been installed since the start.
-        await get().loadSlicerDownloads();
-        if (!get().settings.externalPath) {
-          set({ setupOpen: true });
-          return;
-        }
-      }
-      set({ busy: true, busyText: '', notice: null });
+      const settings = engine ? { ...st.settings, engine } : st.settings;
+      const open = (): PlateRecord => ({ id: get().activePlateId, name: get().activePlateName, objects: get().objects, settings });
+      if (await missingSlicer([open()])) return;
+      set((cur) => ({ busy: true, busyText: '', notice: null, plateSlices: freshSlices(cur) }));
       await new Promise((r) => setTimeout(r, 40));
+      const plate = { ...open(), settings: engine ? { ...get().settings, engine } : get().settings };
       try {
-        const visible = get().objects.filter((o) => o.visible);
-        const modelObjects = visible.filter((o) => !o.blocker);
-        const objs = modelObjects.map((o) => ({
-          id: o.id,
-          name: o.name,
-          manifold: worldManifold(o),
-          settings: o.settings,
-          heightRanges: o.heightRanges,
-          color: o.color,
-          paint: worldPaint(o),
-          supportPaint: worldSupportPaint(o),
-          seamPaint: worldSeamPaint(o),
-          fuzzyPaint: worldFuzzyPaint(o),
-          ...(o.negative ? { negative: true } : {}),
-          ...(o.modifier ? { modifier: true } : {}),
-          ...(o.hostId ? { hostId: o.hostId } : {}),
+        const { notes, ...result } = await runPlate(plate);
+        set((cur) => ({
+          ...showSlice(result),
+          // A quick preview is not the print, so it does not count as the slice of this plate.
+          plateSlices: engine ? cur.plateSlices : { ...cur.plateSlices, [plate.id]: result },
+          busy: false,
+          busyText: '',
+          notice: notes.length ? { kind: 'info', text: notes.join(' ') } : null,
         }));
-        const blockers = visible.filter((o) => o.blocker).map((o) => worldManifold(o));
-        const printable = objs.filter((o) => !o.negative && !o.modifier);
-        if (printable.length === 0) throw new Error('The plate is empty. Add or import a model first.');
-        const settings = engine ? { ...get().settings, engine } : get().settings;
-
-        // Plate fit check: inside the bed, and no two models overlap. Negative and modifier parts may overlap by design.
-        const issues = checkPlate(printable, settings.bedX, settings.bedY, settings.bedZ);
-        if (issues.length) throw new Error(issues.map((i) => i.text).join(' '));
-
-        if (settings.printerType === 'resin') {
-          const res = sliceResin(objs, settings, blockers);
-          const fileName = resinJobFileName(settings.printerName || get().projectName || 'plate');
-          set({
-            resinJob: { fileName, zip: res.zip, manifest: res.manifest, stats: res.stats },
-            preview: null,
-            gcode: null,
-            sliceStats: null,
-            sliceSource: null,
-            mode: 'model',
-            ...SIM_OFF,
-            busy: false,
-            busyText: '',
-            notice: {
-              kind: 'info',
-              text: `Resin job ready: ${resinSummary(res.stats)}. Open Resin and click Save resin job (.zip).`,
-            },
-          });
-          return;
-        }
-
-        // This check runs next to the slicer. A mesh that it cannot read has its own message.
-        const thin = thinWalls(objs, settings).catch(() => []);
-        let gcode: string;
-        let stats: SliceStats | null = null;
-        let source = 'Built-in';
-        let warnings: string[] = [];
-        let origin: [number, number] = [0, 0];
-        // Models above the bed: OrcaSlicer lowers them onto it.
-        const lowered: string[] = [];
-        const sentColors = filamentColors(printable, settings.objectColors);
-        if (settings.engine === 'builtin') {
-          // Slice in a worker so the window stays responsive. Fall back to this thread if the worker cannot start.
-          const job = {
-            objects: objs.map((o) => ({
-              id: o.id,
-              name: o.name,
-              settings: o.settings,
-              heightRanges: o.heightRanges,
-              color: o.color,
-              // Copies: the worker takes ownership of these buffers. If the worker fails, the
-              // fallback slice still needs the paint of this thread.
-              paint: o.paint.map((g) => ({ color: g.color, positions: new Float32Array(g.positions) })),
-              supportPaint: o.supportPaint.map((g) => ({ mode: g.mode, positions: new Float32Array(g.positions) })),
-              ...(o.seamPaint ? { seamPaint: new Float32Array(o.seamPaint) } : {}),
-              ...(o.fuzzyPaint ? { fuzzyPaint: new Float32Array(o.fuzzyPaint) } : {}),
-              negative: o.negative,
-              modifier: o.modifier,
-              ...(o.hostId ? { hostId: o.hostId } : {}),
-              ...manifoldPositions(o.manifold),
-            })),
-            blockers: blockers.map((b) => manifoldPositions(b)),
-            settings,
-          };
-          let res: { gcode: string; stats: SliceStats } | null = null;
-          try {
-            res = await sliceInWorker(job);
-          } catch (err) {
-            if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
-          }
-          if (!res) {
-            const direct = slice(objs, settings, blockers);
-            res = { gcode: direct.gcode, stats: direct.stats };
-          }
-          gcode = res.gcode;
-          stats = res.stats;
-        } else {
-          // The built-in engine checks watertight in slice() inside the worker. External
-          // engines need the check here.
-          const reports = await meshReports(modelObjects.map((o) => o.manifold));
-          const meshErrors = modelObjects.flatMap((o, i) => meshIssueText(o.name, reports[i]));
-          if (meshErrors.length) throw new Error(meshErrors.join(' '));
-          // Objects stay in plate coordinates (0..bed). The external profiles set a
-          // bed that starts at 0,0, and the slicers are told not to rearrange them.
-          const orcaLayers = settings.adaptiveLayers || (settings.variableLayerHeight && settings.layerHeightBands.length > 0);
-          const onBed = printable.map((o) => {
-            const z = o.manifold.boundingBox().min[2];
-            if (z <= 0.01) return o;
-            lowered.push(o.name);
-            return { ...o, manifold: o.manifold.translate([0, 0, -z]) };
-          });
-          const topZ = Math.max(...onBed.map((o) => o.manifold.boundingBox().max[2]));
-          const plan = settings.engine === 'orca' && orcaLayers ? planLayers(topZ, settings, onBed) : null;
-          const orcaExtras = (o: (typeof objs)[number]) => {
-            const bb = o.manifold.boundingBox();
-            const parts = objs
-              .filter((p) => (p.negative || p.modifier) && (!p.hostId || p.hostId === o.id))
-              .map((p) => ({
-                kind: p.negative ? ('negative' as const) : ('modifier' as const),
-                name: p.name,
-                stl: manifoldPositions(p.manifold),
-                settings: p.settings,
-              }));
-            return {
-              ...(o.seamPaint ? { seamPaint: o.seamPaint } : {}),
-              ...(o.fuzzyPaint ? { fuzzyPaint: o.fuzzyPaint } : {}),
-              ...(parts.length ? { parts } : {}),
-              ...(o.heightRanges?.length ? { heightRanges: o.heightRanges } : {}),
-              ...(plan ? { layerProfile: orcaLayerProfile(plan, bb.max[2] - bb.min[2]) } : {}),
-            };
-          };
-          const objects = printable.map((o, i) => ({
-            name: o.name,
-            stl: manifoldPositions(o.manifold),
-            settings: o.settings,
-            color: sentColors[i],
-            paint: o.paint,
-            supportPaint: o.supportPaint,
-            ...(settings.engine === 'orca' ? orcaExtras(o) : {}),
-          }));
-          const resp = await window.api.runSlicer({
-            engine: settings.engine,
-            path: settings.externalPath,
-            objects,
-            blockers: blockers.map((b) => manifoldPositions(b)),
-            settings,
-          });
-          if (!resp.ok || !resp.gcode) throw new Error(resp.error ?? 'The slicer failed without a message.');
-          gcode = resp.gcode;
-          warnings = resp.warnings ?? [];
-          origin = resp.origin ?? [0, 0];
-          source = settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer';
-        }
-        const read = await readGcode({ kind: 'finish', gcode, settings, origin });
-        const parsed = read.preview;
-        gcode = read.gcode ?? gcode;
-        stats ??= read.stats;
-        const notes: string[] = [...warnings];
-        const plateColorSet = new Set<string>();
-        const bedCorner = readOrcaBase(settings.orcaBase)?.origin ?? [0, 0];
-        if (settings.engine === 'builtin' && settings.orcaMachine && (bedCorner[0] || bedCorner[1])) {
-          notes.push(
-            `${settings.orcaMachine} counts from the middle of its bed. Use this quick preview to look only, and slice with OrcaSlicer to print.`,
-          );
-        }
-        if (settings.engine !== 'builtin') {
-          if (settings.engine === 'orca' && lowered.length) {
-            notes.push(
-              `${lowered.join(', ')} ${lowered.length === 1 ? 'is' : 'are'} above the bed. OrcaSlicer prints ${lowered.length === 1 ? 'it' : 'them'} on the bed.`,
-            );
-          }
-          if (sentColors.some((color, i) => color !== printable[i].color)) {
-            notes.push(
-              'Models without paint print in one filament. To print each model in its own color, turn on Print model colors under Slicing engine.',
-            );
-          }
-          printable.forEach((o, i) => {
-            plateColorSet.add(sentColors[i].toLowerCase());
-            for (const g of o.paint ?? []) plateColorSet.add(g.color.toLowerCase());
-          });
-          if (plateColorSet.size > 1) {
-            notes.push(
-              'Each color goes to the external slicer as one filament per color (tool changes T0, T1, ...). The printer needs several extruders or a tool-change macro.',
-            );
-          }
-        }
-        if (settings.engine === 'prusaslicer' && settings.adaptiveLayers) {
-          notes.push(
-            `Adaptive layers are approximated for ${source}: it prints one layer height, the lowest adaptive height (${Math.max(0.04, Math.min(settings.layerHeight, settings.minLayerHeight))} mm). Use variable layer height in ${source} for per-layer changes.`,
-          );
-        }
-        const variableOn = settings.variableLayerHeight && settings.layerHeightBands.length > 0;
-        const rangeOn = objs.some((o) => (o.heightRanges?.length ?? 0) > 0);
-        if (settings.engine === 'prusaslicer' && (variableOn || rangeOn)) {
-          notes.push(
-            `Variable layer height bands are approximated for ${source} with the lowest band layer height and layer height limits. Height range modifiers stay with the Built-in engine.`,
-          );
-        }
-        if (settings.engine !== 'builtin') {
-          const lost: string[] = [];
-          if (settings.ironing) lost.push('ironing');
-          if (settings.monotonicTop) lost.push('monotonic top fill');
-          if (settings.fuzzySkin) lost.push('fuzzy skin');
-          if (objs.some((o) => o.seamPaint?.length || o.fuzzyPaint?.length)) lost.push('seam and fuzzy paint');
-          if (objs.some((o) => o.negative || o.modifier)) lost.push('negative and modifier parts');
-          if (settings.engine === 'prusaslicer' && lost.length) {
-            notes.push(
-              `${lost.join(', ')} work${lost.length === 1 ? 's' : ''} with the Built-in engine only and did not transfer to ${source}. Check ${lost.length === 1 ? 'it' : 'them'} in ${source} if you need ${lost.length === 1 ? 'it' : 'them'}.`,
-            );
-          }
-          if (plateColorSet.size > 1) {
-            notes.push(
-              'Per-extruder temperature, flow and retraction lengths are sent to the external profiles. Purge and ooze control depend on the printer preset in the external slicer. IDEX, IQEX and belt printers are not configured by MeshSlice.',
-            );
-          }
-        }
-        // Thin-wall warning: never blocks the slice.
-        notes.push(...(await thin));
-        const externalNote = notes.length ? { kind: 'info' as const, text: notes.join(' ') } : null;
-        set({
-          gcode,
-          resinJob: null,
-          preview: parsed,
-          sliceStats: stats,
-          sliceSource: source,
-          sliceWarnings: warnings,
-          mode: 'preview',
-          previewLayer: parsed.layers.length - 1,
-          ...SIM_OFF,
-          busy: false,
-          busyText: '',
-          notice: externalNote,
-        });
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        let text = message;
-        if (message === 'The slicer output has no extrusion moves.') {
-          // A part made only of walls thinner than the line width gives no lines: tell the user why.
-          const thin = await thinWalls(
-            get()
-              .objects.filter((o) => o.visible && !o.blocker)
-              .map((o) => ({ name: o.name, manifold: worldManifold(o) })),
-            get().settings,
-          );
-          if (thin.length > 0) {
-            text = `${thin.join(' ')} The slicer made no lines for this model: its walls are thinner than the line width.`;
-          }
-        }
-        set({
-          busy: false,
-          busyText: '',
-          notice: { kind: 'error', text },
-        });
+        set({ busy: false, busyText: '', notice: { kind: 'error', text: await sliceErrorText(err, plate.objects, plate.settings) } });
       }
+    },
+
+    sliceAllPlates: async () => {
+      if (get().busy) return false;
+      const plates = allPlates(get()).filter((p) => p.objects.some((o) => o.visible && !o.blocker));
+      if (plates.length === 0) {
+        set({ notice: { kind: 'error', text: 'Every plate is empty. Add or import a model first.' } });
+        return false;
+      }
+      if (await missingSlicer(plates)) return false;
+      set((cur) => ({ busy: true, busyText: 'Slicing all plates…', notice: null, plateSlices: freshSlices(cur) }));
+      const problems: string[] = [];
+      for (const [i, p] of plates.entries()) {
+        set({ busyText: `Slicing ${p.name} (${i + 1} of ${plates.length})…` });
+        await new Promise((r) => setTimeout(r, 40));
+        // The setup can change the settings of the open plate while it looks for the slicer.
+        const plate = allPlates(get()).find((x) => x.id === p.id) ?? p;
+        if (plateSliceOf(get().plateSlices, plate)) continue;
+        try {
+          const { notes, ...result } = await runPlate(plate);
+          if (result.warnings.length) problems.push(`${p.name}: ${notes.join(' ')}`);
+          set((cur) => ({ plateSlices: { ...cur.plateSlices, [p.id]: result } }));
+        } catch (err) {
+          problems.push(`${p.name} was not sliced: ${await sliceErrorText(err, plate.objects, plate.settings)}`);
+        }
+      }
+      const done = plates.flatMap((p) => get().plateSlices[p.id] ?? []);
+      const sec = done.reduce((n, s) => n + (s.stats?.timeSec ?? s.resinJob?.stats.timeSec ?? 0), 0);
+      const grams = done.reduce((n, s) => n + (s.grams ?? 0), 0);
+      const open = get().plateSlices[get().activePlateId];
+      const all = done.length === plates.length;
+      set({
+        ...(open ? showSlice(open) : {}),
+        busy: false,
+        busyText: '',
+        notice: {
+          kind: all ? 'info' : 'error',
+          text: [
+            `Sliced ${done.length} of ${plates.length} plates: ${formatDuration(sec)}${grams > 0 ? `, ${grams.toFixed(1)} g` : ''}.`,
+            ...problems,
+          ].join(' '),
+        },
+      });
+      return all;
     },
   };
 }

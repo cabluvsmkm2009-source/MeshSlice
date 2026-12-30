@@ -129,6 +129,11 @@ function sharedCorners(positions: Float32Array): { corners: string[]; index: Uin
   return { corners, index };
 }
 
+/** Add lines one by one: a detailed model has more lines than one call can take as arguments. */
+function addLines(out: string[], lines: string[]): void {
+  for (const line of lines) out.push(line);
+}
+
 function meshXml(corners: string[], indent: string): string[] {
   return [`${indent}<vertices>`, ...corners.map((c) => `${indent} <vertex ${c}/>`), `${indent}</vertices>`];
 }
@@ -310,8 +315,8 @@ function prusaFiles(input: MfInput): { model: string; config: string } {
     for (const p of parts) for (let k = 0; k < p.length; k++) all.push(p[k]);
     const positions = Float32Array.from(all);
     const mesh = sharedCorners(positions);
-    M.push(...meshXml(mesh.corners, '    '));
-    M.push(...trianglesXml(positions, mesh.index, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
+    addLines(M, meshXml(mesh.corners, '    '));
+    addLines(M, trianglesXml(positions, mesh.index, '    ', color, materialId, supportPlan[i], 'prusaslicer'));
     M.push('   </mesh>');
     M.push('  </object>');
 
@@ -395,8 +400,8 @@ function orcaFiles(input: MfInput): { model: string; config: string; ranges: str
     M.push(`  <object id="${part.meshId}" type="model"${colorAttrs}>`);
     M.push('   <mesh>');
     const mesh = sharedCorners(part.positions);
-    M.push(...meshXml(mesh.corners, '    '));
-    M.push(...trianglesXml(part.positions, mesh.index, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca', part.owner !== null
+    addLines(M, meshXml(mesh.corners, '    '));
+    addLines(M, trianglesXml(part.positions, mesh.index, '    ', color, materialId, part.owner !== null ? supportPlan[part.owner] : undefined, 'orca', part.owner !== null
       ? [
           { attr: 'paint_seam', keys: triangleSet(objects[part.owner].seamPaint) },
           { attr: 'paint_fuzzy_skin', keys: triangleSet(objects[part.owner].fuzzyPaint) },

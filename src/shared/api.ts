@@ -674,6 +674,8 @@ export interface MeshSliceApi {
   recoverySave(content: string | Uint8Array): Promise<boolean>;
   /** Read the recovery copy left by an earlier session, if any. */
   recoveryPeek(): Promise<OpenedProject | null>;
+  /** Keep a recovery copy that could not be opened under another name. Returns its path. */
+  recoveryKeepFailed(): Promise<string>;
   /** Delete the recovery copy. */
   recoveryClear(): Promise<void>;
   /** Check that a printer answers (OctoPrint or Moonraker). */

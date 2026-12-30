@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { answerQuestions } from './answer';
+import { confirmStart } from '../src/renderer/confirm-start';
 import { useStore } from '../src/renderer/store';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 import { MAX_HISTORY, loadStoredState, saveStoredState, setLegacyTokenPageStorage } from '../src/renderer/persist';
@@ -360,6 +362,72 @@ describe('print farm store actions', () => {
     await useStore.getState().retryPrint('old');
     expect(useStore.getState().notice?.kind).toBe('error');
     expect(useStore.getState().notice?.text).toContain('not in the print library');
+  });
+
+  /** A finished job of printer p2 with its file in the library. */
+  const jobOfTwo = async (): Promise<PrintJob> => {
+    await useStore.getState().enqueueCurrent('p2');
+    const { fileId, fileName } = useStore.getState().printQueue[0];
+    const job: PrintJob = {
+      id: 'old',
+      printerId: 'p2',
+      printerName: 'Two',
+      fileName,
+      startedAt: 1,
+      endedAt: 2,
+      state: 'error',
+      grams: 1,
+      cost: 0.1,
+      fileId,
+    };
+    useStore.setState({ printHistory: [job], printQueue: [] });
+    calls.length = 0;
+    return job;
+  };
+
+  test('retry of a job whose printer was removed sends nothing', async () => {
+    await jobOfTwo();
+    useStore.setState({ printers: [printers()[0]] });
+    await useStore.getState().retryPrint('old');
+    expect(calls.filter((c) => c.startsWith('print:'))).toEqual([]);
+    expect(useStore.getState().notice?.kind).toBe('error');
+    expect(useStore.getState().notice?.text).toContain('Two is no longer set up');
+  });
+
+  test('two fast clicks on Retry send the job once', async () => {
+    await jobOfTwo();
+    await Promise.all([useStore.getState().retryPrint('old'), useStore.getState().retryPrint('old')]);
+    expect(calls.filter((c) => c.startsWith('print:'))).toEqual(['print:p2:farm-Plate 1.gcode']);
+    expect(useStore.getState().busy).toBe(false);
+  });
+
+  test('a library file for a printer that was removed goes to no other printer', async () => {
+    const { fileId } = await jobOfTwo();
+    useStore.setState({ printers: [printers()[0]] });
+    await useStore.getState().sendLibraryFile(fileId!, 'p2');
+    expect(calls.filter((c) => c.startsWith('print:'))).toEqual([]);
+    expect(useStore.getState().notice?.kind).toBe('error');
+  });
+
+  test('the question before a start names the printer and follows the answer', async () => {
+    const asked: string[] = [];
+    let reply = false;
+    const stop = answerQuestions((q) => {
+      asked.push(`${q.title} ${q.text}`);
+      return reply;
+    });
+    try {
+      expect(await confirmStart(printers()[1], 'a.gcode')).toBe(false);
+      reply = true;
+      expect(await confirmStart(printers()[1], 'a.gcode')).toBe(true);
+      expect(asked[0]).toContain('Is the bed clear?');
+      expect(asked[0]).toContain('"a.gcode" is sent to Two');
+      // Bambu Connect starts nothing by itself.
+      await confirmStart({ ...printers()[1], kind: 'bambu' }, 'a.gcode');
+      expect(asked[2]).toContain('opens in Bambu Connect');
+    } finally {
+      stop();
+    }
   });
 
   test('library files can be listed, sent and deleted', async () => {

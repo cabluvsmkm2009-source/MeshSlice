@@ -61,7 +61,7 @@ The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the rea
 
 **`ui-check`** checks that every panel opens, typed settings, dropped files, settings search, keys, text size and contrast in both themes, printer setup, layout, slicing of all plates, phone alerts, maintenance, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
 
-**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
+**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, unsaved work that is damaged, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
 
 **`speed-check`** fails when an import of 500,000 triangles takes over 5 s, the window stops for over 0.2 s, or the app needs over 2.5 GB.
 
@@ -163,9 +163,9 @@ No build has been signed with a real certificate yet, so the first signed releas
 
 **OrcaSlicer's own settings.** `electron/orca-settings.ts` reads the list from the user's own OrcaSlicer: it slices a tiny block and reads the settings at the end of the G-code. `sanitizeExtra` in `src/core/orcaExtra.ts` drops settings that could run a program or reach a printer.
 
-**Private data.** Printer keys and Obico tokens are sealed with the system keychain (Electron safeStorage). On Linux the plain-text `basic_text` store is refused. A printer key goes only to the printer's own address, also when the printer redirects.
+**Private data.** Printer keys and Obico tokens are sealed with the system keychain (Electron safeStorage). On Linux the plain-text `basic_text` store is refused. A printer key goes only to the printer's own address. A redirect is an error for a command, because following it would turn the command into a plain read.
 
-**Files.** A project is JSON with base64 meshes, packed with gzip when that is smaller. Every save writes a new file first and then replaces the old one. Unsaved work goes to `recovery.meshslice` 2.5 seconds after a change, and at least every 10 seconds.
+**Files.** A project is JSON with base64 meshes, packed with gzip when that is smaller. Every save writes a new file first and then replaces the old one. Unsaved work goes to `recovery.meshslice` 2.5 seconds after a change, and at least every 10 seconds. A copy that cannot be opened becomes `recovery-failed-<time>.meshslice`.
 
 ## Real-hardware checklist
 

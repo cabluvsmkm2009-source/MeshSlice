@@ -243,6 +243,74 @@ describe('Moonraker API', () => {
   });
 });
 
+describe('printer address that redirects', () => {
+  const seen: string[] = [];
+  let target: ReturnType<typeof Bun.serve>;
+  let from: ReturnType<typeof Bun.serve>;
+  let toLogin = false;
+  beforeAll(() => {
+    // Says yes to everything, as a web page in front of a printer can do.
+    target = Bun.serve({
+      port: 0,
+      fetch(req) {
+        seen.push(`${req.method} ${new URL(req.url).pathname} ${req.headers.get('x-api-key') ?? ''}`);
+        return Response.json({ result: 'ok' });
+      },
+    });
+    from = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const { pathname, search } = new URL(req.url);
+        return new Response(null, {
+          status: 301,
+          headers: { location: toLogin ? '/login' : `http://127.0.0.1:${target.port}${pathname}${search}` },
+        });
+      },
+    });
+  });
+  beforeEach(() => {
+    seen.length = 0;
+    toLogin = false;
+  });
+  afterAll(() => {
+    target.stop(true);
+    from.stop(true);
+  });
+  const moved = (kind: PrinterConfig['kind']): PrinterConfig => ({
+    id: 'moved',
+    name: 'Moved',
+    kind,
+    url: `http://127.0.0.1:${from.port}`,
+    apiKey: 'secret',
+  });
+
+  for (const kind of ['octoprint', 'moonraker', 'prusalink'] as const) {
+    test(`no command reports success, and the key stays: ${kind}`, async () => {
+      const results = [
+        await printGcode(moved(kind), 'a', 'G28'),
+        await runPrinterAction(moved(kind), 'pause'),
+        await runPrinterAction(moved(kind), 'cancel'),
+        await testPrinter(moved(kind)),
+      ];
+      expect(results.map((r) => r.ok)).toEqual([false, false, false, false]);
+      expect(seen).toEqual([]);
+      expect((await fetchPrinterStatus(moved(kind))).state).toBe('offline');
+      expect(seen).toEqual([]);
+    });
+  }
+
+  test('the message gives the address to enter, without the path of the command', async () => {
+    const { error } = await testPrinter(moved('octoprint'));
+    expect(error).toContain(`Enter http://127.0.0.1:${target.port} in the printer settings`);
+  });
+  test('a login page is not offered as the address', async () => {
+    toLogin = true;
+    const { error } = await testPrinter(moved('octoprint'));
+    expect(error).toContain('/login');
+    expect(error).not.toContain('Enter ');
+  });
+});
+
 describe('unreachable printer', () => {
   const dead = (kind: PrinterConfig['kind']): PrinterConfig => ({
     id: 'dead',

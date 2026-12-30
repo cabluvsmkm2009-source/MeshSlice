@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Module from 'manifold-3d';
-import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from '../electron/recovery';
+import { clearRecovery, keepFailedRecovery, readRecovery, recoveryPath, saveRecovery } from '../electron/recovery';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { serializeProject } from '../src/core/project';
 import { DEFAULT_SETTINGS } from '../src/core/types';
@@ -80,6 +80,16 @@ describe('recovery file (main process)', () => {
     await clearRecovery(dir);
   });
 
+  test('a copy that could not be opened moves aside, and later saves and clears leave it', async () => {
+    const dir = path.join(tmp, 'failed');
+    await saveRecovery(dir, 'the only copy');
+    const kept = await keepFailedRecovery(dir);
+    expect(await readRecovery(dir)).toBeNull();
+    await saveRecovery(dir, 'new work');
+    await clearRecovery(dir);
+    expect(fs.readFileSync(kept, 'utf8')).toBe('the only copy');
+  });
+
   test('saving into a path that is a file fails cleanly', async () => {
     const file = path.join(tmp, 'blocker');
     fs.writeFileSync(file, 'x');
@@ -138,6 +148,8 @@ describe('recovery text wrapper', () => {
 describe('store recovery actions', () => {
   let peek: { name: string; path: string; content: string } | null;
   let cleared = 0;
+  let kept = 0;
+  let keepFails = false;
   let saves: string[] = [];
   let saveOk = true;
   let savedProjectContent = '';
@@ -177,6 +189,8 @@ describe('store recovery actions', () => {
   beforeEach(() => {
     peek = null;
     cleared = 0;
+    kept = 0;
+    keepFails = false;
     saves = [];
     saveOk = true;
     savedProjectContent = '';
@@ -191,6 +205,11 @@ describe('store recovery actions', () => {
           recoveryPeek: async () => peek,
           recoveryClear: async () => {
             cleared++;
+          },
+          recoveryKeepFailed: async () => {
+            if (keepFails) throw new Error('The disk is full.');
+            kept++;
+            return '/data/recovery-failed-1.meshslice';
           },
           recoverySave: async (content: string) => {
             if (saveOk) saves.push(content);
@@ -228,7 +247,7 @@ describe('store recovery actions', () => {
     expect(st.dirty).toBe(false);
   });
 
-  test('checkRecovery ignores a missing copy and deletes a damaged one', async () => {
+  test('checkRecovery ignores a missing copy, and keeps a damaged one and says where', async () => {
     peek = null;
     await useStore.getState().checkRecovery();
     expect(useStore.getState().recovery).toBeNull();
@@ -237,7 +256,9 @@ describe('store recovery actions', () => {
     peek = { name: 'recovery.meshslice', path: '/tmp/recovery.meshslice', content: 'garbage' };
     await useStore.getState().checkRecovery();
     expect(useStore.getState().recovery).toBeNull();
-    expect(cleared).toBe(1);
+    expect(cleared).toBe(0);
+    expect(kept).toBe(1);
+    expect(useStore.getState().notice?.text).toContain('/data/recovery-failed-1.meshslice');
   });
 
   test('checkRecovery does not replace work that is already open', async () => {
@@ -271,7 +292,7 @@ describe('store recovery actions', () => {
     expect(cleared).toBe(0);
   });
 
-  test('a copy that cannot be restored shows an error and deletes the copy', async () => {
+  test('a copy that cannot be restored shows an error and keeps the copy', async () => {
     const badInner = JSON.stringify({
       format: 'meshslice-project',
       version: 2,
@@ -294,8 +315,19 @@ describe('store recovery actions', () => {
     expect(st.recovery).toBeNull();
     expect(st.notice?.kind).toBe('error');
     expect(st.notice?.text).toContain('Could not recover the unsaved work');
+    expect(st.notice?.text).toContain('/data/recovery-failed-1.meshslice');
     expect(st.settings.bedX).toBe(DEFAULT_SETTINGS.bedX);
-    expect(cleared).toBe(1);
+    expect(cleared).toBe(0);
+    expect(kept).toBe(1);
+  });
+
+  test('a copy that can neither be restored nor moved is not deleted either', async () => {
+    keepFails = true;
+    peek = { name: 'recovery.meshslice', path: '/tmp/recovery.meshslice', content: 'garbage' };
+    await useStore.getState().checkRecovery();
+    expect(cleared).toBe(0);
+    expect(useStore.getState().notice?.kind).toBe('error');
+    expect(useStore.getState().notice?.text).toContain('The copy is kept at /tmp/recovery.meshslice');
   });
 
   test('discardRecovery closes the prompt and deletes the copy', async () => {

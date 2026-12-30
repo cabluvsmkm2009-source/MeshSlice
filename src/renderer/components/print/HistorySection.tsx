@@ -2,6 +2,7 @@
 import { formatDuration } from '../../../core/printInfo';
 import { printJobStats } from '../../../core/printStats';
 import type { PrintJob } from '../../../shared/print';
+import { confirmStart } from '../../confirm-start';
 import { useStore } from '../../store';
 
 const JOB_LABEL: Record<PrintJob['state'], string> = {
@@ -19,6 +20,12 @@ export function HistorySection() {
   const retryPrint = useStore((s) => s.retryPrint);
   const busy = useStore((s) => s.busy);
   const historyStats = printJobStats(printHistory);
+  const printers = useStore((s) => s.printers);
+  const onRetry = async (job: PrintJob) => {
+    const printer = printers.find((p) => p.id === job.printerId);
+    // Without the printer the store explains what to do, and sends nothing.
+    if (!printer || (await confirmStart(printer, job.fileName))) await retryPrint(job.id);
+  };
 
   return (
     <div className="print-section">
@@ -78,7 +85,7 @@ export function HistorySection() {
                 {j.cost !== null ? ` · $${j.cost.toFixed(2)}` : ''}
               </span>
               {j.fileId ? (
-                <button className="btn small" disabled={busy} onClick={() => void retryPrint(j.id)}>
+                <button className="btn small" disabled={busy} onClick={() => void onRetry(j)}>
                   Retry
                 </button>
               ) : (

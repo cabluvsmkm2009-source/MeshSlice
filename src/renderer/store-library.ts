@@ -25,9 +25,12 @@ export function createLibraryActions(
 
     sendLibraryFile: async (id, printerId) => {
       const st = get();
-      const printer = st.printers.find((p) => p.id === (printerId ?? st.activePrinterId)) ?? st.printers[0];
+      // A named printer is the one whose bed was confirmed, so no other one takes its place.
+      const printer = printerId
+        ? st.printers.find((p) => p.id === printerId)
+        : (st.printers.find((p) => p.id === st.activePrinterId) ?? st.printers[0]);
       if (!printer) {
-        set({ notice: { kind: 'error', text: 'Add a printer first.' } });
+        set({ notice: { kind: 'error', text: printerId ? 'That printer is no longer set up.' : 'Add a printer first.' } });
         return;
       }
       if (st.busy) return;

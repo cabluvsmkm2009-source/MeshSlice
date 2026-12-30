@@ -265,7 +265,7 @@ const HELPERS = `(() => {
     },
   };
   window.__asked = [];
-  window.__store.subscribe((s) => { if (!s.question || window.__asked.at(-1) === s.question) return; window.__asked.push(s.question); setTimeout(() => s.question.answer(true), 0); });
+  window.__store.subscribe((s) => { if (!s.question || window.__asked.at(-1) === s.question) return; window.__asked.push(s.question); setTimeout(() => s.question.answer(!window.__sayNo), 0); });
   return true;
 })()`;
 
@@ -1287,6 +1287,22 @@ async function run(): Promise<void> {
   })()`);
   check(!!retryBtn && !retryBtn.disabled, 'History has an enabled Retry button', JSON.stringify(retryBtn));
   const uploadsBefore = mock.octo.uploads.length;
+  /** Click a button that starts a print, answer No, and read the question. Nothing may reach the printer. */
+  const refuseStart = async (click: string): Promise<{ title: string; text: string; sent: number }> => {
+    const sentBefore = mock.octo.uploads.length;
+    await evaluate(`window.__asked.length = 0; window.__sayNo = true; ${click}; true`);
+    await sleep(600);
+    const q = await evaluate<{ title: string; text: string }>(
+      `(() => { window.__sayNo = false; const q = window.__asked[0]; return { title: q?.title ?? '', text: q?.text ?? '' }; })()`,
+    );
+    return { ...q, sent: mock.octo.uploads.length - sentBefore };
+  };
+  const noRetry = await refuseStart(`window.__t.button('Retry', window.__t.section('History')).click()`);
+  check(
+    noRetry.title === 'Is the bed clear?' && noRetry.sent === 0,
+    'Retry asks if the bed is clear, and No sends nothing',
+    JSON.stringify(noRetry),
+  );
   await evaluate(`window.__t.button('Retry', window.__t.section('History')).click()`);
   await poll(
     () =>
@@ -1412,6 +1428,12 @@ async function run(): Promise<void> {
   );
   check(libBefore === libAfter, 'Protected library file is still present');
   await shot('16-farm-library-queued.png');
+  const noSend = await refuseStart(`window.__t.button('Send', window.__t.section('G-code library')).click()`);
+  check(
+    noSend.title === 'Is the bed clear?' && noSend.sent === 0,
+    'Send in the library asks if the bed is clear, and No sends nothing',
+    JSON.stringify(noSend),
+  );
 
   // Clear queue, then verify library file deletion works.
   await evaluate(`window.__t.scrollTo('Queue')`);

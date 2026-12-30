@@ -145,6 +145,7 @@ const api: MeshSliceApi = {
   exportSettings: (defaultName, content) => ipcRenderer.invoke('settings:export', defaultName, content),
   recoverySave: (content) => ipcRenderer.invoke('recovery:save', content),
   recoveryPeek: () => ipcRenderer.invoke('recovery:peek'),
+  recoveryKeepFailed: () => ipcRenderer.invoke('recovery:keepFailed'),
   recoveryClear: () => ipcRenderer.invoke('recovery:clear'),
   saveProject: (defaultName, content) => ipcRenderer.invoke('project:save', defaultName, content),
   openProject: () => ipcRenderer.invoke('project:open'),

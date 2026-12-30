@@ -485,7 +485,8 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     for (let i = 0; i < 100 && (i < 2 || st().busy); i++) await wait(100);
     const rows = [...document.querySelectorAll('.plate-list li')].map((r) => r.textContent);
     const out = { rows, notice: st().notice?.text };
-    while (st().otherPlates.length) st().deletePlate(st().activePlateId);
+    st().switchPlate(st().otherPlates.find((p) => p.name === 'Plate 1').id);
+    for (const p of st().otherPlates) st().deletePlate(p.id);
     st().setNotice(null);
     return out;
   })()`);

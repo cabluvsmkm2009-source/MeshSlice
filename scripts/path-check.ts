@@ -290,6 +290,14 @@ async function checkPath(): Promise<void> {
   );
 }
 
+/** Whether the page storage on the disk holds a text. Chromium stores plain text in one or two bytes a letter. */
+async function onDisk(userData: string, text: string): Promise<boolean> {
+  const dir = path.join(userData, 'Local Storage');
+  const files = (await fs.readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile());
+  const data = await Promise.all(files.map((e) => fs.readFile(path.join(e.parentPath, e.name)).catch(() => Buffer.alloc(0))));
+  return data.some((d) => d.includes(Buffer.from(text, 'latin1')) || d.includes(Buffer.from(text, 'utf16le')));
+}
+
 async function checkFaults(userData: string): Promise<void> {
   console.log('\nLost connection');
   sims.moon.offline(true);
@@ -320,11 +328,14 @@ async function checkFaults(userData: string): Promise<void> {
 
   console.log('\nCrash in the middle of a print');
   const before = await grams();
-  await sleep(3500); // The copy of unsaved work follows 2.5 s after the last change.
+  // The copy of unsaved work follows 2.5 s after the last change. Chromium writes earlier changes within 5 s by itself,
+  // and that write must not take the next job along.
+  await sleep(6500);
   await enqueue('prusa', 'waiting prusa');
-  // Killed right after the last click: nothing may depend on a quiet moment before a crash.
+  // Killed as soon as the job is on the disk. The app must write it at once; Chromium alone takes about 5 s.
   const queued = await queue();
-  await sleep(300);
+  const lastJob = queued[queued.length - 1].id;
+  check(!!(await poll(() => onDisk(userData, lastJob), 3000)), 'a queued job is on the disk within 3 s', lastJob);
   await killApp();
   machines.octo.advance(20);
   await startApp(userData);

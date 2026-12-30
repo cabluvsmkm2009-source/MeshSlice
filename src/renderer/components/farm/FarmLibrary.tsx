@@ -1,0 +1,64 @@
+import { useStore } from '../../store';
+
+/** Every sent file, to send it again or delete it. */
+export function FarmLibrary() {
+  const printers = useStore((s) => s.printers);
+  const activePrinterId = useStore((s) => s.activePrinterId);
+  const queue = useStore((s) => s.printQueue);
+  const library = useStore((s) => s.printLibrary);
+  const busy = useStore((s) => s.busy);
+  const loadLibrary = useStore((s) => s.loadLibrary);
+  const sendLibraryFile = useStore((s) => s.sendLibraryFile);
+  const deleteLibraryFile = useStore((s) => s.deleteLibraryFile);
+  const queuedFileIds = new Set(queue.map((q) => q.fileId));
+  return (
+    <div className="print-section">
+      <div className="print-section-head">
+        <span className="print-section-title">G-code library ({library.length})</span>
+        <button className="btn small" onClick={() => void loadLibrary()}>
+          Refresh
+        </button>
+      </div>
+      <p className="muted small">
+        Every G-code sent from MeshSlice Studio is saved in the app data folder. Library files stay on this computer and can be sent again
+        or used to retry a history job.
+      </p>
+      {library.length === 0 ? (
+        <p className="muted small">No saved G-code yet. Send or queue a sliced plate once.</p>
+      ) : (
+        <div className="history-list">
+          {library.map((f) => (
+            <div key={f.id} className="history-row library-row">
+              <span className="history-name" title={f.name}>
+                {f.name}
+              </span>
+              <span className="muted small">{new Date(f.savedAt).toLocaleString()}</span>
+              <span className="muted small">
+                {(f.size / 1024).toFixed(0)} kB · {f.grams !== null ? `${f.grams.toFixed(1)} g` : '—'} ·{' '}
+                {f.cost !== null ? `$${f.cost.toFixed(2)}` : '—'}
+              </span>
+              <button
+                className="btn small"
+                disabled={busy || printers.length === 0}
+                onClick={() => void sendLibraryFile(f.id, activePrinterId || printers[0]?.id)}
+              >
+                Send
+              </button>
+              <button
+                className="btn small"
+                disabled={queuedFileIds.has(f.id)}
+                title={queuedFileIds.has(f.id) ? 'Remove the queued job before deleting this file.' : undefined}
+                onClick={() => {
+                  if (!window.confirm(`Delete "${f.name}" from the print library? History retry for this file will stop working.`)) return;
+                  void deleteLibraryFile(f.id);
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

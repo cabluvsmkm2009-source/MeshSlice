@@ -4,6 +4,7 @@
 //   --slicer <program>          also slice with this OrcaSlicer
 //   --size <500k or 1m>        check only this model
 //   --slack <number>            multiply the time limits, for a slow computer such as a CI machine
+//   --explain                   name the code that ran in the window during each long freeze
 //   --report                    print the numbers but never fail
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -21,6 +22,7 @@ const slicer = option('--slicer') ? path.resolve(option('--slicer')) : '';
 const slack = Number(option('--slack')) || 1;
 const only = option('--size').toLowerCase();
 const reportOnly = process.argv.includes('--report');
+const explain = process.argv.includes('--explain');
 
 /** Limits from the Stage 6 plan. Times are in seconds. */
 const LIMITS = { freeze: 0.2, import500k: 5, added500k: 5, memoryGb: 2.5 };
@@ -83,6 +85,39 @@ function watch(pid: number): { stop: () => { peakGb: number; slicerSec: number }
   };
 }
 
+// ---- What held the window ----
+
+interface CpuProfile {
+  nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number }; children?: number[] }[];
+  startTime: number;
+  samples: number[];
+  timeDeltas: number[];
+}
+
+/** Print the calls that took the most time in each gap. Times are in ms since the start of the profile. */
+function explainFreezes(profile: CpuProfile, gaps: [number, number][]): void {
+  const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
+  const parent = new Map(profile.nodes.flatMap((n) => (n.children ?? []).map((c) => [c, n.id] as const)));
+  for (const [from, to] of gaps) {
+    const spent = new Map<string, number>();
+    let at = 0;
+    profile.samples.forEach((id, i) => {
+      const ms = profile.timeDeltas[i] / 1000;
+      at += ms;
+      if (at < from || at > to) return;
+      const stack: string[] = [];
+      for (let n: number | undefined = id; n !== undefined && stack.length < 6; n = parent.get(n)) {
+        const f = nodes.get(n)!.callFrame;
+        if (f.functionName !== '(root)') stack.push(f.functionName || `line ${f.lineNumber + 1}`);
+      }
+      const key = stack.join(' < ');
+      spent.set(key, (spent.get(key) ?? 0) + ms);
+    });
+    console.log(`      Freeze of ${Math.round(to - from)} ms:`);
+    for (const [key, ms] of [...spent].sort((a, b) => b[1] - a[1]).slice(0, 6)) console.log(`        ${Math.round(ms)} ms  ${key}`);
+  }
+}
+
 // ---- The app ----
 
 let child: ChildProcess | null = null;
@@ -130,6 +165,11 @@ async function run(tmp: string): Promise<void> {
   const timed = async (body: string, minTailMs: number) => {
     await evaluate(`Object.assign(window.__freeze, { longest: 0, last: performance.now(), log: [] }); 1`);
     const meter = watch(pid);
+    if (explain) {
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.start');
+    }
+    const profiled = await evaluate<number>('performance.now()');
     const sec = await evaluate<number>(
       `(async () => { const from = performance.now(); ${body}; return (performance.now() - from) / 1000; })()`,
     );
@@ -137,7 +177,14 @@ async function run(tmp: string): Promise<void> {
     await poll(() => evaluate<boolean>(`performance.now() - (window.__freeze.log.at(-1)?.[0] ?? 0) > 1200`), 20_000);
     const seen = meter.stop();
     const freeze = await evaluate<{ longest: number; log: number[][] }>(`window.__freeze`);
-    if (process.argv.includes('--verbose')) console.log('      freezes [at, ms]:', JSON.stringify(freeze.log));
+    if (explain) {
+      const { profile } = (await cdp.send('Profiler.stop')) as { profile: CpuProfile };
+      const long = freeze.log.filter(([, ms]) => ms > LIMITS.freeze * 1000);
+      explainFreezes(
+        profile,
+        long.map(([at, ms]) => [at - ms - profiled, at - profiled]),
+      );
+    }
     return { sec, freeze: freeze.longest / 1000, ...seen };
   };
 

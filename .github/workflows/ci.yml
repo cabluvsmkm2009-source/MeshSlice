@@ -26,7 +26,7 @@ jobs:
         run: xvfb-run -a bun run path-check -- --no-build
       - name: Speed and memory with detailed models under Xvfb
         # The time limits are for a normal computer. This one is slower and has no graphics card.
-        run: xvfb-run -a bun run speed-check -- --no-build --slack 3
+        run: xvfb-run -a bun run speed-check -- --no-build --slack 3 --explain
       - name: Upload UI check screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v4

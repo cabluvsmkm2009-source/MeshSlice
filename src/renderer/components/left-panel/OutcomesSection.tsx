@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../../store';
 import { suggestPrintFixes } from '../../../core/printOutcome';
+import { PictureProblemRow, type Seen } from './PictureProblemRow';
 
 function when(ms: number): string {
   try {
@@ -32,6 +33,8 @@ export function OutcomesSection({ active }: { active: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [failureHeight, setFailureHeight] = useState('0');
   const [notes, setNotes] = useState('');
+  /** What the camera picture of each outcome shows, for this session. */
+  const [seen, setSeen] = useState<Record<string, Seen>>({});
 
   useEffect(() => {
     if (active) void loadPrintOutcomes();
@@ -42,7 +45,8 @@ export function OutcomesSection({ active }: { active: boolean }) {
   const printer = printers.find((p) => p.id === activePrinterId);
   const visible = objects.filter((o) => o.visible && !o.blocker);
   const open = outcomes.find((o) => o.id === openId) ?? outcomes[0] ?? null;
-  const fixes = open ? suggestPrintFixes(open) : [];
+  const openSeen = open ? (seen[open.id] ?? null) : null;
+  const fixes = open ? suggestPrintFixes(open, openSeen === 'other' ? null : openSeen) : [];
   const heightNum = Number(failureHeight);
   const layer = printStatus?.layer ?? null;
   const lh = Math.max(0.02, settings.layerHeight);
@@ -166,6 +170,9 @@ export function OutcomesSection({ active }: { active: boolean }) {
             </div>
           </div>
           {open.webcamFrame && <img className="outcome-frame" src={open.webcamFrame} alt="Webcam frame at the failure" />}
+          {open.webcamFrame && open.state !== 'completed' && (
+            <PictureProblemRow outcome={open} seen={openSeen} onSeen={(s) => setSeen((all) => ({ ...all, [open.id]: s }))} />
+          )}
           <div className="preflight-list">
             {fixes.map((fix) => (
               <div key={fix.id} className="preflight-issue">

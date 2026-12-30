@@ -374,7 +374,18 @@ export interface FailureCheckResult {
   error?: string;
 }
 
-/** State of the failure detection model on this computer. */
+/** Problems Fix this print can see in a camera picture: loose filament, or too little filament. */
+export type PictureProblem = 'spaghetti' | 'thin';
+
+export interface PictureReadResult {
+  ok: boolean;
+  problem?: PictureProblem;
+  /** False when the picture gives only a hint. */
+  sure?: boolean;
+  error?: string;
+}
+
+/** State of a downloaded model on this computer. */
 export interface FailureModelInfo {
   installed: boolean;
   sizeBytes: number;
@@ -687,6 +698,13 @@ export interface MeshSliceApi {
   failureModelDelete(): Promise<void>;
   /** Share of the running model download, 0 to 1. Returns a function that stops listening. */
   onFailureModelProgress(cb: (part: number) => void): () => void;
+  /** The image model for Fix this print. */
+  pictureModel(): Promise<FailureModelInfo>;
+  pictureModelDownload(): Promise<PrinterActionResult>;
+  pictureModelDelete(): Promise<void>;
+  onPictureModelProgress(cb: (part: number) => void): () => void;
+  /** Name the problem in the camera picture (data URL) of a failed print. */
+  pictureRead(dataUrl: string): Promise<PictureReadResult>;
   phoneInfo(): Promise<PhoneInfo>;
   /** Turn the phone view on or off. */
   phoneSet(on: boolean): Promise<PhoneInfo>;

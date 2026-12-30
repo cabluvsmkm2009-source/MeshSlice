@@ -8,12 +8,12 @@ Built with Electron, React, Three.js and the open-source [Manifold](https://gith
 
 ## Download
 
-Test builds for version 0.7.1 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.7.1) page.
+Test builds for version 0.7.2 are on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.7.2) page.
 
-- **Windows (x64):** [MeshSlice-0.7.1-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-win-x64-setup.exe)
-- **Linux (x64):** [MeshSlice-0.7.1-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-linux-x64.run)
-- **macOS (Apple Silicon):** [MeshSlice-0.7.1-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-mac-arm64.dmg)
-- **macOS (Intel):** [MeshSlice-0.7.1-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.1/MeshSlice-0.7.1-mac-x64.dmg)
+- **Windows (x64):** [MeshSlice-0.7.2-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.2/MeshSlice-0.7.2-win-x64-setup.exe)
+- **Linux (x64):** [MeshSlice-0.7.2-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.2/MeshSlice-0.7.2-linux-x64.run)
+- **macOS (Apple Silicon):** [MeshSlice-0.7.2-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.2/MeshSlice-0.7.2-mac-arm64.dmg)
+- **macOS (Intel):** [MeshSlice-0.7.2-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.7.2/MeshSlice-0.7.2-mac-x64.dmg)
 
 **Mac users: install 0.6.1 once by hand** (open the dmg and drag MeshSlice Studio to Applications). The public 0.6.0 Mac app has the old update path and cannot update itself; 0.6.0 also lacks the Select tool fix. Install 0.6.1 or newer once by hand. The built-in Mac update path is fixed from 0.6.1 on, so later updates can install in the app.
 
@@ -105,6 +105,13 @@ Run this with each printer on your network. A mock server is not a real printer.
 - [ ] **Keychain:** save a printer with its API key, restart the app and confirm it still connects. If the app shows a keychain error, unlock the keychain and click **Save** again.
 
 ## What it does
+
+**New in 0.7.2**
+
+- **Detailed models slice again.** Models with more than about 120,000 triangles stopped with an error in 0.7.1.
+- **The window stays usable with very detailed models,** and OrcaSlicer waits less for MeshSlice Studio.
+- **Safer projects:** a project you open always uses the slicer program of your computer, on every plate.
+- **Fixed:** number boxes that changed what you typed, the CAD > Joints panel, and "Use filament" with Spoolman.
 
 **New in 0.7.1**
 
@@ -307,7 +314,7 @@ Run this with each printer on your network. A mock server is not a real printer.
 - **Plugins and scripting:** there is no in-app plugin API. Scripting options are the headless `bun run batch` CLI and the `--post` external G-code file hook (JS/TS, Python, shell or any executable). It is a file hook, not a Python plugin system inside the app.
 - **3D mouse:** 3Dconnexion/SpaceMouse and similar 3D mice are not supported.
 - **Large projects:** project files are compressed with gzip when smaller, but they remain JSON with base64 meshes. Loading decodes everything into memory, so very large meshes still use much more memory than the STL files and can make saves slow. Use `bun run batch` or external slicers for large production jobs.
-- **Release 0.6.0 upgrade:** the public 0.6.0 Mac app has the old updater and cannot update itself. Install 0.6.1 or newer by hand once; later updates can use the built-in updater. Public 0.6.0 also lacks the Select tool fix. The changes in 0.7.1 are in the public release and update feed.
+- **Release 0.6.0 upgrade:** the public 0.6.0 Mac app has the old updater and cannot update itself. Install 0.6.1 or newer by hand once; later updates can use the built-in updater. Public 0.6.0 also lacks the Select tool fix. The changes in 0.7.2 are in the public release and update feed.
 
 **Updates**
 

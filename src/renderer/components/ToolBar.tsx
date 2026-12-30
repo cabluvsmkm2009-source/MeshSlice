@@ -312,6 +312,11 @@ function PickBar({ mode }: { mode: 'direct' | 'objects' | 'faces' | 'edges' }) {
       {(mode !== 'direct' || !sel) && <span className="toolbar-hint">{hint}</span>}
       {mode === 'objects' && selectedCount > 0 && <span className="toolbar-hint">{selectedCount} selected.</span>}
       {sel?.kind === 'face' && mode !== 'edges' && <FaceActions sel={sel} />}
+      {sel?.kind === 'round' && (
+        <span className="toolbar-hint">
+          Round face, {Math.round(sel.radius * 200) / 100} mm across. Cut a thread in it in the CAD panel.
+        </span>
+      )}
       {sel?.kind === 'edge' && mode !== 'faces' && <EdgeActions sel={sel} />}
       {sel && (
         <button className="btn" onClick={clearDirectSelection} title="Clear the face or edge pick">

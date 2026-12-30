@@ -14,7 +14,7 @@ import type { SharpEdge } from '../core/direct';
 import type { PaintFeature, SupportPaintMode } from '../core/paint';
 import type { SculptBrush } from '../core/sculpt';
 import type { Pt2, Sketch } from '../core/sketch';
-import type { CadPart, FeatureOf } from '../core/cadPart';
+import type { CadPart, FeatureOf, FaceRef, SolidMode } from '../core/cadPart';
 import type { AnalysisMapKind, PreflightKind, PreflightMap, PreflightReport } from '../core/preflight';
 import type { CompareResult } from '../core/compare';
 import type { GcodeFileCompare } from '../core/gcodeFile';
@@ -112,6 +112,10 @@ export type CadStepRequest =
   | { kind: 'round'; size: number }
   | { kind: 'bevel'; size: number }
   | { kind: 'shell'; wall: number; open: boolean }
+  | Pick<FeatureOf<'thread'>, 'kind' | 'pitch' | 'depth' | 'left'>
+  | Pick<FeatureOf<'pattern'>, 'kind' | 'source' | 'how' | 'axis' | 'count' | 'spacing' | 'angle'>
+  /** Another CAD part on the plate. keep leaves it there too. */
+  | { kind: 'combine'; mode: SolidMode; otherId: string; keep: boolean }
   | Pick<FeatureOf<'hole'>, 'kind' | 'diameter' | 'depth' | 'through' | 'head' | 'headDiameter' | 'headDepth'>;
 
 /** One direct edit in the feature list of an object. Picks are in the object's local frame. */
@@ -229,7 +233,7 @@ export interface FlatFacePick {
   area: number;
 }
 
-/** A flat face or a sharp edge of a model, picked with the Face & edge or Select tool. */
+/** A flat face, a round face of a CAD part, or a sharp edge of a model, picked with the Face & edge or Select tool. */
 export type DirectSelection =
   | {
       /** Changes on every pick, so the view redraws the highlight. */
@@ -246,6 +250,16 @@ export type DirectSelection =
       area: number;
       /** More than one flat face picked with the Select tool. Missing = one face. */
       faces?: FlatFacePick[];
+    }
+  | {
+      token: number;
+      objectId: string;
+      objectName: string;
+      kind: 'round';
+      /** World-space triangles of the round face. */
+      faceTriangles: Float32Array;
+      face: FaceRef;
+      radius: number;
     }
   | {
       token: number;
@@ -795,7 +809,7 @@ export interface AppState {
   closeSketch: () => void;
   /** Build the step in the sketch editor. The editor stays open when it fails. */
   finishSketch: () => Promise<void>;
-  /** Add a hole, rounded or beveled edges, or a shell from the picked face or edges. */
+  /** Add a step: from the picked face or edges, a pattern of an earlier step, or another CAD part. */
   addCadStep: (req: CadStepRequest) => Promise<void>;
   /** Change values of one step and rebuild the part. */
   changeCadStep: (featureId: string, patch: Record<string, unknown>) => Promise<void>;

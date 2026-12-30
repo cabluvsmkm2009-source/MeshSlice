@@ -2406,6 +2406,10 @@ select {
 
 /* ---------- CAD steps and sketch editor ---------- */
 
+.cad-more > summary {
+  padding: 6px 0;
+  cursor: pointer;
+}
 .cad-steps {
   list-style: none;
   margin: 4px 0 8px;

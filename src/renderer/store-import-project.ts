@@ -1,3 +1,4 @@
+import { ask } from './ask';
 import { svgToManifold } from '../core/svg';
 import type { LoadedProject } from '../core/project';
 import { DEFAULT_SETTINGS, objectSettingsFrom, type ObjectSettings, type PrintSettings } from '../core/types';
@@ -85,7 +86,16 @@ export function createAddActions(c: StoreApi): Pick<AppState, 'addShape' | 'impo
           const total = byPlate.reduce((n, list) => n + list.length, 0);
           if (total === 0) throw new Error(errors.length ? errors.join('; ') : 'The 3MF file has no models.');
           // Ask only after the file proves usable, so a bad file never offers to throw work away.
-          if (st.dirty && !(await window.api.confirmDiscard('Open this 3MF project and lose the unsaved changes?'))) return;
+          if (
+            st.dirty &&
+            !(await ask({
+              title: 'Lose the unsaved changes?',
+              text: 'The 3MF project takes the place of this one. The changes since the last save cannot be restored.',
+              action: 'Open without saving',
+              danger: true,
+            }))
+          )
+            return;
           const loaded: LoadedProject = {
             objects: byPlate[0],
             settings: base,

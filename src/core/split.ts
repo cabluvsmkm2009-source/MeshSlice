@@ -285,7 +285,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   const { Manifold } = getKernel();
   const margin = Math.max(0, opts.margin ?? 2);
   const joint: JointStyle = opts.joint ?? 'none';
-  if (joint === 'dovetail') throw new Error('Dovetail joints work with the Plane cut tool. Pick another joint for Fit to bed.');
+  if (joint === 'dovetail') throw new Error('Dovetail joints work with the Plane cut tool. Pick another joint for Cut to fit bed.');
   const gap = Math.max(0, Math.min(5, Number.isFinite(opts.gap) ? (opts.gap as number) : 0.25));
   const jointSize = Math.max(1, Math.min(50, Number.isFinite(opts.jointSize) ? (opts.jointSize as number) : 6));
   const cutPosition = Math.max(0.2, Math.min(0.8, Number.isFinite(opts.cutPosition) ? (opts.cutPosition as number) : 0.5));

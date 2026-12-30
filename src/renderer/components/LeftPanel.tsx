@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useStore } from '../store';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MenuGroupIcon } from './left-panel/controls';
@@ -6,12 +6,11 @@ import { MENU_GROUPS, type MenuGroupId, type MenuItemId } from './left-panel/con
 import { FeatureSection } from './left-panel/FeatureSection';
 import { OpenScadSection } from './left-panel/OpenScadSection';
 import { CalibrationSection, PartsSection, ShapeSection, SvgSection, TextSection } from './left-panel/AddSections';
-import { ObjectsSection, PlatesSection, SelectionSection } from './left-panel/SceneSections';
+import { ArrangeSection } from './left-panel/ArrangeSection';
+import { ObjectsSection, PlatesSection } from './left-panel/SceneSections';
+import { SupportSection } from './left-panel/SupportSection';
 import { ToolsSection } from './left-panel/ToolsSection';
 import { EditModelSection } from './left-panel/EditModelSection';
-import { PreflightSection } from './left-panel/PreflightSection';
-import { CompareSection } from './left-panel/CompareSection';
-import { OutcomesSection } from './left-panel/OutcomesSection';
 import { HeightRangesSection, ObjectSettingsSection } from './left-panel/SubSections';
 import { CadSection } from './left-panel/CadSection';
 import { AssemblySection, ConfigsSection, DrawingSection, GenerativeSection, SimulationSection } from './left-panel/ExtraSections';
@@ -20,22 +19,10 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const selectedId = useStore((s) => s.selectedId);
   const selectedIds = useStore((s) => s.selectedIds);
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId));
-  const objects = useStore((s) => s.objects);
-  const settings = useStore((s) => s.settings);
-  const runPreflight = useStore((s) => s.runPreflight);
 
-  // Group tiles (Scene, Add, Edit) open and close like the settings tiles; one group and one item show at a time.
-  const [openGroup, setOpenGroup] = useState<MenuGroupId | null>('scene');
-  const [openItem, setOpenItem] = useState<MenuItemId | null>('plates');
-  // Pre-slice analysis runs while the Checks panel is open, after a model or print-setting change.
-  // It stays off while the panel is closed, so paints and edits do not wait for mesh analysis.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of the models or settings starts a new check.
-  useEffect(() => {
-    if (openItem !== 'preflight') return;
-    const t = setTimeout(() => void useStore.getState().runPreflight(), 450);
-    return () => clearTimeout(t);
-  }, [objects, settings, runPreflight, openItem]);
-
+  // Group tiles (Add, Arrange, Edit, CAD) open and close like the settings tiles; one group and one item show at a time.
+  const [openGroup, setOpenGroup] = useState<MenuGroupId | null>('add');
+  const [openItem, setOpenItem] = useState<MenuItemId | null>('shape');
   const chooseGroup = (g: MenuGroupId) => {
     if (openGroup === g) {
       setOpenGroup(null);
@@ -67,8 +54,8 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
       <button
         className="menu-collapse"
         onClick={onToggle}
-        title={collapsed ? 'Open the menu' : 'Collapse the menu'}
-        aria-label={collapsed ? 'Open the menu' : 'Collapse the menu'}
+        title={collapsed ? 'Open the Model panel' : 'Close the Model panel'}
+        aria-label={collapsed ? 'Open the Model panel' : 'Close the Model panel'}
         aria-expanded={!collapsed}
       >
         <svg
@@ -84,10 +71,12 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         </svg>
       </button>
       <div className="menu-head">
-        <h2>Menu</h2>
+        <h2>Model</h2>
       </div>
       <div className="menu-body">
-        <div className="tool-grid menu-group-grid" role="group" aria-label="Menu groups">
+        <PlatesSection />
+        <ObjectsSection />
+        <div className="tool-grid menu-group-grid" role="group" aria-label="Model tools">
           {MENU_GROUPS.map((g) => (
             <button
               key={g.id}
@@ -104,7 +93,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
             </button>
           ))}
         </div>
-        {openGroup && (
+        {openGroup && subItems.length > 1 && (
           <div className="menu-sub-row" role="group" aria-label={`${openGroup} items`}>
             {subItems.map((it) => (
               <button
@@ -124,20 +113,16 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           <p className="muted small right-group-hint">Click a tile to open its items. Click the same tile again to close them.</p>
         )}
         <ErrorBoundary name="This panel" resetKey={openItem}>
-          <PlatesSection active={openItem === 'plates'} />
-          <ObjectsSection active={openItem === 'objects'} />
           <ShapeSection active={openItem === 'shape'} />
           <PartsSection active={openItem === 'parts'} />
           <CalibrationSection active={openItem === 'calibration'} />
           {openItem === 'openscad' && <OpenScadSection />}
           <TextSection active={openItem === 'text'} />
           <SvgSection active={openItem === 'svg'} />
-          <SelectionSection active={openItem === 'selection'} />
+          <ArrangeSection active={openItem === 'arrange'} />
+          <SupportSection active={openItem === 'support'} />
           <ToolsSection active={openItem === 'tools'} />
           <EditModelSection active={openItem === 'edit-model'} />
-          <PreflightSection active={openItem === 'preflight'} />
-          <CompareSection active={openItem === 'compare'} />
-          <OutcomesSection active={openItem === 'fix-print'} />
           {openItem === 'features' && <FeatureSection />}
           <ObjectSettingsSection active={openItem === 'object-settings'} />
           <HeightRangesSection active={openItem === 'height-ranges'} />

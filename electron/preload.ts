@@ -131,7 +131,14 @@ const api: MeshSliceApi = {
   openProject: () => ipcRenderer.invoke('project:open'),
   openProjectPath: (filePath) => ipcRenderer.invoke('project:openPath', filePath),
   setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
-  confirmDiscard: (message) => ipcRenderer.invoke('dialog:confirmDiscard', message),
+  onAskClose: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:ask-close', listener);
+    return () => {
+      ipcRenderer.removeListener('app:ask-close', listener);
+    };
+  },
+  answerClose: (answer) => ipcRenderer.send('app:answer-close', answer),
 };
 
 contextBridge.exposeInMainWorld('api', api);

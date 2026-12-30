@@ -514,6 +514,7 @@ export interface UpdateProgress {
 export type MenuAction =
   | 'about'
   | 'shortcuts'
+  | 'preferences'
   | 'check-updates'
   | 'import'
   | 'open-gcode'
@@ -736,8 +737,10 @@ export interface MeshSliceApi {
   openProjectPath(filePath: string): Promise<OpenedProject>;
   /** Tell the main window that the plate has unsaved changes. */
   setDirty(dirty: boolean): void;
-  /** Ask the user before unsaved work is lost. Returns true to go on. */
-  confirmDiscard(message: string): Promise<boolean>;
+  /** The window is about to close with unsaved work: the page asks the user and answers. */
+  onAskClose(cb: () => void): () => void;
+  /** "asking" while the question is on screen, then the answer. */
+  answerClose(answer: 'asking' | 'close' | 'stay'): void;
 }
 
 declare global {

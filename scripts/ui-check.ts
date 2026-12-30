@@ -155,6 +155,11 @@ const HELPERS = `(() => {
       return { text: b.textContent.trim(), disabled: b.disabled };
     },
     section(title) {
+      if (title === 'Controls') {
+        const d = document.querySelector('.farm-card.active details');
+        if (d) d.open = true;
+        return d;
+      }
       return [...document.querySelectorAll('.print-section')].find((s) => (s.querySelector('.print-section-title')?.textContent || '').trim().startsWith(title)) || null;
     },
     field(label) {
@@ -217,14 +222,14 @@ const HELPERS = `(() => {
       };
     },
     controls() {
-      return [...document.querySelectorAll('.printer-controls button')].map((b) => ({
+      return [...document.querySelectorAll('.farm-card.active .printer-controls button')].map((b) => ({
         text: b.textContent.trim(),
         disabled: b.disabled,
         title: b.title || '',
       }));
     },
     controlOverflow() {
-      const el = document.querySelector('.printer-controls');
+      const el = document.querySelector('.farm-card.active .printer-controls');
       if (!el) return null;
       const r = el.getBoundingClientRect();
       const bad = [...el.querySelectorAll('button,input,select')].filter((c) => {
@@ -265,8 +270,11 @@ const HELPERS = `(() => {
 
 /** Which section of the Print or Farm window holds the things an expression looks for. */
 const SECTION_OF: [RegExp, string][] = [
-  [/(section|rows|scrollTo)\('(Status|Job|Webcam)|Add to queue|Use filament|\.imgs\(\)/, 'Print'],
-  [/(section|scrollTo)\('Controls|__t\.control|Set nozzle/, 'Controls'],
+  [
+    /(section|rows|scrollTo)\('(Status|Job|Webcam)|Add to queue|Use filament|\.imgs\(\)|querySelector(All)?\('\.chips|aria-label="Print"\] \.modal-head/,
+    'Print',
+  ],
+  [/(section|scrollTo)\('Controls|__t\.control|Set nozzle/, 'Printers'],
   [/(section|rows|scrollTo)\('Filament spools|Add spool/, 'Spools'],
   [/(section|rows|scrollTo)\('History/, 'History'],
   [/farm-card|Refresh all/, 'Printers'],
@@ -280,6 +288,15 @@ function inSections(run: <T>(expr: string) => Promise<T>): <T>(expr: string) => 
   return async (expr) => {
     const names = expr === HELPERS ? [] : SECTION_OF.filter(([look]) => look.test(expr)).map(([, name]) => name);
     if (names.length) {
+      const wanted = names.includes('Print') ? 'Print' : 'Print farm';
+      const other = await run<boolean>(`(() => {
+        const open = document.querySelector('[role="dialog"][aria-label="Print"], [role="dialog"][aria-label="Print farm"]');
+        if (!open || open.getAttribute('aria-label') === '${wanted}') return false;
+        open.querySelector('.modal-head > .icon-btn').click();
+        setTimeout(() => window.__t.click('${wanted === 'Print' ? 'Print…' : 'Farm…'}', document.querySelector('.topbar')), 40);
+        return true;
+      })()`);
+      if (other) await sleep(250);
       const moved = await run<boolean>(`(() => {
         const tab = [...document.querySelectorAll('.modal-tab')].find((t) => ${JSON.stringify(names)}.some((n) => t.textContent.startsWith(n)));
         if (!tab || tab.getAttribute('aria-selected') === 'true') return false;
@@ -564,6 +581,39 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     JSON.stringify(plates),
   );
 
+  await evaluate(`window.__t.click('Preferences')`);
+  const layout = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+    const out = { rows: [], titles: [] };
+    for (const t of document.querySelectorAll('.menu-group-grid .tool-tile')) {
+      t.click();
+      await wait();
+      out.rows.push(!!document.querySelector('.menu-panel .object-row')?.offsetParent);
+    }
+    window.__t.click('Checks', document.querySelector('.topbar'));
+    await wait();
+    for (const t of [...document.querySelectorAll('.review-panel .modal-tab')]) {
+      t.click();
+      await wait();
+      out.titles.push(document.querySelector('.review-panel h3').textContent);
+    }
+    window.__t.click('Checks', document.querySelector('.topbar'));
+    await wait();
+    out.closed = !document.querySelector('.review-panel') && !!document.querySelector('.menu-panel:not(.collapsed)');
+    return out;
+  })()`);
+  check(
+    layout.rows.length === 4 && layout.rows.every(Boolean),
+    'the models of the plate stay in view with every tool open',
+    JSON.stringify(layout),
+  );
+  check(
+    layout.titles.join() === 'Checks,Compare,Fix this print' && layout.closed,
+    'Checks, Compare and Fix this print sit beside the view with a title',
+    JSON.stringify(layout),
+  );
+
   for (const theme of ['light', 'dark']) {
     const look = await evaluate<any>(`(async () => {
       window.__store.getState().setNotice(null);
@@ -603,8 +653,12 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     })()`);
     check(look.set === theme && look.small.length === 0, `${theme} theme: no text under 12 px`, JSON.stringify(look.small.slice(0, 8)));
     check(look.faint.length === 0, `${theme} theme: text stands out from its background`, JSON.stringify(look.faint.slice(0, 8)));
+    await evaluate(
+      `document.querySelector('[role="dialog"][aria-label="Preferences"]').style.visibility = 'hidden'; document.querySelector('.modal-overlay').style.background = 'none'`,
+    );
     await shot(`00d-theme-${theme}.png`);
   }
+  await evaluate(`document.querySelector('[role="dialog"][aria-label="Preferences"] .modal-head .icon-btn').click()`);
   await evaluate(`(() => { const st = window.__store.getState(); st.removeMany(st.objects.map((o) => o.id)); })()`);
 }
 
@@ -703,7 +757,7 @@ async function run(): Promise<void> {
   await poll(() => evaluate<boolean>(`!!document.querySelector('.print-result.ok')`), 4000);
   const testText = await evaluate<string>(`document.querySelector('.print-result')?.textContent || ''`);
   check(testText.includes('OctoPrint'), 'Test connection uses mock printer', testText);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 1`), 5000);
   check(await evaluate<boolean>(`window.__store.getState().printers.length === 1`), 'OctoPrint printer saved');
   check(await evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Print"]')`), 'Print dialog stays open after Save');
@@ -730,7 +784,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('API key', 'moon-key')`);
   await evaluate(`window.__t.fill('Webcam URL', '/webcam/?action=snapshot')`);
   await evaluate(`window.__t.fill('Live stream URL', '/webcam/?action=stream')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 2`), 5000);
   await evaluate(`window.__t.click('Add printer')`);
   await sleep(100);
@@ -738,7 +792,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('Type', 'prusalink')`);
   await evaluate(`window.__t.fill('Address', ${JSON.stringify(base)})`);
   await evaluate(`window.__t.fill('API key', 'pl-key')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 3`), 5000);
   const printers = await evaluate<any[]>(
     `window.__store.getState().printers.map((p) => ({ name: p.name, kind: p.kind, apiKey: p.apiKey }))`,
@@ -1071,7 +1125,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
   await sleep(150);
   await evaluate(`window.__t.fill('Live stream URL', '/hang?action=stream')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   const timeoutText = await poll(
     () => evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`).then((t) => (/within 8 seconds/.test(t) ? t : false)),
     11000,
@@ -1087,7 +1141,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
   await sleep(150);
   await evaluate(`window.__t.fill('Live stream URL', '/missing?action=stream')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   type BrokenWebcam = { text: string; imgs: any[] };
   const readBrokenWebcam = `(() => { const text = window.__t.section('Webcam')?.textContent || ''; const imgs = window.__t.imgs(); return { text, imgs }; })()`;
   const broken = await poll(
@@ -1260,6 +1314,7 @@ async function run(): Promise<void> {
   );
 
   // 14. Check Print and Farm at the smallest supported window.
+  await evaluate(`window.__t.scrollTo('Status')`);
   await resizeWindow(1100, 700);
   await sleep(300);
   const printMin = await evaluate<any>(`window.__t.modal()`);

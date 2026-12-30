@@ -1,4 +1,5 @@
 // Store actions for saving, opening and recovery.
+import { ask } from './ask';
 import type { OpenedProject } from '../shared/api';
 import { parseRecoveryText, recoveryTimeText } from '../shared/recovery';
 import { addRecent } from './persist';
@@ -47,7 +48,16 @@ export function createProjectActions(
     openProject: async () => {
       try {
         const st = get();
-        if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
+        if (
+          st.dirty &&
+          !(await ask({
+            title: 'Lose the unsaved changes?',
+            text: 'Another project takes the place of this one. The changes since the last save cannot be restored.',
+            action: 'Open without saving',
+            danger: true,
+          }))
+        )
+          return;
         const res = await window.api.openProject();
         if (!res) return;
         await loadProject(res);
@@ -59,7 +69,16 @@ export function createProjectActions(
     openProjectPath: async (filePath) => {
       try {
         const st = get();
-        if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
+        if (
+          st.dirty &&
+          !(await ask({
+            title: 'Lose the unsaved changes?',
+            text: 'Another project takes the place of this one. The changes since the last save cannot be restored.',
+            action: 'Open without saving',
+            danger: true,
+          }))
+        )
+          return;
         const res = await window.api.openProjectPath(filePath);
         await loadProject(res);
       } catch (err) {

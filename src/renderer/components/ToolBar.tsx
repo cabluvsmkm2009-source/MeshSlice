@@ -191,14 +191,14 @@ function FaceActions({ sel }: { sel: Extract<Pick, { kind: 'face' }> }) {
           <button
             className="btn"
             onClick={() => applyDirectEdit('replaceFace', directDist)}
-            title={`Move this face to a new flat face (${directDist} mm, tilt ${faceTiltX}° / ${faceTiltY}°). Set the tilt in the Left menu.`}
+            title={`Move this face to a new flat face (${directDist} mm, tilt ${faceTiltX}° / ${faceTiltY}°). Set the tilt in Edit > Tools, in the Model panel.`}
           >
             Replace face
           </button>
           <button
             className="btn"
             onClick={() => applyDirectEdit('hole', holeDiameter)}
-            title={`Cut a ${holeThrough ? 'through' : `${holeDepth} mm deep`} hole of ${holeDiameter} mm at the picked point. Set size and depth in the Left menu.`}
+            title={`Cut a ${holeThrough ? 'through' : `${holeDepth} mm deep`} hole of ${holeDiameter} mm at the picked point. Set size and depth in Edit > Tools, in the Model panel.`}
           >
             Hole
           </button>
@@ -280,7 +280,7 @@ function EdgeActions({ sel }: { sel: Extract<Pick, { kind: 'edge' }> }) {
           <button
             className="btn"
             onClick={() => applyDirectEdit('vround', varRadiusEnd)}
-            title={`Variable fillet from ${varRadiusStart} mm to ${varRadiusEnd} mm along the picked edge chain. Set both radii in the Left menu.`}
+            title={`Variable fillet from ${varRadiusStart} mm to ${varRadiusEnd} mm along the picked edge chain. Set both radii in Edit > Tools, in the Model panel.`}
           >
             Variable fillet
           </button>

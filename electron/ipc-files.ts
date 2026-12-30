@@ -292,20 +292,6 @@ export function registerFileIpc(unsaved: UnsavedWork): void {
     if (!value) void clearRecovery(app.getPath('userData'));
   });
 
-  ipcMain.handle('dialog:confirmDiscard', async (e, message: string): Promise<boolean> => {
-    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-    const res = await dialog.showMessageBox(win ?? undefined!, {
-      type: 'warning',
-      buttons: ['Cancel', 'Discard changes'],
-      defaultId: 0,
-      cancelId: 0,
-      title: 'MeshSlice Studio',
-      message: String(message || 'Discard the unsaved changes?'),
-      detail: 'The unsaved changes cannot be restored.',
-    });
-    return res.response === 1;
-  });
-
   // The page keeps the queue, history and settings in its storage, and Chromium writes that to disk
   // only now and then. Write it at once, so a crash does not lose a queued job or a running print.
   ipcMain.on('app:stored', () => session.defaultSession.flushStorageData());

@@ -2,13 +2,19 @@ import { pickAndImportModels } from '../actions';
 import { withMod } from '../shortcut-list';
 import { useStore } from '../store';
 import { EmergencyStop } from './EmergencyStop';
-import { getViewport } from '../viewport/instance';
 import { printStatusDetail, trayStatusOf } from '../print-status';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
 /** Undo, projects, Model and Preview, printers and Slice. */
-export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boolean) => void; setFarmOpen: (open: boolean) => void }) {
+export function TopBar(props: {
+  setPrintOpen: (open: boolean) => void;
+  setFarmOpen: (open: boolean) => void;
+  reviewing: boolean;
+  onReview: () => void;
+}) {
+  const { setPrintOpen, setFarmOpen, reviewing, onReview } = props;
+  const saveProject = useStore((s) => s.saveProject);
   const objects = useStore((s) => s.objects);
   const mode = useStore((s) => s.mode);
   const busyText = useStore((s) => s.busyText);
@@ -34,7 +40,7 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
     <header className={`topbar ${IS_MAC ? 'mac' : ''}`}>
       <div className="brand">
         <img className="brand-mark" src="./icon.png" alt="" draggable={false} />
-        MeshSlice Studio
+        <span className="brand-name">MeshSlice Studio</span>
       </div>
       <div className="topbar-group">
         <button
@@ -44,6 +50,14 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
           title={`Import models (${withMod('I')}). You can also drop files on the window.`}
         >
           Import
+        </button>
+        <button
+          className="btn"
+          onClick={() => void saveProject()}
+          disabled={busy || sketching}
+          title={`Save the project (${withMod('S')})`}
+        >
+          Save
         </button>
         <button className="btn" onClick={undo} disabled={!canUndo || sketching} title={`Undo the last change (${withMod('Z')})`}>
           Undo
@@ -102,8 +116,8 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
       <button className="btn" onClick={() => setPrintOpen(true)} disabled={busy} title="Connect a printer and send the sliced plate">
         Print…
       </button>
-      <button className="btn" onClick={() => getViewport()?.resetView()} title="Reset the camera (Home)">
-        Reset view
+      <button className="btn" aria-pressed={reviewing} onClick={onReview} title="Checks before slicing, Compare, and Fix this print">
+        Checks
       </button>
       {engine !== 'builtin' && (
         <button

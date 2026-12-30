@@ -10,6 +10,9 @@ export function NumberInput(props: {
   min?: number;
   max?: number;
   step?: number;
+  disabled?: boolean;
+  title?: string;
+  label?: string;
   onChange: (v: number) => void;
 }) {
   const { value, min, max, step, onChange } = props;
@@ -31,10 +34,13 @@ export function NumberInput(props: {
     <input
       id={props.id}
       type="number"
-      value={text ?? value}
+      value={text ?? Math.round(value * 1000) / 1000}
       min={min}
       max={max}
       step={step ?? 1}
+      disabled={props.disabled}
+      title={props.title}
+      aria-label={props.label}
       onChange={(e) => {
         setText(e.target.value);
         const v = read(e.target.value);

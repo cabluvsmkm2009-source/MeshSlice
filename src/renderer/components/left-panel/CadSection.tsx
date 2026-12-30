@@ -1,3 +1,4 @@
+import { Icon } from '../../icons';
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { cadIsCurrent } from '../../cad-objects';
@@ -149,7 +150,7 @@ function History() {
                   aria-label={`Delete ${featureLabel(f)}`}
                   onClick={() => void remove(f.id)}
                 >
-                  ✕
+                  <Icon name="trash" />
                 </button>
               </div>
               {bad && <p className="small cad-step-error">{failed.text}</p>}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { NumberInput } from '../NumberInput';
 import { ToolIcon, type ToolIconName } from '../../tool-icons';
 import type { MenuGroupId } from './constants';
 
@@ -30,12 +30,7 @@ export function ActionTile(props: {
 
 export const AXES = ['X', 'Y', 'Z'] as const;
 
-const fmtNum = (v: number) => {
-  const r = Math.round(v * 100) / 100;
-  return String(Object.is(r, -0) ? 0 : r);
-};
-
-/** Number input that lets the user type freely and sends each valid number. */
+/** A number box with its label. */
 export function NumField(props: {
   label?: string;
   value: number;
@@ -46,42 +41,16 @@ export function NumField(props: {
   title?: string;
   onChange: (v: number) => void;
 }) {
-  const [focused, setFocused] = useState(false);
-  const [text, setText] = useState(fmtNum(props.value));
-  useEffect(() => {
-    if (!focused) setText(fmtNum(props.value));
-  }, [props.value, focused]);
-  const commit = (raw: string) => {
-    setText(raw);
-    const v = Number(raw);
-    if (raw.trim() === '' || !Number.isFinite(v)) return;
-    let next = v;
-    if (props.min !== undefined) next = Math.max(props.min, next);
-    if (props.max !== undefined) next = Math.min(props.max, next);
-    props.onChange(next);
-  };
   const input = (
     <span className="field-input">
-      <input
-        type="number"
-        value={text}
+      <NumberInput
+        value={props.value}
         min={props.min}
         max={props.max}
-        step={props.step ?? 1}
+        step={props.step}
         disabled={props.disabled}
         title={props.title}
-        onFocus={() => {
-          setFocused(true);
-          setText(fmtNum(props.value));
-        }}
-        onChange={(e) => commit(e.target.value)}
-        onBlur={() => {
-          setFocused(false);
-          setText(fmtNum(props.value));
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        }}
+        onChange={props.onChange}
       />
     </span>
   );
@@ -95,9 +64,9 @@ export function NumField(props: {
   );
 }
 
-/** Simple icons for the three left menu group tiles. */
+/** Simple icons for the left panel group tiles. */
 export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
-  if (id === 'scene') {
+  if (id === 'arrange') {
     return (
       <svg
         viewBox="0 0 24 24"
@@ -108,10 +77,8 @@ export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
-        <path d="M12 12l8-4.5" />
-        <path d="M12 12v9" />
-        <path d="M12 12L4 7.5" />
+        <path d="M12 3v18M3 12h18" />
+        <path d="M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5" />
       </svg>
     );
   }

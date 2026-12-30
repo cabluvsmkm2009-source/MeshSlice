@@ -1,3 +1,4 @@
+import { answerQuestions } from './answer';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -793,6 +794,12 @@ describe('store update actions', () => {
   let progressCb: ((p: UpdateProgress) => void) | null = null;
   let confirmResult = false;
   let confirmCalls = 0;
+  const stopAnswers = answerQuestions((q) => {
+    confirmCalls++;
+    calls.push(`confirm:${q.action}`);
+    return confirmResult;
+  });
+  afterAll(stopAnswers);
 
   beforeEach(() => {
     calls.length = 0;
@@ -833,11 +840,6 @@ describe('store update actions', () => {
           onUpdateProgress: (cb: (p: UpdateProgress) => void) => {
             progressCb = cb;
             return () => undefined;
-          },
-          confirmDiscard: async (message: string) => {
-            confirmCalls++;
-            calls.push(`confirm:${message}`);
-            return confirmResult;
           },
           setDirty: () => {},
           onSlicerProgress: () => () => {},
@@ -985,7 +987,7 @@ describe('store update actions', () => {
     confirmResult = false;
     await useStore.getState().installDownloadedUpdate();
     expect(calls.includes('install')).toBe(false);
-    expect(calls[0]).toContain('confirm:Close MeshSlice Studio and install the update?');
+    expect(calls[0]).toContain('confirm:Install without saving');
     expect(useStore.getState().notice).toBeNull();
     confirmResult = true;
     await useStore.getState().installDownloadedUpdate();

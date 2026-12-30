@@ -1,3 +1,4 @@
+import { answerQuestions } from './answer';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import Module from 'manifold-3d';
@@ -545,11 +546,18 @@ describe('damaged 3MF files', () => {
 
 describe('store 3MF import', () => {
   let confirmResult = true;
+  let asked = false;
+  const stopAnswers = answerQuestions(() => {
+    asked = true;
+    return confirmResult;
+  });
+  afterAll(stopAnswers);
 
   beforeEach(() => {
     confirmResult = true;
+    asked = false;
     Object.defineProperty(globalThis, 'window', {
-      value: { api: { confirmDiscard: async () => confirmResult } },
+      value: { api: {} },
       configurable: true,
       writable: true,
     });
@@ -655,21 +663,7 @@ describe('store 3MF import', () => {
 
   test('a 3MF project imports on its own without asking to discard work', async () => {
     const s = () => useStore.getState();
-    let asked = false;
-    const prev = window.api;
-    Object.defineProperty(globalThis, 'window', {
-      value: {
-        api: {
-          ...prev,
-          confirmDiscard: async () => {
-            asked = true;
-            return false;
-          },
-        },
-      },
-      configurable: true,
-      writable: true,
-    });
+    confirmResult = false;
     s().addShape('box');
     await s().importFiles([{ name: 'job.3mf', ext: '3mf', data: orcaProject() }]);
     expect(asked).toBe(false);

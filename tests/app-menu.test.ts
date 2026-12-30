@@ -59,7 +59,7 @@ describe('title bar File menu', () => {
       expect(labels).toEqual(
         isMac
           ? ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export']
-          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'quit'],
+          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'Preferences…', 'quit'],
       );
       const exp = items.find((i) => i.label === 'Export');
       expect(exp).toBeDefined();

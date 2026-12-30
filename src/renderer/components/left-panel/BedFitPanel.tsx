@@ -21,7 +21,7 @@ export function BedFitPanel({ open, setModelAction }: { open: boolean; setModelA
   return (
     <div className="tool-settings">
       <div className="tool-settings-head">
-        <span className="tool-settings-title">Fit to bed</span>
+        <span className="tool-settings-title">Cut to fit bed</span>
       </div>
       <div className="row-label">Joints</div>
       <div className="seg">
@@ -96,7 +96,7 @@ export function BedFitPanel({ open, setModelAction }: { open: boolean; setModelA
             });
         }}
       >
-        Split to fit bed
+        Cut to fit bed
       </button>
       <button
         type="button"
@@ -107,7 +107,7 @@ export function BedFitPanel({ open, setModelAction }: { open: boolean; setModelA
           if (selectedId) autoSplitConnect(selectedId);
         }}
       >
-        Auto split &amp; connect
+        Turn, cut and add snap joints
       </button>
     </div>
   );

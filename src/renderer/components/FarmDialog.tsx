@@ -5,15 +5,18 @@ import { FarmLibrary } from './farm/FarmLibrary';
 import { FarmStats } from './farm/FarmStats';
 import { useEffect, useState } from 'react';
 import { useStore } from '../store';
+import { HistorySection } from './print/HistorySection';
+import { SpoolPanel } from './SpoolPanel';
 import { PhonePanel } from './PhonePanel';
 
-type FarmTab = 'printers' | 'queue' | 'library' | 'stats' | 'phone';
+type FarmTab = 'printers' | 'queue' | 'library' | 'spools' | 'history' | 'stats' | 'phone';
 
-/** Print farm view: every printer, the shared queue, the G-code library and built-in checks. */
+/** Print farm view: every printer with its controls, the queue, the files, spools and past prints. */
 export function FarmDialog({ onClose }: { onClose: () => void }) {
   const refreshPrinterStatus = useStore((s) => s.refreshPrinterStatus);
   const loadLibrary = useStore((s) => s.loadLibrary);
   const printers = useStore((s) => s.printers.length);
+  const activePrinter = useStore((s) => s.printers.find((p) => p.id === s.activePrinterId) ?? null);
   const queued = useStore((s) => s.printQueue.length);
   const files = useStore((s) => s.printLibrary.length);
   const [tab, setTab] = useState<FarmTab>('printers');
@@ -32,6 +35,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
         { id: 'printers', label: 'Printers', count: printers },
         { id: 'queue', label: 'Queue', count: queued },
         { id: 'library', label: 'G-code library', count: files },
+        { id: 'spools', label: 'Spools' },
+        { id: 'history', label: 'History' },
         { id: 'stats', label: 'Statistics' },
         { id: 'phone', label: 'Phone' },
       ]}
@@ -43,6 +48,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
       {tab === 'printers' && <FarmPrinters />}
       {tab === 'queue' && <FarmQueue />}
       {tab === 'library' && <FarmLibrary />}
+      {tab === 'spools' && <SpoolPanel printer={activePrinter} />}
+      {tab === 'history' && <HistorySection />}
       {tab === 'stats' && <FarmStats />}
       {tab === 'phone' && <PhonePanel />}
     </Modal>

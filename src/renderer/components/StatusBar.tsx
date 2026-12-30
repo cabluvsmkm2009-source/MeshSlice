@@ -1,12 +1,10 @@
 import { useStore } from '../store';
-import { THEMES, type Theme } from '../theme';
+import { Icon } from '../icons';
 
-/** Mouse and key help, how many models there are, and the colors. A notice takes its place while there is one. */
-export function StatusBar({ onShortcuts }: { onShortcuts: () => void }) {
+/** Mouse and key help, and how many models there are. A notice takes its place while there is one. */
+export function StatusBar({ onShortcuts, onPreferences }: { onShortcuts: () => void; onPreferences: () => void }) {
   const notice = useStore((s) => s.notice);
   const setNotice = useStore((s) => s.setNotice);
-  const theme = useStore((s) => s.theme);
-  const setTheme = useStore((s) => s.setTheme);
   const objects = useStore((s) => s.objects);
   const mode = useStore((s) => s.mode);
   const selectedId = useStore((s) => s.selectedId);
@@ -17,7 +15,7 @@ export function StatusBar({ onShortcuts }: { onShortcuts: () => void }) {
       <footer className={`statusbar notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
         <span>{notice.text}</span>
         <button className="icon-btn" onClick={() => setNotice(null)} title="Close this message" aria-label="Close this message">
-          ✕
+          <Icon name="close" />
         </button>
       </footer>
     );
@@ -48,19 +46,9 @@ export function StatusBar({ onShortcuts }: { onShortcuts: () => void }) {
       <button className="seg-btn status-keys" onClick={onShortcuts} title="Show every keyboard shortcut (?)">
         Shortcuts
       </button>
-      <select
-        className="recent-select theme-select"
-        aria-label="Window colors"
-        title="Window colors"
-        value={theme}
-        onChange={(e) => setTheme(e.target.value as Theme)}
-      >
-        {THEMES.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.label}
-          </option>
-        ))}
-      </select>
+      <button className="seg-btn status-keys" onClick={onPreferences} title="Window colors and drag speed">
+        Preferences
+      </button>
     </footer>
   );
 }

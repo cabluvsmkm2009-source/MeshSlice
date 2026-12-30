@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Icon } from '../icons';
 import { EmergencyStop } from './EmergencyStop';
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]';
@@ -73,7 +74,7 @@ export function Modal(props: {
           <div className="modal-title">{title}</div>
           <EmergencyStop />
           <button className="icon-btn" onClick={onClose} disabled={!closable} title="Close" aria-label="Close">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         {tabs}

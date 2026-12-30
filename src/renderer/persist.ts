@@ -42,6 +42,7 @@ export interface StoredState {
   setupSeen: boolean;
   /** Dark or light window colors. */
   theme: Theme;
+  gizmoSpeed: number;
 }
 
 const KEY = 'meshslice:state:v1';
@@ -255,6 +256,7 @@ export function loadStoredState(): Partial<StoredState> {
     if (typeof raw.updateAutoCheck === 'boolean') out.updateAutoCheck = raw.updateAutoCheck;
     if (raw.setupSeen === true) out.setupSeen = true;
     if (isTheme(raw.theme)) out.theme = raw.theme;
+    if (typeof raw.gizmoSpeed === 'number' && raw.gizmoSpeed >= 0.1 && raw.gizmoSpeed <= 10) out.gizmoSpeed = raw.gizmoSpeed;
     return out;
   } catch {
     return {};

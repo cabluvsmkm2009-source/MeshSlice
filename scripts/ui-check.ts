@@ -497,6 +497,28 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
   check(notice.barTop >= notice.stageBottom - 1 && notice.role === 'alert', 'a notice does not cover the view', JSON.stringify(notice));
   await shot('00b-notice.png');
 
+  const reach = await evaluate<any>(`(async () => {
+    const st = window.__store.getState;
+    const said = () => document.querySelector('.stage [role="status"]').textContent;
+    const quiet = said();
+    window.__store.setState({ busy: true, busyText: 'Slicing plate 1' });
+    await new Promise((r) => setTimeout(r, 100));
+    const busy = said();
+    window.__store.setState({ busy: false, busyText: '' });
+    await new Promise((r) => setTimeout(r, 100));
+    const btn = [...document.querySelectorAll('.info-btn')].find((b) => b.offsetParent);
+    btn.scrollIntoView({ block: 'center' });
+    const r = btn.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const hits = [[-11, 0], [11, 0], [0, -11], [0, 11]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy) === btn);
+    const labels = [...document.querySelectorAll('label')].filter((l) => l.offsetParent && l.querySelector(':scope > input[type="checkbox"]'));
+    const small = labels.map((l) => Math.round(l.getBoundingClientRect().height)).filter((h) => h < 24);
+    return { quiet, busy, hits, labels: labels.length, small, view: document.querySelector('.viewport').getAttribute('aria-label') };
+  })()`);
+  check(reach.quiet === '' && reach.busy === 'Slicing plate 1', 'a screen reader hears the progress', JSON.stringify(reach));
+  check(!!reach.view, 'the 3D view has a name', reach.view);
+  check(reach.hits.every(Boolean) && reach.small.length === 0, 'info buttons and checkboxes can be hit in 24 px', JSON.stringify(reach));
+
   const search = await evaluate<any>(`(async () => {
     window.__store.getState().setNotice(null);
     const box = document.querySelector('.settings-search');
@@ -1303,6 +1325,18 @@ async function run(): Promise<void> {
     'Retry asks if the bed is clear, and No sends nothing',
     JSON.stringify(noRetry),
   );
+  const keptHistory = await evaluate<{ title: string; left: number }>(`(async () => {
+    window.__asked.length = 0; window.__sayNo = true;
+    window.__t.button('Clear', window.__t.section('History')).click();
+    await new Promise((r) => setTimeout(r, 100));
+    window.__sayNo = false;
+    return { title: window.__asked[0]?.title ?? '', left: window.__store.getState().printHistory.length };
+  })()`);
+  check(
+    keptHistory.title === 'Clear the history?' && keptHistory.left === 1,
+    'Clear asks before the history goes, and No keeps it',
+    JSON.stringify(keptHistory),
+  );
   await evaluate(`window.__t.button('Retry', window.__t.section('History')).click()`);
   await poll(
     () =>
@@ -1440,6 +1474,18 @@ async function run(): Promise<void> {
   await sleep(150);
   const remainingQueue = await evaluate<number>(`window.__store.getState().printQueue.length`);
   if (remainingQueue > 0) {
+    const refused = await evaluate<{ title: string; left: number }>(`(async () => {
+      window.__asked.length = 0; window.__sayNo = true;
+      window.__t.click('Clear queue');
+      await new Promise((r) => setTimeout(r, 100));
+      window.__sayNo = false;
+      return { title: window.__asked[0]?.title ?? '', left: window.__store.getState().printQueue.length };
+    })()`);
+    check(
+      refused.title === 'Clear the queue?' && refused.left > 0,
+      'Clear queue asks first, and No keeps the jobs',
+      JSON.stringify(refused),
+    );
     await evaluate(`window.__t.click('Clear queue')`);
     await sleep(250);
   }

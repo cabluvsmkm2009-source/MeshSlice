@@ -1,5 +1,6 @@
 // Saved print outcomes in the app data folder. Each outcome keeps the exact G-code,
 // settings, failure height, spool id and webcam frame so "Fix this print" can suggest fixes.
+// The G-code can be many megabytes, so it has a file of its own and a list never loads it.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -27,7 +28,6 @@ function cleanOutcome(raw: unknown): PrintOutcome | null {
   const id = cleanId(o.id);
   if (!id) return null;
   const state = STATES.has(o.state as PrintOutcome['state']) ? (o.state as PrintOutcome['state']) : 'failed';
-  const gcode = typeof o.gcode === 'string' ? o.gcode.slice(0, MAX_GCODE) : '';
   const frame = typeof o.webcamFrame === 'string' && o.webcamFrame.startsWith('data:image/') ? o.webcamFrame.slice(0, MAX_FRAME) : null;
   const settings = o.settings && typeof o.settings === 'object' ? (o.settings as PrintOutcome['settings']) : null;
   return {
@@ -39,7 +39,7 @@ function cleanOutcome(raw: unknown): PrintOutcome | null {
     failureHeight: finiteOrNull(o.failureHeight),
     failureLayer: finiteOrNull(o.failureLayer),
     totalLayers: finiteOrNull(o.totalLayers),
-    gcode,
+    gcodeSize: finiteOrNull(o.gcodeSize) ?? 0,
     settings,
     spoolId: typeof o.spoolId === 'string' ? o.spoolId.slice(0, 64) : '',
     webcamFrame: frame,
@@ -50,6 +50,19 @@ function cleanOutcome(raw: unknown): PrintOutcome | null {
 
 function outcomeFile(dir: string, id: string): string {
   return path.join(dir, `${id}.json`);
+}
+
+function gcodeFile(dir: string, id: string): string {
+  return path.join(dir, `${id}.gcode`);
+}
+
+/** Write the G-code first, so an outcome never promises a file that is not there. */
+async function writeOutcome(dir: string, raw: Record<string, unknown>, gcode: string): Promise<PrintOutcome | null> {
+  const outcome = cleanOutcome({ ...raw, gcodeSize: gcode.length });
+  if (!outcome) return null;
+  await writeFileSafe(gcodeFile(dir, outcome.id), gcode);
+  await writeFileSafe(outcomeFile(dir, outcome.id), JSON.stringify(outcome));
+  return outcome;
 }
 
 /** Read every saved outcome, newest first. Bad files are skipped. */
@@ -64,8 +77,9 @@ async function readAllOutcomes(dir: string): Promise<PrintOutcome[]> {
   for (const name of names) {
     if (!name.endsWith('.json')) continue;
     try {
-      const raw = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8')) as unknown;
-      const outcome = cleanOutcome(raw);
+      const raw = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8')) as Record<string, unknown> | null;
+      // Up to 0.8.2 the G-code was in the same file.
+      const outcome = typeof raw?.gcode === 'string' ? await writeOutcome(dir, raw, raw.gcode) : cleanOutcome(raw);
       if (outcome) outcomes.push(outcome);
     } catch {
       // Skip a damaged file.
@@ -88,19 +102,14 @@ export async function saveOutcome(dir: string, input: PrintOutcomeInput): Promis
     const gcode = typeof input.gcode === 'string' ? input.gcode : '';
     if (gcode.length > MAX_GCODE) return { ok: false, error: 'The G-code is too large to save with the outcome.' };
     const id = cleanId(input.id) || `out_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-    const outcome = cleanOutcome({
-      ...input,
-      id,
-      savedAt: typeof input.savedAt === 'number' && Number.isFinite(input.savedAt) ? input.savedAt : Date.now(),
-    });
-    if (!outcome) return { ok: false, error: 'The print outcome could not be saved.' };
     await fs.mkdir(dir, { recursive: true });
-    const file = outcomeFile(dir, id);
-    await writeFileSafe(file, JSON.stringify(outcome));
+    const savedAt = typeof input.savedAt === 'number' && Number.isFinite(input.savedAt) ? input.savedAt : Date.now();
+    const outcome = await writeOutcome(dir, { ...input, id, savedAt }, gcode);
+    if (!outcome) return { ok: false, error: 'The print outcome could not be saved.' };
     // Keep the folder bounded: remove the oldest files beyond MAX_OUTCOMES.
     const all = await readAllOutcomes(dir);
     for (const old of all.slice(MAX_OUTCOMES)) {
-      await fs.rm(outcomeFile(dir, old.id), { force: true }).catch(() => undefined);
+      await deleteOutcome(dir, old.id);
     }
     return { ok: true, outcome };
   } catch (err) {
@@ -112,5 +121,5 @@ export async function saveOutcome(dir: string, input: PrintOutcomeInput): Promis
 export async function deleteOutcome(dir: string, id: string): Promise<void> {
   const key = cleanId(id);
   if (!key) return;
-  await fs.rm(outcomeFile(dir, key), { force: true }).catch(() => undefined);
+  for (const file of [outcomeFile(dir, key), gcodeFile(dir, key)]) await fs.rm(file, { force: true }).catch(() => undefined);
 }

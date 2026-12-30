@@ -217,6 +217,9 @@ async function makeWinInstaller(t: Target): Promise<void> {
     console.log('Skipped Windows installer: NSIS is not available on this machine.');
     return;
   }
+  const uninstallList = path.join(stageRoot, 'uninstall-list.nsh');
+  const entries = await fsp.readdir(path.join(stageRoot, 'MeshSlice'), { withFileTypes: true });
+  await fsp.writeFile(uninstallList, entries.map((e) => `${e.isDirectory() ? 'RMDir /r' : 'Delete'} "$INSTDIR\\${e.name}"\n`).join(''));
   const outExe = `${archiveBase(t.id)}-setup.exe`;
   await fsp.rm(outExe, { force: true });
   const fileVersion = `${pkg.version.replace(/[^0-9.]/g, '')}.0`;
@@ -229,6 +232,7 @@ async function makeWinInstaller(t: Target): Promise<void> {
       `-DAPP_SIZE_KB=${sizeKb}`,
       `-DOUT_FILE=${outExe}`,
       `-DSTAGE_DIR=${stageRoot}`,
+      `-DUNINSTALL_LIST=${uninstallList}`,
       `-DICON_FILE=${path.join(root, 'build/icon.ico')}`,
       path.join(root, 'scripts/installer.nsi'),
     ],

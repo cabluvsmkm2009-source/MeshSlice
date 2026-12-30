@@ -42,6 +42,7 @@ export function createPrintActions(
 
   return {
     savePrinter: (cfg) => {
+      const before = get().printers.find((p) => p.id === cfg.id);
       set((st) => {
         const exists = st.printers.some((p) => p.id === cfg.id);
         const printers = exists ? st.printers.map((p) => (p.id === cfg.id ? cfg : p)) : [...st.printers, cfg];
@@ -64,8 +65,13 @@ export function createPrintActions(
       });
       // Tokens go to the OS keychain (main process), never to page storage.
       if (typeof window !== 'undefined' && window.api && typeof window.api.secretsSave === 'function') {
+        // An empty key that was empty before was not cleared by a person: the keychain may have been locked at the start.
+        const keys = {
+          ...(cfg.apiKey || before?.apiKey ? { apiKey: cfg.apiKey } : {}),
+          ...(cfg.obicoToken || before?.obicoToken ? { obicoToken: cfg.obicoToken ?? '' } : {}),
+        };
         void window.api
-          .secretsSave(cfg.id, { apiKey: cfg.apiKey, obicoToken: cfg.obicoToken ?? '' })
+          .secretsSave(cfg.id, keys)
           .then((res) => {
             if (res && !res.ok) {
               set({

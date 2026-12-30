@@ -35,6 +35,7 @@ import { FailureDetector } from './failure-detect';
 import { PictureReader } from './picture-reader';
 import { PhoneAlerts } from './alerts';
 import { PhoneServer } from './phone';
+import { logProblem } from './problem-log';
 import { PrinterPushHub } from './printer-push';
 import { listObicoPrinters, runObicoAction, testObico } from './obico';
 import { listSpoolmanSpools, testSpoolman, useSpoolman } from './spoolman';
@@ -49,6 +50,7 @@ export interface PrinterHost {
   updateTray: (status: TrayStatus) => void;
 }
 
+// Everything here stops at will-quit. At before-quit a person can still choose Cancel, and the app goes on.
 export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateTray }: PrinterHost): void {
   // ---- Printers (OctoPrint / Moonraker) ----
 
@@ -87,7 +89,7 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
     pushHub.sync(list);
     syncBambuPrinters(list);
   });
-  app.on('before-quit', () => {
+  app.on('will-quit', () => {
     pushHub.stop();
     syncBambuPrinters([]);
   });
@@ -123,7 +125,7 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
       }),
   );
   ipcMain.handle('failure:delete', async (): Promise<void> => failures.remove());
-  app.on('before-quit', () => failures.stop());
+  app.on('will-quit', () => failures.stop());
 
   // ---- Fix this print: the problem in a saved camera picture ----
 
@@ -152,7 +154,7 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
   );
   ipcMain.handle('picture:delete', async (): Promise<void> => pictures.remove());
   ipcMain.handle('picture:read', async (_e, dataUrl: unknown): Promise<PictureReadResult> => pictures.read(dataUrl));
-  app.on('before-quit', () => pictures.stop());
+  app.on('will-quit', () => pictures.stop());
 
   // ---- Phone view on the local network ----
 
@@ -179,7 +181,7 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
     return phone.newLink();
   });
   ipcMain.on('phone:sync', (_e, state: PhoneSync) => phone.sync(state));
-  app.on('before-quit', () => phone.stop());
+  app.on('will-quit', () => phone.stop());
 
   // ---- Phone alerts (ntfy) ----
 
@@ -203,7 +205,7 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
       title: text(alert.title),
       body: text(alert.body),
     });
-    if (!res.ok) console.warn(`Phone alert not sent: ${res.error}`);
+    if (!res.ok) logProblem('phone alert', res.error);
   });
 
   // ---- Obico (optional failure detection link) ----

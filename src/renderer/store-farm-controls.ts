@@ -15,8 +15,8 @@ export function createFarmControlActions(c: StoreApi): Pick<AppState, 'printerAc
       try {
         const res = await window.api.printerAction(printer, action);
         if (!res.ok) {
-          set({ notice: { kind: 'error', text: res.error ?? 'The printer refused the command.' } });
-          return;
+          set({ notice: { kind: res.unconfirmed ? 'info' : 'error', text: res.error ?? 'The printer refused the command.' } });
+          if (!res.unconfirmed) return;
         }
         await get().refreshPrinterStatus(printer.id);
       } catch (err) {
@@ -34,8 +34,14 @@ export function createFarmControlActions(c: StoreApi): Pick<AppState, 'printerAc
       }
       try {
         const res = await window.api.printerControl(printer, control);
+        if (!res.ok && res.unconfirmed && control.type !== 'emergency-stop') {
+          set({ notice: { kind: 'info', text: res.error ?? 'The printer has not confirmed the control yet.' } });
+          await get().refreshPrinterStatus(printer.id);
+          return;
+        }
         if (!res.ok) {
-          set({ notice: { kind: 'error', text: res.error ?? 'The printer refused the control.' } });
+          const late = res.unconfirmed ? `${printer.name} did not confirm the emergency stop. Use its own switch now.` : '';
+          set({ notice: { kind: 'error', text: late || (res.error ?? 'The printer refused the control.') } });
           return;
         }
         set({ notice: { kind: 'info', text: `Control sent to ${printer.name}.` } });

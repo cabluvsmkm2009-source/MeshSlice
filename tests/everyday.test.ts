@@ -35,6 +35,7 @@ describe('emergency stop', () => {
   test('every printer that works now is on the list, watched or not', () => {
     const busy = possiblyBusyPrinters({
       printers,
+      printHistory: [],
       seenBusy: {},
       clearing: {},
       printerStatuses: {

@@ -6,6 +6,7 @@ import { slicerBusyText } from '../shared/slicer';
 import { DEFAULT_UPDATE_FEED_URL } from '../shared/update';
 import { loadStoredState, saveStoredState, whenSaveFails, setLegacyTokenPageStorage } from './persist';
 import { migratePrinterSecrets } from './printer-secrets';
+import type { PrinterSecrets } from '../shared/api';
 import { plateUid, SIM_OFF, type AppState } from './store-types';
 import { attachRecoveryAutosave, setRecoveryStore } from './recovery';
 import { createStoreCore } from './store-core';
@@ -347,6 +348,15 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.secretsLoad
       if (res.printers.length) useStore.setState({ printers: res.printers });
       // Page storage must not keep a copy of any old token after a good migration.
       if (res.needsScrub) scrubPageTokens();
+      const locked = res.printers.filter((p) => (loaded as Record<string, PrinterSecrets>)[p.id]?.unreadable && !p.apiKey && !p.obicoToken);
+      if (locked.length) {
+        useStore.setState({
+          notice: {
+            kind: 'error',
+            text: `The saved keys of ${locked.map((p) => p.name).join(', ')} could not be read, because the keychain of your system did not open them. They are still saved. Unlock the keychain and start MeshSlice Studio again, or type the key again in the printer settings.`,
+          },
+        });
+      }
     }
     startBackgroundPrintWatch();
     syncPrinterPush();

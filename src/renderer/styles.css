@@ -3202,6 +3202,21 @@ kbd {
   gap: 8px;
 }
 
+/* Only for screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The whole label is the click area of its checkbox. */
+label:has(> input[type="checkbox"]) {
+  min-height: 24px;
+}
+
 /* One setting: name, info and reset on the left, its control on the right */
 .field-name {
   display: flex;
@@ -3216,6 +3231,7 @@ kbd {
 }
 
 .info-btn {
+  position: relative;
   width: 18px;
   height: 18px;
   flex: none;
@@ -3228,6 +3244,13 @@ kbd {
     italic 600 12px / 1 Georgia,
     serif;
   cursor: pointer;
+}
+
+/* The click area is 24 px, larger than the circle. */
+.info-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 
 .info-btn:hover,

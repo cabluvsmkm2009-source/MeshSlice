@@ -348,6 +348,20 @@ export async function cleanUpdateParts(destDir: string): Promise<void> {
   }
 }
 
+const FAILED_FILE = 'update-failed.json';
+
+/** The note of the install helper about a setup that did not work. It is read once. The code is null when the setup did not start. */
+export async function takeFailedUpdate(updatesDir: string): Promise<{ code: number | null } | null> {
+  const file = path.join(updatesDir, FAILED_FILE);
+  try {
+    const note = JSON.parse(await fsp.readFile(file, 'utf8')) as { code?: unknown } | null;
+    await fsp.rm(file, { force: true });
+    return { code: typeof note?.code === 'number' ? note.code : null };
+  } catch {
+    return null;
+  }
+}
+
 /** Error when a downloaded update is not the installer type for the given system. Null when it is OK. */
 export function installerExtensionError(filePath: string, platform: NodeJS.Platform = process.platform): string | null {
   const ext = path.extname(String(filePath ?? '')).toLowerCase();
@@ -515,13 +529,22 @@ function launch() {
   if (platform === 'win32') args = ['/S'];
   else if (platform === 'linux') { cmd = 'sh'; args = [file]; }
   else { process.exit(0); }
-  let child;
-  try { child = spawn(cmd, args, { stdio: 'ignore' }); } catch { process.exit(1); }
-  child.on('error', () => process.exit(1));
-  child.on('exit', () => {
+  let ended = false;
+  // The app must open again in every case. After a failure it is the old version, which reads the note and says so.
+  const end = (code) => {
+    if (ended) return;
+    ended = true;
+    if (code !== 0) {
+      try { fs.writeFileSync(path.join(path.dirname(file), ${JSON.stringify(FAILED_FILE)}), JSON.stringify({ code })); } catch {}
+    }
     try { unlinkSync(file); } catch {}
-    relaunchApp(() => process.exit(0));
-  });
+    relaunchApp(() => process.exit(code === 0 ? 0 : 1));
+  };
+  try {
+    const child = spawn(cmd, args, { stdio: 'ignore' });
+    child.on('error', () => end(null));
+    child.on('exit', (code) => end(code));
+  } catch { end(null); }
 }
 const iv = setInterval(() => {
   if (alive() && Date.now() - start < 30000) return;

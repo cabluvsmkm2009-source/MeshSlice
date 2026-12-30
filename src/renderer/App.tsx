@@ -171,8 +171,12 @@ export default function App() {
             )}
             {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
             {mode === 'model' && <ToolBar />}
+            {/* Always there: a screen reader only tells changes inside a status that it already knows. */}
+            <div className="sr-only" role="status">
+              {busy ? busyText || 'Slicing the plate…' : ''}
+            </div>
             {busy && (
-              <div className="busy-overlay">
+              <div className="busy-overlay" aria-hidden="true">
                 <div className="busy-card">
                   <span className="spinner big" />
                   <div>

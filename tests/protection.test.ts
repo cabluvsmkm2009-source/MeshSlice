@@ -45,7 +45,7 @@ describe('printer secrets in the OS keychain store', () => {
     });
     // A different codec (wrong keychain) cannot read the values.
     const wrong: SecretCodec = { ...codec, decrypt: () => null };
-    expect(await loadSecrets(file, wrong)).toEqual({});
+    expect(await loadSecrets(file, wrong)).toEqual({ p1: { unreadable: true } });
   });
 
   test('empty tokens remove the entry, and delete removes all tokens of a printer', async () => {
@@ -86,14 +86,33 @@ describe('printer secrets in the OS keychain store', () => {
     expect((await savePrinterSecret(file, codec, 'p1', { apiKey: 'one' })).ok).toBe(true);
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
     await fs.writeFile(file, JSON.stringify({ bad: { data: 'nope' }, ...data }));
-    expect(await loadSecrets(file, codec)).toEqual({ p1: { apiKey: 'one' } });
+    expect(await loadSecrets(file, codec)).toEqual({ bad: { unreadable: true }, p1: { apiKey: 'one' } });
     const off: SecretCodec = { ...codec, available: () => later(false) };
     expect((await savePrinterSecret(file, off, 'p2', { apiKey: 'two' })).ok).toBe(false);
-    expect(await loadSecrets(file, off)).toEqual({});
+    expect(await loadSecrets(file, off)).toEqual({ bad: { unreadable: true }, p1: { unreadable: true } });
     const broken: SecretCodec = { ...codec, encrypt: () => Promise.reject(new Error('locked')) };
     const failed = await savePrinterSecret(file, broken, 'p3', { apiKey: 'three' });
     expect(failed.ok).toBe(false);
     expect(failed.error).toContain('locked');
+  });
+
+  test('keys that a locked keychain cannot read are named, and stay when the printer is saved without them', async () => {
+    const file = await tempSecretFile();
+    const open = fakeCodec();
+    const locked: SecretCodec = { ...open, available: () => false, decrypt: () => null };
+    await savePrinterSecret(file, open, 'p1', { apiKey: 'kept', obicoToken: 'too' });
+    expect(await loadSecrets(file, locked)).toEqual({ p1: { unreadable: true } });
+    expect(await loadSecrets(file, { ...open, decrypt: () => null })).toEqual({ p1: { unreadable: true } });
+    // The window never had the keys, so it sends none.
+    expect((await savePrinterSecret(file, locked, 'p1', {})).ok).toBe(true);
+    expect((await savePrinterSecret(file, open, 'p1', {})).ok).toBe(true);
+    expect(await loadSecrets(file, open)).toEqual({ p1: { apiKey: 'kept', obicoToken: 'too' } });
+    // One key typed again: the other one is not lost.
+    expect((await savePrinterSecret(file, open, 'p1', { apiKey: 'new' })).ok).toBe(true);
+    expect(await loadSecrets(file, open)).toEqual({ p1: { apiKey: 'new', obicoToken: 'too' } });
+    // One key cleared by a person: only that one goes.
+    expect((await savePrinterSecret(file, open, 'p1', { obicoToken: '' })).ok).toBe(true);
+    expect(await loadSecrets(file, open)).toEqual({ p1: { apiKey: 'new' } });
   });
 
   test('a damaged file or bad entry is ignored without a crash', async () => {
@@ -104,7 +123,7 @@ describe('printer secrets in the OS keychain store', () => {
       file,
       JSON.stringify({ p1: { data: 'enc:!!!' }, p2: { data: 5 }, p3: { data: `enc:${Buffer.from('not json').toString('base64')}` } }),
     );
-    expect(await loadSecrets(file, fakeCodec())).toEqual({});
+    expect(await loadSecrets(file, fakeCodec())).toEqual({ p1: { unreadable: true }, p3: { unreadable: true } });
   });
 });
 

@@ -3,6 +3,7 @@
 !include "MUI2.nsh"
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 !ifndef APP_VERSION
   !define APP_VERSION "0.0.0"
@@ -21,6 +22,10 @@
 !endif
 !ifndef ICON_FILE
   !define ICON_FILE "icon.ico"
+!endif
+; Lines that delete each file and folder of the app, made by package.ts from what is packed.
+!ifndef UNINSTALL_LIST
+  !error "Set UNINSTALL_LIST to the file with the delete lines."
 !endif
 
 Name "MeshSlice Studio"
@@ -42,6 +47,7 @@ Var DesktopCheckbox
 Icon "${ICON_FILE}"
 UninstallIcon "${ICON_FILE}"
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE UseOwnFolder
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom DesktopPageCreate DesktopPageLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -58,7 +64,24 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName" "MeshSlice Studio"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "MeshSlice Studio"
 
+; Always install into a folder of its own, also when a person picks one with other files in it.
+; A folder that already has MeshSlice stays as it is, so an update does not make a second copy.
+Function UseOwnFolder
+  ${GetFileName} "$INSTDIR" $0
+  ${If} $0 != "MeshSlice"
+  ${AndIfNot} ${FileExists} "$INSTDIR\MeshSlice.exe"
+    StrCpy $0 "$INSTDIR" 1 -1
+    ${If} $0 == "\"
+      StrCpy $INSTDIR "$INSTDIR" -1
+    ${EndIf}
+    StrCpy $INSTDIR "$INSTDIR\MeshSlice"
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
+  ${If} ${Silent}
+    Call UseOwnFolder
+  ${EndIf}
   ; Keep the earlier choice when MeshSlice is already installed, so updates do not change the desktop icon.
   ; A new install starts with the box checked.
   ReadRegStr $0 HKCU "Software\MeshSlice" "DesktopIcon"
@@ -131,5 +154,8 @@ Section "Uninstall"
   Delete "$DESKTOP\MeshSlice Studio.lnk"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MeshSlice"
   DeleteRegKey HKCU "Software\MeshSlice"
-  RMDir /r "$INSTDIR"
+  ; Only what Setup put there: the folder can hold files of the person too. The folder itself goes when it is empty.
+  !include "${UNINSTALL_LIST}"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
 SectionEnd

@@ -16,6 +16,7 @@ import { controlGcode } from '../src/core/printerControls';
 import { bambuAction, bambuGcode, bambuPrint, bambuSnapshot, bambuStatus, testBambu } from './bambu';
 import { fetchObicoInfo, listObicoPrinters, runObicoAction, testObico } from './obico';
 import { fetchSpoolmanInfo } from './spoolman';
+import { linkedInfo } from './linked-info';
 
 export { listObicoPrinters, runObicoAction, testObico };
 
@@ -24,6 +25,15 @@ const UPLOAD_TIMEOUT_MS = 180_000;
 const WEBCAM_TIMEOUT_MS = 8_000;
 /** Moonraker answers a G-code script only when it is done, and a plate change takes minutes. */
 const CLEAR_TIMEOUT_MS = 10 * 60_000;
+/** Times that the tests make shorter. */
+export const printerNet = {
+  /** Klipper answers pause, homing and the like only when it is done with them. */
+  commandMs: 60_000,
+  /** Nobody may wait long to hear that an emergency stop was not confirmed. */
+  stopMs: 15_000,
+  /** How long the status of a printer waits for Obico and Spoolman. */
+  linkedMs: 1000,
+};
 const MAX_WEBCAM_BYTES = 5 * 1024 * 1024;
 
 function msg(err: unknown): string {
@@ -58,6 +68,26 @@ function redirectText(root: string, path: string, location: string | null): stri
     : `${start} Check the address in the printer settings.`;
 }
 
+/** The printer took the request, but did not answer in time. */
+class NoAnswerYet extends Error {}
+
+/** A request that got through and then waited too long. A printer that cannot be reached at all fails sooner, in another way. */
+function isLate(err: unknown): boolean {
+  const cause = err instanceof Error ? (err.cause as { code?: string } | undefined) : undefined;
+  return (err instanceof Error && err.name === 'TimeoutError') || cause?.code === 'UND_ERR_HEADERS_TIMEOUT';
+}
+
+/** What to say about a command that failed. One without an answer may still be carried out. */
+function commandFailed(err: unknown): PrinterActionResult {
+  if (!(err instanceof NoAnswerYet)) return { ok: false, error: msg(err) };
+  return {
+    ok: false,
+    unconfirmed: true,
+    error:
+      'The command was sent, but the printer has not confirmed it yet. It may still be working on it. Look at the printer before you send it again.',
+  };
+}
+
 async function send(cfg: PrinterConfig, path: string, init: RequestInit = {}, timeoutMs = TEST_TIMEOUT_MS): Promise<Response> {
   const root = baseUrl(cfg);
   let res: Response;
@@ -69,8 +99,9 @@ async function send(cfg: PrinterConfig, path: string, init: RequestInit = {}, ti
       headers: { ...authHeaders(cfg), ...((init.headers as Record<string, string> | undefined) ?? {}) },
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
-    throw new Error(`Could not reach the printer at ${root}. Check the address and that the printer is on and on the same network.`);
+  } catch (err) {
+    const text = `Could not reach the printer at ${root}. Check the address and that the printer is on and on the same network.`;
+    throw isLate(err) ? new NoAnswerYet(text) : new Error(text);
   }
   if (res.status >= 300 && res.status < 400) {
     throw new Error(redirectText(root, path, res.headers.get('location')));
@@ -355,14 +386,19 @@ async function readPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
 
 /** Read printer status. A linked Obico printer adds its failure detection state. Never throws. */
 export async function fetchPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
-  let status = cfg.kind === 'bambu' ? await bambuStatus(cfg) : await readPrinterStatus(cfg);
-  if (String(cfg.obicoPrinterId ?? '').trim() && String(cfg.obicoToken ?? '').trim()) {
-    status = { ...status, obico: await fetchObicoInfo(cfg) };
-  }
-  if (String(cfg.spoolmanSpoolId ?? '').trim()) {
-    status = { ...status, spoolman: await fetchSpoolmanInfo(cfg) };
-  }
-  return status;
+  const hasObico = String(cfg.obicoPrinterId ?? '').trim() && String(cfg.obicoToken ?? '').trim();
+  const hasSpool = String(cfg.spoolmanSpoolId ?? '').trim();
+  const key = (...parts: (string | undefined)[]) => JSON.stringify(parts);
+  const [status, obico, spoolman] = await Promise.all([
+    cfg.kind === 'bambu' ? bambuStatus(cfg) : readPrinterStatus(cfg),
+    hasObico
+      ? linkedInfo(key('obico', cfg.obicoUrl, cfg.obicoToken, cfg.obicoPrinterId), () => fetchObicoInfo(cfg), printerNet.linkedMs)
+      : undefined,
+    hasSpool
+      ? linkedInfo(key('spoolman', cfg.spoolmanUrl, cfg.spoolmanSpoolId), () => fetchSpoolmanInfo(cfg), printerNet.linkedMs)
+      : undefined,
+  ]);
+  return { ...status, ...(obico ? { obico } : {}), ...(spoolman ? { spoolman } : {}) };
 }
 
 /** Upload G-code and start the print. */
@@ -449,8 +485,14 @@ export async function printGcode(cfg: PrinterConfig, fileName: string, gcode: st
     form.append('root', 'gcodes');
     const up = await send(cfg, '/server/files/upload', { method: 'POST', body: form }, UPLOAD_TIMEOUT_MS);
     if (!up.ok) return { ok: false, error: await failText(cfg, up) };
-    const start = await send(cfg, `/printer/print/start?filename=${encodeURIComponent(name)}`, { method: 'POST' });
-    if (!start.ok) return { ok: false, error: await failText(cfg, start) };
+    try {
+      const start = await send(cfg, `/printer/print/start?filename=${encodeURIComponent(name)}`, { method: 'POST' }, printerNet.commandMs);
+      if (!start.ok) return { ok: false, error: await failText(cfg, start) };
+    } catch (err) {
+      // The print may be starting. As a failed job it would be offered again, and could print twice.
+      // As a sent one, the next looks at the printer show if it runs.
+      if (!(err instanceof NoAnswerYet)) throw err;
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: msg(err) };
@@ -612,11 +654,11 @@ export async function runPrinterAction(cfg: PrinterConfig, action: PrinterAction
       return { ok: true };
     }
     const path = action === 'pause' ? '/printer/print/pause' : action === 'resume' ? '/printer/print/resume' : '/printer/print/cancel';
-    const res = await send(cfg, path, { method: 'POST' });
+    const res = await send(cfg, path, { method: 'POST' }, printerNet.commandMs);
     if (!res.ok) return { ok: false, error: await failText(cfg, res) };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: msg(err) };
+    return commandFailed(err);
   }
 }
 
@@ -640,18 +682,18 @@ export async function runPrinterControl(cfg: PrinterConfig, control: PrinterCont
       if (control.type === 'emergency-stop') {
         // A G-code script waits for Klipper's command lock, so M112 could sit behind a running
         // move. Moonraker's own endpoint tells Klipper to stop without that lock.
-        const res = await send(cfg, '/printer/emergency_stop', { method: 'POST' });
+        const res = await send(cfg, '/printer/emergency_stop', { method: 'POST' }, printerNet.stopMs);
         if (!res.ok) return { ok: false, error: await failText(cfg, res) };
         return { ok: true };
       }
       const script = built.commands.join('\n');
-      const res = await send(cfg, `/printer/gcode/script?script=${encodeURIComponent(script)}`, { method: 'POST' });
+      const res = await send(cfg, `/printer/gcode/script?script=${encodeURIComponent(script)}`, { method: 'POST' }, printerNet.commandMs);
       if (!res.ok) return { ok: false, error: await failText(cfg, res) };
       return { ok: true };
     }
     return { ok: false, error: 'PrusaLink does not offer direct G-code controls.' };
   } catch (err) {
-    return { ok: false, error: msg(err) };
+    return commandFailed(err);
   }
 }
 
@@ -677,7 +719,7 @@ export async function clearPrinterBed(cfg: PrinterConfig): Promise<PrinterAction
           );
     return res.ok ? { ok: true } : { ok: false, error: await failText(cfg, res) };
   } catch (err) {
-    return { ok: false, error: msg(err) };
+    return commandFailed(err);
   }
 }
 

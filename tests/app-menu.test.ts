@@ -10,10 +10,12 @@ describe('title bar Help menu', () => {
   for (const isMac of [true, false]) {
     test(`Help has About MeshSlice and Check for Updates (isMac=${isMac})`, () => {
       const actions: string[] = [];
+      let logShown = 0;
       const template = buildMenuTemplate({
         appName: 'MeshSlice Studio',
         isMac,
         onAction: (action) => actions.push(action),
+        onShowLog: () => logShown++,
       });
 
       // The standard menus stay, so copy, paste, zoom and window shortcuts still work.
@@ -24,9 +26,10 @@ describe('title bar Help menu', () => {
       const help = template.find((m) => m.label === 'Help');
       expect(help).toBeDefined();
       const items = submenuOf(help!);
-      expect(items.map((i) => i.label)).toEqual(['Keyboard Shortcuts', 'About MeshSlice Studio', 'Check for Updates…']);
+      expect(items.map((i) => i.label)).toEqual(['Keyboard Shortcuts', 'About MeshSlice Studio', 'Check for Updates…', 'Show Problem Log']);
       for (const item of items) (item.click as () => void)();
       expect(actions).toEqual(['shortcuts', 'about', 'check-updates']);
+      expect(logShown).toBe(1);
 
       // The app menu on macOS also shows About MeshSlice.
       const appMenu = template.find((m) => m.label === 'MeshSlice Studio');
@@ -48,6 +51,7 @@ describe('title bar File menu', () => {
         appName: 'MeshSlice Studio',
         isMac,
         onAction: (action) => actions.push(action),
+        onShowLog: () => undefined,
       });
 
       // File comes after the app menu on macOS, else first.

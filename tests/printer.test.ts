@@ -419,7 +419,7 @@ describe('store print actions', () => {
             return { ok: true };
           },
           secretsSave: async (id: string, secrets: { apiKey?: string; obicoToken?: string }) => {
-            calls.push(`secret:${id}:${secrets.apiKey ?? ''}:${secrets.obicoToken ?? ''}`);
+            calls.push(`secret:${id}:${secrets.apiKey ?? 'unchanged'}:${secrets.obicoToken ?? 'unchanged'}`);
             return { ok: true };
           },
           secretsDelete: async (id: string) => {
@@ -670,6 +670,22 @@ describe('store print actions', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(calls).toContain('secret-delete:p1');
     expect(useStore.getState().printWatching).toBe(false);
+  });
+
+  test('a key the window never had is not sent as cleared, and a key that a person clears is', async () => {
+    const bare = { ...printer(), apiKey: '', obicoToken: '' };
+    useStore.setState({ printers: [bare] });
+    useStore.getState().savePrinter({ ...bare, name: 'Renamed' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toContain('secret:p1:unchanged:unchanged');
+    useStore.getState().savePrinter({ ...bare, apiKey: 'typed' });
+    useStore.getState().savePrinter(bare);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.filter((x) => x.startsWith('secret:'))).toEqual([
+      'secret:p1:unchanged:unchanged',
+      'secret:p1:typed:unchanged',
+      'secret:p1::unchanged',
+    ]);
   });
 
   test('an idle read keeps the background watch going', async () => {

@@ -43,13 +43,24 @@ export function FarmQueue() {
       void dispatchQueueJob(job.id, printer.id);
     }
   };
+  const onClear = async () => {
+    if (
+      await ask({
+        title: 'Clear the queue?',
+        text: `${queue.length === 1 ? 'The waiting job is' : `All ${queue.length} waiting jobs are`} removed. This cannot be undone. The files stay in the G-code library.`,
+        action: 'Clear queue',
+        danger: true,
+      })
+    )
+      clearQueue();
+  };
   const leftIn = (p: PrinterConfig) => gramsLeft(p, spools, statuses[p.id]);
   return (
     <div className="print-section">
       <div className="print-section-head">
         <span className="print-section-title">Queue ({queue.length})</span>
         {queue.length > 0 && (
-          <button className="btn small" onClick={clearQueue}>
+          <button className="btn small" onClick={() => void onClear()}>
             Clear queue
           </button>
         )}

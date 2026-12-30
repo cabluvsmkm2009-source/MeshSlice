@@ -31,7 +31,7 @@ function outcome(over: Partial<PrintOutcome> = {}): PrintOutcome {
     failureHeight: 12,
     failureLayer: 60,
     totalLayers: 150,
-    gcode: 'G28\nG1 X10 Y10\n; total filament used [g] = 25\n',
+    gcodeSize: 50,
     settings: { ...DEFAULT_SETTINGS },
     spoolId: '3',
     webcamFrame: null,
@@ -107,7 +107,10 @@ describe('saved print outcomes', () => {
     const list = await listOutcomes(dir);
     expect(list.outcomes.length).toBe(1);
     const o = list.outcomes[0];
-    expect(o.gcode).toBe('G28\nG1 X10 Y10\n');
+    expect(await fs.readFile(path.join(dir, `${id}.gcode`), 'utf8')).toBe('G28\nG1 X10 Y10\n');
+    // The list says how much there is, and does not carry it.
+    expect(o.gcodeSize).toBe(15);
+    for (const got of [res.outcome, o]) expect(got).not.toHaveProperty('gcode');
     expect(o.settings!.layerHeight).toBe(0.28);
     expect(o.failureHeight).toBe(12);
     expect(o.failureLayer).toBe(60);
@@ -126,9 +129,23 @@ describe('saved print outcomes', () => {
     await saveOutcome(dir, { id: 'old', state: 'failed', savedAt: 300, gcode: 'old2' });
     const list = await listOutcomes(dir);
     expect(list.outcomes.map((o) => o.id)).toEqual(['old', 'new']);
-    expect(list.outcomes[0].gcode).toBe('old2');
+    expect(list.outcomes[0].gcodeSize).toBe(4);
+    expect(await fs.readFile(path.join(dir, 'old.gcode'), 'utf8')).toBe('old2');
     await deleteOutcome(dir, 'old');
     expect((await listOutcomes(dir)).outcomes.map((o) => o.id)).toEqual(['new']);
+    expect((await fs.readdir(dir)).sort()).toEqual(['new.gcode', 'new.json']);
+  });
+
+  test('an outcome of an older version gives its G-code a file of its own', async () => {
+    const dir = await tempDir();
+    const { gcodeSize: _, ...old } = outcome();
+    await fs.writeFile(path.join(dir, 'out_1.json'), JSON.stringify({ ...old, gcode: 'G28\nM84\n' }));
+    for (let i = 0; i < 2; i++) {
+      const [o] = (await listOutcomes(dir)).outcomes;
+      expect(o).toEqual(outcome({ gcodeSize: 8 }));
+      expect(JSON.parse(await fs.readFile(path.join(dir, 'out_1.json'), 'utf8'))).toEqual(o);
+      expect(await fs.readFile(path.join(dir, 'out_1.gcode'), 'utf8')).toBe('G28\nM84\n');
+    }
   });
 
   test('saving more than 40 outcomes removes the oldest files from the folder', async () => {
@@ -141,6 +158,7 @@ describe('saved print outcomes', () => {
     expect(files.length).toBe(40);
     expect(files).not.toContain('out0.json');
     expect(files).not.toContain('out1.json');
+    expect((await fs.readdir(dir)).filter((n) => n.endsWith('.gcode')).length).toBe(40);
     const list = await listOutcomes(dir);
     expect(list.outcomes.length).toBe(40);
     expect(list.outcomes[0].id).toBe('out41');

@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MenuAction, TrayStatus } from '../src/shared/api';
-import { cleanUpdateParts } from './updater';
+import { cleanUpdateParts, takeFailedUpdate } from './updater';
+import { logProblem, problemLogFile, startProblemLog } from './problem-log';
 import { clearRecovery } from './recovery';
 import { buildMenuTemplate } from './app-menu';
 import type { SecretCodec } from './secrets';
@@ -252,6 +254,12 @@ function sendMenuAction(action: MenuAction): void {
   }
 }
 
+async function showProblemLog(): Promise<void> {
+  const file = problemLogFile(app.getPath('userData'));
+  if (existsSync(file)) return shell.showItemInFolder(file);
+  await dialog.showMessageBox({ type: 'info', title: 'MeshSlice Studio', message: 'No problems were logged yet.' });
+}
+
 /** Menu bar for the title bar: File, standard menus, and Help > About MeshSlice and Check for Updates. */
 function buildAppMenu(): void {
   const template = buildMenuTemplate({
@@ -259,6 +267,7 @@ function buildAppMenu(): void {
     appName: 'MeshSlice Studio',
     isMac: process.platform === 'darwin',
     onAction: sendMenuAction,
+    onShowLog: () => void showProblemLog(),
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -276,8 +285,33 @@ app.on('second-instance', () => {
   if (!quitting || mainWindow) showMainWindow();
 });
 
+/** The last update did not work, and this is still the old version. */
+async function tellFailedUpdate(updatesDir: string): Promise<void> {
+  const failed = await takeFailedUpdate(updatesDir);
+  if (!failed) return;
+  const why = failed.code === null ? 'The setup did not start.' : `The setup ended with code ${failed.code}.`;
+  logProblem('update', why);
+  const options = {
+    type: 'warning' as const,
+    title: 'MeshSlice Studio',
+    message: 'The update was not installed.',
+    detail: `${why} You still have MeshSlice Studio ${app.getVersion()}. Try again with Help > Check for Updates, or get the new version from the release page.`,
+  };
+  await (mainWindow && !mainWindow.isDestroyed() ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options));
+}
+
+// The monitor only looks: Electron still shows its own message about the error.
+process.on('uncaughtExceptionMonitor', (err) => logProblem('main', err));
+app.on('render-process-gone', (_e, _wc, d) => {
+  if (d.reason !== 'clean-exit') logProblem('window', `${d.reason} (${d.exitCode})`);
+});
+app.on('child-process-gone', (_e, d) => {
+  if (d.reason !== 'clean-exit') logProblem(`process ${d.type}`, `${d.reason} (${d.exitCode})`);
+});
+
 app.whenReady().then(() => {
   if (!onlyCopy) return;
+  startProblemLog(app.getPath('userData'), app.getVersion());
   // Windows uses this id for desktop notifications from the background.
   app.setAppUserModelId('com.meshslice.app');
   registerIpc();
@@ -289,7 +323,9 @@ app.whenReady().then(() => {
   }
   buildAppMenu();
   createWindow();
-  void cleanUpdateParts(path.join(app.getPath('userData'), 'updates'));
+  const updatesDir = path.join(app.getPath('userData'), 'updates');
+  void cleanUpdateParts(updatesDir);
+  void tellFailedUpdate(updatesDir);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else showMainWindow();

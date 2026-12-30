@@ -111,37 +111,35 @@ export class MqttClient {
   private read(data: Buffer): void {
     this.lastSeen = Date.now();
     this.buf = this.buf.length ? Buffer.concat([this.buf, data]) : data;
-    let packets: { type: number; body: Buffer }[];
+    // A message that is too short for what it should hold breaks the reading too, not only a wrong length.
     try {
       const r = readPackets(this.buf);
-      packets = r.packets;
       this.buf = Buffer.from(r.rest);
+      for (const { type, body } of r.packets) {
+        const kind = type >> 4;
+        if (kind === 2) this.onConnack?.(body[1] ?? 255);
+        else if (kind === 4 || kind === 9) {
+          const id = body.readUInt16BE(0);
+          const ack = this.acks.get(id);
+          if (!ack) continue;
+          this.acks.delete(id);
+          clearTimeout(ack.timer);
+          if (kind === 9 && body[2] === 0x80) ack.reject(new Error('refused'));
+          else ack.resolve();
+        } else if (kind === 3) {
+          const qos = (type >> 1) & 3;
+          const n = body.readUInt16BE(0);
+          let at = 2 + n;
+          const topic = body.subarray(2, at).toString('utf8');
+          if (qos > 0) {
+            this.socket?.write(packet(0x40, Buffer.from(body.subarray(at, at + 2))));
+            at += 2;
+          }
+          this.onMessage(topic, body.subarray(at));
+        }
+      }
     } catch (e) {
       this.close(e instanceof Error ? e.message : String(e));
-      return;
-    }
-    for (const { type, body } of packets) {
-      const kind = type >> 4;
-      if (kind === 2) this.onConnack?.(body[1] ?? 255);
-      else if (kind === 4 || kind === 9) {
-        const id = body.readUInt16BE(0);
-        const ack = this.acks.get(id);
-        if (!ack) continue;
-        this.acks.delete(id);
-        clearTimeout(ack.timer);
-        if (kind === 9 && body[2] === 0x80) ack.reject(new Error('refused'));
-        else ack.resolve();
-      } else if (kind === 3) {
-        const qos = (type >> 1) & 3;
-        const n = body.readUInt16BE(0);
-        let at = 2 + n;
-        const topic = body.subarray(2, at).toString('utf8');
-        if (qos > 0) {
-          this.socket?.write(packet(0x40, Buffer.from(body.subarray(at, at + 2))));
-          at += 2;
-        }
-        this.onMessage(topic, body.subarray(at));
-      }
     }
   }
 

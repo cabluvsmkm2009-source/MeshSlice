@@ -164,7 +164,7 @@ export function OutcomesSection({ active }: { active: boolean }) {
             </div>
             {open.notes && <div className="muted">Note: {open.notes}</div>}
             <div className="muted">
-              Saved with {Math.round(open.gcode.length / 1024)} KB of G-code (
+              Saved with {Math.round(open.gcodeSize / 1024)} KB of G-code (
               {open.settings ? `${open.settings.layerHeight} mm layers, ${open.settings.infillDensity}% infill` : 'no settings'}
               {open.webcamFrame ? ', webcam frame' : ''}).
             </div>

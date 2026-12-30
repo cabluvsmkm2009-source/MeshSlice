@@ -16,6 +16,7 @@ import {
   parseVersion,
   platformAssetKey,
   UpdateCheckGuard,
+  takeFailedUpdate,
   updateLauncherScript,
 } from '../electron/updater';
 import { buildReleaseManifest } from '../scripts/release-manifest';
@@ -546,6 +547,45 @@ describe('install update', () => {
         ).toBe(false);
       } finally {
         await fsp.rm(home, { recursive: true, force: true });
+      }
+    },
+    20000,
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'a setup that fails or cannot start opens the old app again and leaves a note for it',
+    async () => {
+      const { spawnSync } = await import('node:child_process');
+      for (const [platform, content, code] of [
+        ['linux', '#!/bin/sh\nexit 3\n', 3],
+        // Not a program for this system, so it cannot start.
+        ['win32', 'nothing to run', null],
+      ] as const) {
+        const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-update-fails-'));
+        try {
+          const updates = path.join(home, 'updates');
+          await fsp.mkdir(updates, { recursive: true });
+          const file = path.join(updates, 'MeshSlice-0.3.0-setup');
+          await fsp.writeFile(file, content);
+          const copy = path.join(home, 'meshslice');
+          const marker = path.join(home, 'started.txt');
+          await fsp.writeFile(copy, `#!/bin/sh\necho old > "${marker}"\n`);
+          await fsp.chmod(copy, 0o755);
+          const helper = path.join(home, 'helper.cjs');
+          await fsp.writeFile(helper, updateLauncherScript(999999, file, platform, copy));
+          spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home, LOCALAPPDATA: home }, timeout: 15000 });
+          let started = '';
+          for (let i = 0; i < 40 && !started; i++) {
+            started = await fsp.readFile(marker, 'utf8').catch(() => '');
+            if (!started) await new Promise((r) => setTimeout(r, 100));
+          }
+          expect(started.trim()).toBe('old');
+          expect(await takeFailedUpdate(updates)).toEqual({ code });
+          // It is told once.
+          expect(await takeFailedUpdate(updates)).toBeNull();
+        } finally {
+          await fsp.rm(home, { recursive: true, force: true });
+        }
       }
     },
     20000,

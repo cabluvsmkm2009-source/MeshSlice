@@ -29,6 +29,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const [openItem, setOpenItem] = useState<MenuItemId | null>('plates');
   // Pre-slice analysis runs while the Checks panel is open, after a model or print-setting change.
   // It stays off while the panel is closed, so paints and edits do not wait for mesh analysis.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of the models or settings starts a new check.
   useEffect(() => {
     if (openItem !== 'preflight') return;
     const t = setTimeout(() => void useStore.getState().runPreflight(), 450);
@@ -55,7 +56,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
           ...((selected.features?.length ?? 0) > 0
             ? [{ id: 'features' as const, label: 'Features', title: 'Steps of the selected model' }]
             : []),
-          { id: 'object-settings' as const, label: 'Object settings', title: "Walls, solid layers and infill for this object" },
+          { id: 'object-settings' as const, label: 'Object settings', title: 'Walls, solid layers and infill for this object' },
           { id: 'height-ranges' as const, label: 'Height ranges', title: 'Height range modifiers for this object' },
         ]
       : []),
@@ -70,7 +71,15 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
         aria-label={collapsed ? 'Open the menu' : 'Collapse the menu'}
         aria-expanded={!collapsed}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
           <path d={collapsed ? 'M10 6l6 6-6 6' : 'M14 6l-6 6 6 6'} />
         </svg>
       </button>

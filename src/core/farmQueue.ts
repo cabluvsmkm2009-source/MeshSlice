@@ -76,7 +76,7 @@ export function pickNextQueueJob(
   });
   if (idle.length === 0) return null;
   for (const job of queue) {
-    if (job.error && job.error.trim()) continue;
+    if (job.error?.trim()) continue;
     const target = idle.find((p) => (!job.printerId || p.id === job.printerId) && !autoStartProblem(job, p, gramsLeft(p)));
     if (target) return { job, printer: target };
   }
@@ -91,8 +91,7 @@ export function busyPrinterIds(
   const out: string[] = [];
   for (const job of history) {
     if (job.state !== 'printing') continue;
-    const id =
-      job.printerId || printers.find((p) => p.name === job.printerName)?.id || '';
+    const id = job.printerId || printers.find((p) => p.name === job.printerName)?.id || '';
     if (id) out.push(id);
   }
   return out;

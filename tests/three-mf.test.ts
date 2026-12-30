@@ -7,12 +7,42 @@ import { DEFAULT_SETTINGS, type PrintSettings } from '../src/core/types';
 /** Binary STL of a box as triangle soup. */
 function boxStl(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Uint8Array {
   const quads = [
-    [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]],
-    [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-    [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
-    [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
-    [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
-    [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+    [
+      [x0, y0, z0],
+      [x0, y1, z0],
+      [x1, y1, z0],
+      [x1, y0, z0],
+    ],
+    [
+      [x0, y0, z1],
+      [x1, y0, z1],
+      [x1, y1, z1],
+      [x0, y1, z1],
+    ],
+    [
+      [x0, y0, z0],
+      [x1, y0, z0],
+      [x1, y0, z1],
+      [x0, y0, z1],
+    ],
+    [
+      [x0, y1, z0],
+      [x0, y1, z1],
+      [x1, y1, z1],
+      [x1, y1, z0],
+    ],
+    [
+      [x0, y0, z0],
+      [x0, y0, z1],
+      [x0, y1, z1],
+      [x0, y1, z0],
+    ],
+    [
+      [x1, y0, z0],
+      [x1, y1, z0],
+      [x1, y1, z1],
+      [x1, y0, z1],
+    ],
   ];
   const tris: number[][][] = [];
   for (const q of quads) tris.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]);
@@ -65,12 +95,22 @@ function unzip(buf: Buffer): Map<string, string> {
   return out;
 }
 
-const plate: PrintSettings = { ...DEFAULT_SETTINGS, perimeters: 2, topLayers: 3, bottomLayers: 3, infillDensity: 15, infillPattern: 'grid' };
+const plate: PrintSettings = {
+  ...DEFAULT_SETTINGS,
+  perimeters: 2,
+  topLayers: 3,
+  bottomLayers: 3,
+  infillDensity: 15,
+  infillPattern: 'grid',
+};
 const cube = boxStl(30, 50, 60, 80, 0, 10);
 
 describe('3MF plate for external slicers', () => {
   test('zip stores entries with valid size and CRC', () => {
-    const zip = buildZip([{ name: 'a/one.txt', data: Buffer.from('hello 3mf') }, { name: 'b.txt', data: Buffer.from('x'.repeat(2000)) }]);
+    const zip = buildZip([
+      { name: 'a/one.txt', data: Buffer.from('hello 3mf') },
+      { name: 'b.txt', data: Buffer.from('x'.repeat(2000)) },
+    ]);
     const files = unzip(zip);
     expect(files.get('a/one.txt')).toBe('hello 3mf');
     expect(files.get('b.txt')).toBe('x'.repeat(2000));
@@ -87,7 +127,9 @@ describe('3MF plate for external slicers', () => {
       sparse_infill_density: '40%',
       sparse_infill_pattern: 'concentric',
     });
-    expect(objectOverride('orca', { perimeters: 2, topLayers: 3, bottomLayers: 3, infillDensity: 15, infillPattern: 'grid' }, plate)).toEqual({});
+    expect(
+      objectOverride('orca', { perimeters: 2, topLayers: 3, bottomLayers: 3, infillDensity: 15, infillPattern: 'grid' }, plate),
+    ).toEqual({});
     expect(objectOverride('orca', undefined, plate)).toEqual({});
   });
 

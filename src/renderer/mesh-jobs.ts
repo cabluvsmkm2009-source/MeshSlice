@@ -91,7 +91,10 @@ function soupOf({ positions, indices }: SolidMesh): Float32Array {
 type Swap = (solid: unknown) => unknown;
 
 /** Copy a project with each different solid replaced once. */
-function swapSolids<T extends { objects: ProjectObjectInput[]; otherPlates?: { objects: ProjectObjectInput[] }[] }>(project: T, swap: Swap): T {
+function swapSolids<T extends { objects: ProjectObjectInput[]; otherPlates?: { objects: ProjectObjectInput[] }[] }>(
+  project: T,
+  swap: Swap,
+): T {
   const known = new Map<unknown, unknown>();
   const once = (solid: unknown) => {
     if (!known.has(solid)) known.set(solid, swap(solid));
@@ -112,10 +115,12 @@ function swapSolids<T extends { objects: ProjectObjectInput[]; otherPlates?: { o
 }
 
 /** Replace the solids of a project by their triangles, so the project can go to another thread. */
-export const packSolids = <T extends { objects: ProjectObjectInput[] }>(project: T): T => swapSolids(project, (solid) => plainMesh(solid as Manifold));
+export const packSolids = <T extends { objects: ProjectObjectInput[] }>(project: T): T =>
+  swapSolids(project, (solid) => plainMesh(solid as Manifold));
 
 /** Make solids again from the triangles that packSolids left. */
-export const unpackSolids = <T extends { objects: ProjectObjectInput[] }>(project: T): T => swapSolids(project, (mesh) => lazySolid(mesh as SolidMesh));
+export const unpackSolids = <T extends { objects: ProjectObjectInput[] }>(project: T): T =>
+  swapSolids(project, (mesh) => lazySolid(mesh as SolidMesh));
 
 /** The solid of a result, at its place in the file. Moving it to its own zero point gives back the same triangles. */
 export function solidFromData(data: SolidData): Manifold {

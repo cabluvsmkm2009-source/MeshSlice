@@ -107,7 +107,7 @@ export function summarizeGcode(
 ): GcodeFileSummary & { parsed: ParsedGcode } {
   const parsed = parseGcode(gcode);
   const filamentMm = gcodeFilamentMm(gcode);
-  const area = Math.PI * Math.pow(Math.max(0.5, filamentDiameter) / 2, 2);
+  const area = Math.PI * (Math.max(0.5, filamentDiameter) / 2) ** 2;
   const grams = (filamentMm * area * density) / 1000;
   return {
     name,
@@ -133,14 +133,15 @@ function gcodeFilamentNote(gcode: string): number | null {
 export function externalStats(gcode: string, parsed: ParsedGcode, filamentDiameter: number): SliceStats {
   const length = (list: Float32Array): number => {
     let sum = 0;
-    for (let i = 0; i + 5 < list.length; i += 6) sum += Math.hypot(list[i + 3] - list[i], list[i + 4] - list[i + 1], list[i + 5] - list[i + 2]);
+    for (let i = 0; i + 5 < list.length; i += 6)
+      sum += Math.hypot(list[i + 3] - list[i], list[i + 4] - list[i + 1], list[i + 5] - list[i + 2]);
     return sum;
   };
   const filamentMm = gcodeFilamentNote(gcode) ?? gcodeFilamentMm(gcode);
   return {
     layers: parsed.layers.length,
     filamentMm,
-    filamentCm3: (filamentMm * Math.PI * Math.pow(filamentDiameter / 2, 2)) / 1000,
+    filamentCm3: (filamentMm * Math.PI * (filamentDiameter / 2) ** 2) / 1000,
     timeSec: gcodeTimeSeconds(gcode) ?? getPrintTimeline(parsed).totalSec,
     extrudedMm: length(parsed.segments),
     travelMm: length(parsed.travels),

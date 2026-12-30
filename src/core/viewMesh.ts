@@ -25,9 +25,15 @@ export function viewMesh({ positions, indices }: SolidMesh): ViewMesh {
   const faces = new Float32Array(count * 3);
   for (let t = 0; t < count; t++) {
     const o = t * 9;
-    const ux = out[o + 6] - out[o + 3], uy = out[o + 7] - out[o + 4], uz = out[o + 8] - out[o + 5];
-    const vx = out[o] - out[o + 3], vy = out[o + 1] - out[o + 4], vz = out[o + 2] - out[o + 5];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const ux = out[o + 6] - out[o + 3],
+      uy = out[o + 7] - out[o + 4],
+      uz = out[o + 8] - out[o + 5];
+    const vx = out[o] - out[o + 3],
+      vy = out[o + 1] - out[o + 4],
+      vz = out[o + 2] - out[o + 5];
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
     const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
     faces[t * 3] = nx / len;
     faces[t * 3 + 1] = ny / len;
@@ -47,12 +53,18 @@ export function viewMesh({ positions, indices }: SolidMesh): ViewMesh {
   const normals = new Float32Array(corners * 3);
   for (let i = 0; i < corners; i++) {
     const own = Math.floor(i / 3) * 3;
-    const fx = faces[own], fy = faces[own + 1], fz = faces[own + 2];
+    const fx = faces[own],
+      fy = faces[own + 1],
+      fz = faces[own + 2];
     const v = ids[indices[i]];
-    let x = 0, y = 0, z = 0;
+    let x = 0,
+      y = 0,
+      z = 0;
     for (let k = start[v]; k < start[v + 1]; k++) {
       const o = around[k] * 3;
-      const nx = faces[o], ny = faces[o + 1], nz = faces[o + 2];
+      const nx = faces[o],
+        ny = faces[o + 1],
+        nz = faces[o + 2];
       if (nx * fx + ny * fy + nz * fz > limit) {
         x += nx;
         y += ny;

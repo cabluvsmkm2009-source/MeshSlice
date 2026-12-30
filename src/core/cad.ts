@@ -54,12 +54,7 @@ function capTriangles(contours: Pt2[][]): [number, number, number][] {
   return tris.map((t) => [Math.round(t[0]), Math.round(t[1]), Math.round(t[2])] as [number, number, number]);
 }
 
-function addCap(
-  mb: MeshBuilder,
-  ring: Vec3[],
-  caps: [number, number, number][],
-  reverse: boolean,
-): void {
+function addCap(mb: MeshBuilder, ring: Vec3[], caps: [number, number, number][], reverse: boolean): void {
   for (const [a, b, c] of caps) {
     if (reverse) mb.tri(ring[a], ring[c], ring[b]);
     else mb.tri(ring[a], ring[b], ring[c]);
@@ -98,11 +93,7 @@ const norm = (v: Vec3): Vec3 => {
   const l = Math.hypot(v[0], v[1], v[2]);
   return l > 1e-12 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 1];
 };
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 function ringAt(frame: Frame, flat: Pt2[]): Vec3[] {
   return flat.map(([u, v]) => [
@@ -173,7 +164,7 @@ export function holeManifold(
   // Build a cylinder along Z, then turn +Z to the outward normal and move its centre along the surface normal.
   const center: Vec3 = through
     ? [point[0] - n[0] * (diag / 2 + 1), point[1] - n[1] * (diag / 2 + 1), point[2] - n[2] * (diag / 2 + 1)]
-    : [point[0] + n[0] * (1 - len) / 2, point[1] + n[1] * (1 - len) / 2, point[2] + n[2] * (1 - len) / 2];
+    : [point[0] + (n[0] * (1 - len)) / 2, point[1] + (n[1] * (1 - len)) / 2, point[2] + (n[2] * (1 - len)) / 2];
   const cyl = Manifold.cylinder(len, radius, radius, Math.max(24, Math.min(96, Math.ceil(diameter * 4))), true);
   const q = quaternionFromTo([0, 0, 1], n);
   const m = rotationMatrix(q);
@@ -205,26 +196,41 @@ function quaternionFromTo(a: Vec3, b: Vec3): Quat {
 /**
  * Column-major 4x4 rotation matrix for the kernel. Maps +Z to the quaternion's +Z direction.
  */
-export function rotationMatrix(q: Quat): [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number] {
+export function rotationMatrix(
+  q: Quat,
+): [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number] {
   const [x, y, z, w] = q;
-  const xx = x * x, yy = y * y, zz = z * z;
-  const xy = x * y, xz = x * z, yz = y * z;
-  const wx = w * x, wy = w * y, wz = w * z;
+  const xx = x * x,
+    yy = y * y,
+    zz = z * z;
+  const xy = x * y,
+    xz = x * z,
+    yz = y * z;
+  const wx = w * x,
+    wy = w * y,
+    wz = w * z;
   return [
-    1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy), 0,
-    2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx), 0,
-    2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy), 0,
-    0, 0, 0, 1,
+    1 - 2 * (yy + zz),
+    2 * (xy + wz),
+    2 * (xz - wy),
+    0,
+    2 * (xy - wz),
+    1 - 2 * (xx + zz),
+    2 * (yz + wx),
+    0,
+    2 * (xz + wy),
+    2 * (yz - wx),
+    1 - 2 * (xx + yy),
+    0,
+    0,
+    0,
+    0,
+    1,
   ];
 }
 
 /** A helical thread ridge as a swept triangle profile. */
-export function threadRidge(
-  majorDiameter: number,
-  pitch: number,
-  length: number,
-  depth: number,
-): Manifold {
+export function threadRidge(majorDiameter: number, pitch: number, length: number, depth: number): Manifold {
   checkHeight(majorDiameter, 'Thread diameter');
   checkHeight(pitch, 'Thread pitch');
   checkHeight(length, 'Thread length');
@@ -276,7 +282,8 @@ export function threadedPart(opts: {
   checkHeight(opts.diameter, 'Major diameter');
   checkHeight(opts.pitch, 'Pitch');
   checkHeight(opts.length, 'Length');
-  const depth = Number.isFinite(opts.depth) && (opts.depth ?? 0) > 0 ? (opts.depth as number) : Math.min(opts.pitch * 0.6, opts.diameter * 0.12);
+  const depth =
+    Number.isFinite(opts.depth) && (opts.depth ?? 0) > 0 ? (opts.depth as number) : Math.min(opts.pitch * 0.6, opts.diameter * 0.12);
   const { Manifold } = getKernel();
   const segs = Math.max(32, Math.min(128, Math.ceil(opts.diameter * 6)));
   if (!opts.internal) {

@@ -37,10 +37,18 @@ function triangleIndexWithNormal(tris: ArrayLike<number>, n: Vec3, planeCoord?: 
   const count = Math.floor(tris.length / 9);
   for (let t = 0; t < count; t++) {
     const o = t * 9;
-    const ax = tris[o], ay = tris[o + 1], az = tris[o + 2];
-    const ux = tris[o + 3] - ax, uy = tris[o + 4] - ay, uz = tris[o + 5] - az;
-    const vx = tris[o + 6] - ax, vy = tris[o + 7] - ay, vz = tris[o + 8] - az;
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const ax = tris[o],
+      ay = tris[o + 1],
+      az = tris[o + 2];
+    const ux = tris[o + 3] - ax,
+      uy = tris[o + 4] - ay,
+      uz = tris[o + 5] - az;
+    const vx = tris[o + 6] - ax,
+      vy = tris[o + 7] - ay,
+      vz = tris[o + 8] - az;
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     if ((nx / l) * n[0] + (ny / l) * n[1] + (nz / l) * n[2] < 0.99) continue;
     if (planeCoord !== undefined) {
@@ -79,9 +87,7 @@ describe('face and edge picking', () => {
     const edges = findSharpEdges(trianglesOfManifold(solid));
     const inner = edges.filter((e) => !e.convex);
     expect(inner.length).toBeGreaterThan(0);
-    const corner = inner.find(
-      (e) => near(e.a[1], -15, 0.01) && near(e.b[1], 15, 0.01) && near(e.a[0], 5, 0.01) && near(e.a[2], 10, 0.01),
-    );
+    const corner = inner.find((e) => near(e.a[1], -15, 0.01) && near(e.b[1], 15, 0.01) && near(e.a[0], 5, 0.01) && near(e.a[2], 10, 0.01));
     expect(corner).toBeDefined();
     expect(near(corner!.length, 30, 0.01)).toBe(true);
     // Every convex edge is still convex.
@@ -123,10 +129,18 @@ describe('face and edge picking', () => {
     let cap = -1;
     for (let t = 0; t < cylTris.length / 9; t++) {
       const o = t * 9;
-      const ax = cylTris[o], ay = cylTris[o + 1], az = cylTris[o + 2];
-      const ux = cylTris[o + 3] - ax, uy = cylTris[o + 4] - ay, uz = cylTris[o + 5] - az;
-      const vx = cylTris[o + 6] - ax, vy = cylTris[o + 7] - ay, vz = cylTris[o + 8] - az;
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const ax = cylTris[o],
+        ay = cylTris[o + 1],
+        az = cylTris[o + 2];
+      const ux = cylTris[o + 3] - ax,
+        uy = cylTris[o + 4] - ay,
+        uz = cylTris[o + 5] - az;
+      const vx = cylTris[o + 6] - ax,
+        vy = cylTris[o + 7] - ay,
+        vz = cylTris[o + 8] - az;
+      const nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx;
       const l = Math.hypot(nx, ny, nz) || 1;
       if (Math.abs(nz / l) < 0.1 && side < 0) side = t;
       if (Math.abs(nz / l) > 0.99 && cap < 0) cap = t;
@@ -214,7 +228,7 @@ describe('face extrude', () => {
   test('a face with a through hole extrudes as a ring', () => {
     const { Manifold } = getKernel();
     const outer = Manifold.cube([30, 30, 10], true).translate([0, 0, 5]);
-    const hole = Manifold.cube([10, 10,12], true).translate([0, 0, 5]);
+    const hole = Manifold.cube([10, 10, 12], true).translate([0, 0, 5]);
     const frame = outer.subtract(hole);
     const tris = trianglesOfManifold(frame);
     const top = triangleIndexWithNormal(tris, [0, 0, 1], 10);
@@ -366,9 +380,7 @@ describe('edge chamfer and round', () => {
     expect(near(wedge.volume(), 0.5 * 30 * 30 * 20, 1e-3)).toBe(true);
     const edges = findSharpEdges(trianglesOfManifold(wedge));
     // Edge along y at the sharp tip (x = 30, z = 0); the tip angle is 45 degrees.
-    const tip = edges.find(
-      (e) => e.convex && near(Math.abs(e.b[1] - e.a[1]), 20, 0.01) && near(e.a[0], 30, 0.01) && near(e.a[2], 0, 0.01),
-    );
+    const tip = edges.find((e) => e.convex && near(Math.abs(e.b[1] - e.a[1]), 20, 0.01) && near(e.a[0], 30, 0.01) && near(e.a[2], 0, 0.01));
     expect(tip).toBeDefined();
     // Removing a triangle with two 2 mm sides and a 45 degree angle: 0.5 * 2 * 2 * sin 45 = 1.4142 mm2.
     const chamfered = chamferEdge(wedge, tip!, 2);
@@ -387,9 +399,7 @@ describe('edge chamfer and round', () => {
     // Pick one of the new edges on the chamfer face (length 30) and round it.
     const edges = findSharpEdges(trianglesOfManifold(current));
     // Chamfer size 3: the chamfer face meets the top face (z = 15) 3 mm in from the old edge (y = -12).
-    const next = edges.find(
-      (e) => e.convex && near(e.length, 30, 0.01) && near(e.a[2], 15, 0.01) && near(e.a[1], -12, 0.01),
-    );
+    const next = edges.find((e) => e.convex && near(e.length, 30, 0.01) && near(e.a[2], 15, 0.01) && near(e.a[1], -12, 0.01));
     expect(next).toBeDefined();
     const rounded = roundEdge(current, next!, 1);
     expect(rounded.volume()).toBeLessThan(current.volume());
@@ -484,7 +494,7 @@ describe('store face and edge tool', () => {
     const { idx } = topTriangle();
     // Near the top/front edge (y = -15, z = 30).
     useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true);
-    let sel = useStore.getState().directSelection;
+    const sel = useStore.getState().directSelection;
     expect(sel?.kind).toBe('edge');
     if (sel?.kind !== 'edge') return;
     expect(sel.edge.convex).toBe(true);
@@ -687,10 +697,18 @@ describe('store face and edge tool', () => {
     let side = -1;
     for (let t = 0; t < tris.length / 9; t++) {
       const o = t * 9;
-      const ax = tris[o], ay = tris[o + 1], az = tris[o + 2];
-      const ux = tris[o + 3] - ax, uy = tris[o + 4] - ay, uz = tris[o + 5] - az;
-      const vx = tris[o + 6] - ax, vy = tris[o + 7] - ay, vz = tris[o + 8] - az;
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const ax = tris[o],
+        ay = tris[o + 1],
+        az = tris[o + 2];
+      const ux = tris[o + 3] - ax,
+        uy = tris[o + 4] - ay,
+        uz = tris[o + 5] - az;
+      const vx = tris[o + 6] - ax,
+        vy = tris[o + 7] - ay,
+        vz = tris[o + 8] - az;
+      const nx = uy * vz - uz * vy,
+        ny = uz * vx - ux * vz,
+        nz = ux * vy - uy * vx;
       const l = Math.hypot(nx, ny, nz) || 1;
       if (Math.abs(nz / l) < 0.1) {
         side = t;
@@ -825,7 +843,11 @@ describe('store face and edge tool', () => {
     s().startTool({ kind: 'cut' });
     s().applyTool();
     expect(s().objects.length).toBe(2);
-    expect(s().objects.map((o) => Math.round(o.manifold.volume())).sort()).toEqual([13500, 13500]);
+    expect(
+      s()
+        .objects.map((o) => Math.round(o.manifold.volume()))
+        .sort(),
+    ).toEqual([13500, 13500]);
 
     s().undo();
     s().startTool({ kind: 'cut' });
@@ -923,13 +945,7 @@ describe('store face and edge tool', () => {
     s().startTool({ kind: 'select', mode: 'edges' });
     const all = sharpEdgesForObject(obj, 36).filter((e) => e.convex);
     const onTop = (y: number) =>
-      all.find(
-        (e) =>
-          near(e.a[2], 30, 0.01) &&
-          near(e.b[2], 30, 0.01) &&
-          near(e.a[1], y, 0.01) &&
-          near(e.b[1], y, 0.01),
-      )!;
+      all.find((e) => near(e.a[2], 30, 0.01) && near(e.b[2], 30, 0.01) && near(e.a[1], y, 0.01) && near(e.b[1], y, 0.01))!;
     const front = onTop(-15);
     const back = onTop(15);
     expect(front).toBeDefined();

@@ -1,9 +1,5 @@
 // Store actions for plates.
-import {
-  plateUid,
-  type AppState,
-  type PlateRecord,
-} from './store-types';
+import { plateUid, type AppState, type PlateRecord } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
 
@@ -50,8 +46,7 @@ export function createPlatesActions(c: StoreApi): Pick<AppState, 'addPlate' | 's
       });
     },
 
-    renamePlate: (name) =>
-      set((st) => ({ ...hist(st, 'plate-name'), activePlateName: String(name ?? '').slice(0, 60) })),
+    renamePlate: (name) => set((st) => ({ ...hist(st, 'plate-name'), activePlateName: String(name ?? '').slice(0, 60) })),
 
     deletePlate: (id) => {
       const st = get();
@@ -80,6 +75,6 @@ export function createPlatesActions(c: StoreApi): Pick<AppState, 'addPlate' | 's
         otherPlates: st.otherPlates.filter((p) => p.id !== id),
         notice: deletedNotice,
       });
-    }
+    },
   };
 }

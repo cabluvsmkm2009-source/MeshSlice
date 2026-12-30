@@ -60,24 +60,67 @@ export function CompareSection({ active }: { active: boolean }) {
 
   const tableRows = result
     ? [
-        { name: 'Print time', left: timeText(result.left), right: timeText(result.right), diff: result.left.ok && result.right.ok && result.left.stats && result.right.stats ? pctDiff(result.left.stats.timeSec, result.right.stats.timeSec) : '' },
-        { name: 'Filament', left: gramsText(result.left), right: gramsText(result.right), diff: result.left.grams !== null && result.right.grams !== null ? pctDiff(result.left.grams, result.right.grams) : '' },
-        { name: 'Layers', left: result.left.stats ? String(result.left.stats.layers) : '—', right: result.right.stats ? String(result.right.stats.layers) : '—', diff: '' },
-        { name: 'Filament length', left: result.left.stats ? `${(result.left.stats.filamentMm / 1000).toFixed(2)} m` : '—', right: result.right.stats ? `${(result.right.stats.filamentMm / 1000).toFixed(2)} m` : '—', diff: '' },
-        { name: 'G-code size', left: result.left.ok ? `${(result.left.gcodeBytes / 1024).toFixed(1)} KB` : '—', right: result.right.ok ? `${(result.right.gcodeBytes / 1024).toFixed(1)} KB` : '—', diff: '' },
-        { name: 'Extrusion moves', left: result.left.ok ? String(result.left.segments) : '—', right: result.right.ok ? String(result.right.segments) : '—', diff: '' },
+        {
+          name: 'Print time',
+          left: timeText(result.left),
+          right: timeText(result.right),
+          diff:
+            result.left.ok && result.right.ok && result.left.stats && result.right.stats
+              ? pctDiff(result.left.stats.timeSec, result.right.stats.timeSec)
+              : '',
+        },
+        {
+          name: 'Filament',
+          left: gramsText(result.left),
+          right: gramsText(result.right),
+          diff: result.left.grams !== null && result.right.grams !== null ? pctDiff(result.left.grams, result.right.grams) : '',
+        },
+        {
+          name: 'Layers',
+          left: result.left.stats ? String(result.left.stats.layers) : '—',
+          right: result.right.stats ? String(result.right.stats.layers) : '—',
+          diff: '',
+        },
+        {
+          name: 'Filament length',
+          left: result.left.stats ? `${(result.left.stats.filamentMm / 1000).toFixed(2)} m` : '—',
+          right: result.right.stats ? `${(result.right.stats.filamentMm / 1000).toFixed(2)} m` : '—',
+          diff: '',
+        },
+        {
+          name: 'G-code size',
+          left: result.left.ok ? `${(result.left.gcodeBytes / 1024).toFixed(1)} KB` : '—',
+          right: result.right.ok ? `${(result.right.gcodeBytes / 1024).toFixed(1)} KB` : '—',
+          diff: '',
+        },
+        {
+          name: 'Extrusion moves',
+          left: result.left.ok ? String(result.left.segments) : '—',
+          right: result.right.ok ? String(result.right.segments) : '—',
+          diff: '',
+        },
         { name: 'Thin-wall warnings', left: String(result.left.warnings.length), right: String(result.right.warnings.length), diff: '' },
       ]
     : [];
 
   return (
     <div className="menu-section compare-section">
-      <p className="muted small">Slice the plate two ways with the built-in engine and compare time, filament, layers and warnings. No second slicer needed.</p>
+      <p className="muted small">
+        Slice the plate two ways with the built-in engine and compare time, filament, layers and warnings. No second slicer needed.
+      </p>
       <div className="row-actions">
-        <button type="button" className="btn small" onClick={() => preset('Draft')} disabled={busy} title="Coarser layers">Draft</button>
-        <button type="button" className="btn small" onClick={() => preset('Fine')} disabled={busy} title="Finer layers">Fine</button>
-        <button type="button" className="btn small" onClick={() => preset('Lighter')} disabled={busy} title="Less infill">Lighter</button>
-        <button type="button" className="btn small" onClick={() => preset('Stronger')} disabled={busy} title="More infill">Stronger</button>
+        <button type="button" className="btn small" onClick={() => preset('Draft')} disabled={busy} title="Coarser layers">
+          Draft
+        </button>
+        <button type="button" className="btn small" onClick={() => preset('Fine')} disabled={busy} title="Finer layers">
+          Fine
+        </button>
+        <button type="button" className="btn small" onClick={() => preset('Lighter')} disabled={busy} title="Less infill">
+          Lighter
+        </button>
+        <button type="button" className="btn small" onClick={() => preset('Stronger')} disabled={busy} title="More infill">
+          Stronger
+        </button>
       </div>
       <label className="field">
         <span className="field-label">Alternate layer height (mm)</span>
@@ -88,7 +131,14 @@ export function CompareSection({ active }: { active: boolean }) {
       <label className="field">
         <span className="field-label">Alternate infill (%)</span>
         <span className="field-input">
-          <input type="number" min={0} max={100} step={5} value={infill} onChange={(e) => setInfill(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={infill}
+            onChange={(e) => setInfill(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+          />
         </span>
       </label>
       <label className="check-row">
@@ -123,12 +173,19 @@ export function CompareSection({ active }: { active: boolean }) {
             </tbody>
           </table>
           <div className="muted small">
-            Current: {result.left.settings.layerHeight} mm layers, {result.left.settings.infillDensity}% infill, support {result.left.settings.support ? 'on' : 'off'}.
+            Current: {result.left.settings.layerHeight} mm layers, {result.left.settings.infillDensity}% infill, support{' '}
+            {result.left.settings.support ? 'on' : 'off'}.
             <br />
-            {result.right.label}: {result.right.settings.layerHeight} mm layers, {result.right.settings.infillDensity}% infill, support {result.right.settings.support ? 'on' : 'off'}.
+            {result.right.label}: {result.right.settings.layerHeight} mm layers, {result.right.settings.infillDensity}% infill, support{' '}
+            {result.right.settings.support ? 'on' : 'off'}.
           </div>
           {changed && (
-            <button type="button" className="btn small" onClick={apply} title="Copy the alternate layer height, infill and support into the current settings">
+            <button
+              type="button"
+              className="btn small"
+              onClick={apply}
+              title="Copy the alternate layer height, infill and support into the current settings"
+            >
               Use alternate settings
             </button>
           )}
@@ -138,8 +195,8 @@ export function CompareSection({ active }: { active: boolean }) {
         <h3>G-code files</h3>
       </div>
       <p className="muted small">
-        Open a G-code file from any slicer in Preview. You can also pick two files to compare their layer count, moves,
-        filament, print time and size. Time comes from the slicer time comment when the file has one.
+        Open a G-code file from any slicer in Preview. You can also pick two files to compare their layer count, moves, filament, print time
+        and size. Time comes from the slicer time comment when the file has one.
       </p>
       <div className="btn-row">
         <button type="button" className="btn small" onClick={() => void openGcodeFile()} title="Open a .gcode file in Preview">
@@ -159,12 +216,36 @@ export function CompareSection({ active }: { active: boolean }) {
             </tr>
           </thead>
           <tbody>
-            <tr><td>Print time</td><td>{gcodeCompare.left.timeSec !== null ? formatDuration(gcodeCompare.left.timeSec) : '—'}</td><td>{gcodeCompare.right.timeSec !== null ? formatDuration(gcodeCompare.right.timeSec) : '—'}</td></tr>
-            <tr><td>Filament</td><td>{gcodeCompare.left.grams.toFixed(1)} g</td><td>{gcodeCompare.right.grams.toFixed(1)} g</td></tr>
-            <tr><td>Filament length</td><td>{(gcodeCompare.left.filamentMm / 1000).toFixed(2)} m</td><td>{(gcodeCompare.right.filamentMm / 1000).toFixed(2)} m</td></tr>
-            <tr><td>Layers</td><td>{gcodeCompare.left.layers}</td><td>{gcodeCompare.right.layers}</td></tr>
-            <tr><td>Extrusion moves</td><td>{gcodeCompare.left.segments}</td><td>{gcodeCompare.right.segments}</td></tr>
-            <tr><td>File size</td><td>{(gcodeCompare.left.bytes / 1024).toFixed(1)} KB</td><td>{(gcodeCompare.right.bytes / 1024).toFixed(1)} KB</td></tr>
+            <tr>
+              <td>Print time</td>
+              <td>{gcodeCompare.left.timeSec !== null ? formatDuration(gcodeCompare.left.timeSec) : '—'}</td>
+              <td>{gcodeCompare.right.timeSec !== null ? formatDuration(gcodeCompare.right.timeSec) : '—'}</td>
+            </tr>
+            <tr>
+              <td>Filament</td>
+              <td>{gcodeCompare.left.grams.toFixed(1)} g</td>
+              <td>{gcodeCompare.right.grams.toFixed(1)} g</td>
+            </tr>
+            <tr>
+              <td>Filament length</td>
+              <td>{(gcodeCompare.left.filamentMm / 1000).toFixed(2)} m</td>
+              <td>{(gcodeCompare.right.filamentMm / 1000).toFixed(2)} m</td>
+            </tr>
+            <tr>
+              <td>Layers</td>
+              <td>{gcodeCompare.left.layers}</td>
+              <td>{gcodeCompare.right.layers}</td>
+            </tr>
+            <tr>
+              <td>Extrusion moves</td>
+              <td>{gcodeCompare.left.segments}</td>
+              <td>{gcodeCompare.right.segments}</td>
+            </tr>
+            <tr>
+              <td>File size</td>
+              <td>{(gcodeCompare.left.bytes / 1024).toFixed(1)} KB</td>
+              <td>{(gcodeCompare.right.bytes / 1024).toFixed(1)} KB</td>
+            </tr>
           </tbody>
         </table>
       )}

@@ -91,8 +91,14 @@ interface JobReply extends WorkerReply {
  * Make a runner for a worker that takes one job per message. Gives null when no worker can run, so the caller does
  * the job itself. `transfer` hands memory over to the worker, and the caller loses it.
  */
-export function createJobRunner<Job>(start: () => Worker, extra: Record<string, unknown> = {}): (job: Job, transfer?: ArrayBuffer[]) => Promise<{ result: unknown } | null> {
-  const rpc = createWorkerRpc<{ job: Job; transfer: ArrayBuffer[] }, JobReply>(start, ({ job, transfer }) => ({ message: { ...extra, job }, transfer }));
+export function createJobRunner<Job>(
+  start: () => Worker,
+  extra: Record<string, unknown> = {},
+): (job: Job, transfer?: ArrayBuffer[]) => Promise<{ result: unknown } | null> {
+  const rpc = createWorkerRpc<{ job: Job; transfer: ArrayBuffer[] }, JobReply>(start, ({ job, transfer }) => ({
+    message: { ...extra, job },
+    transfer,
+  }));
   return async (job, transfer = []) => {
     let reply: JobReply | null;
     try {
@@ -116,4 +122,3 @@ export function buffersIn(value: unknown, found = new Set<ArrayBuffer>()): Array
   }
   return [...found];
 }
-

@@ -165,7 +165,8 @@ function loopWire(sketch: Sketch, loop: SketchLoop, hole = false): rc.Wire {
       const [c, s] = [at(e.center), at(e.start)];
       return rc.makeCircle(Math.hypot(s[0] - c[0], s[1] - c[1]), p3(c), [0, 0, 1]);
     }
-    let pts = e.kind === 'line' ? [at(e.a), at(e.b)] : e.kind === 'arc' ? sampleEntity(sketch, e) : splineControls(e.points.map(at), !!e.closed);
+    let pts =
+      e.kind === 'line' ? [at(e.a), at(e.b)] : e.kind === 'arc' ? sampleEntity(sketch, e) : splineControls(e.points.map(at), !!e.closed);
     if (reversed) pts = [...pts].reverse();
     if (e.kind === 'spline') return splineEdge(pts);
     if (e.kind === 'line') return rc.makeLine(p3(pts[0]), p3(pts[1]));
@@ -198,7 +199,9 @@ function nameFaces(id: string, shape: rc.AnyShape, marks: { name: string; p: Vec
     if (f.geomType !== 'PLANE') return;
     const n = tuple(f.normalAt());
     const c = tuple(f.center);
-    const cap = caps.find((k) => Math.abs(dot(n, k.n)) > 1 - 1e-7 && Math.abs(dot([c[0] - k.o[0], c[1] - k.o[1], c[2] - k.o[2]], k.n)) < 1e-5);
+    const cap = caps.find(
+      (k) => Math.abs(dot(n, k.n)) > 1 - 1e-7 && Math.abs(dot([c[0] - k.o[0], c[1] - k.o[1], c[2] - k.o[2]], k.n)) < 1e-5,
+    );
     if (!cap) return;
     names[i].push(`${id}:${cap.name}`);
     open.delete(i);
@@ -264,7 +267,13 @@ function profileSolid(id: string, raw: Sketch, op: CadOperation, reach: number |
       for (const h of p.holes) s = s.cut(make(loopWire(sketch, h)) as never) as rc.Shape3D;
       return s;
     });
-  const faces = () => profiles.map((p) => rc.makeFace(loopWire(sketch, p.outer), p.holes.map((h) => loopWire(sketch, h, true))));
+  const faces = () =>
+    profiles.map((p) =>
+      rc.makeFace(
+        loopWire(sketch, p.outer),
+        p.holes.map((h) => loopWire(sketch, h, true)),
+      ),
+    );
   const turned = (center: Vec3, dir: Vec3, angle: number) => faces().map((face) => rc.revolution(face, center, dir, angle));
 
   let solids: rc.AnyShape[];
@@ -296,7 +305,12 @@ function profileSolid(id: string, raw: Sketch, op: CadOperation, reach: number |
     if (op.sections === 3) levels.push([positive(op.midScale, 'The middle scale'), op.twistDegrees / 2, h / 2]);
     levels.push([positive(op.topScale, 'The top scale'), op.twistDegrees, h]);
     top(h);
-    solids = perLoop((w) => rc.loft(levels.map(([s, t, z]) => scaledWire(w, s, t, z)), { ruled: true }));
+    solids = perLoop((w) =>
+      rc.loft(
+        levels.map(([s, t, z]) => scaledWire(w, s, t, z)),
+        { ruled: true },
+      ),
+    );
   } else if (op.path === 'line') {
     const h = positive(op.length, 'Path length') * up;
     top(h);
@@ -521,16 +535,44 @@ function shellFeature(part: Named, f: FeatureOf<'shell'>): Named {
   try {
     if (!f.open.length) {
       const op = new oc.BRepOffsetAPI_MakeOffsetShape();
-      op.PerformByJoin(part.shape.wrapped, -f.wall, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Intersection);
+      op.PerformByJoin(
+        part.shape.wrapped,
+        -f.wall,
+        1e-3,
+        oc.BRepOffset_Mode.BRepOffset_Skin,
+        false,
+        false,
+        oc.GeomAbs_JoinType.GeomAbs_Intersection,
+      );
       const core = rc.cast(rc.downcast(op.Shape()));
       const solid = core instanceof rc.Shell ? rc.makeSolid([core]) : core;
       if (!(volumeOf(solid) > 1e-6) || volumeOf(solid) >= volumeOf(part.shape)) throw new Error(fail);
-      return booleanOp(f.id, 'cut', part, carryNames(f.id, { Modified: () => new oc.NCollection_List_TopoDS_Shape(), IsDeleted: () => true }, [part], solid, inner(op as never)));
+      return booleanOp(
+        f.id,
+        'cut',
+        part,
+        carryNames(
+          f.id,
+          { Modified: () => new oc.NCollection_List_TopoDS_Shape(), IsDeleted: () => true },
+          [part],
+          solid,
+          inner(op as never),
+        ),
+      );
     }
     const list = new oc.NCollection_List_TopoDS_Shape();
     for (const ref of f.open) list.Append(findFace(part, ref).shape.wrapped as never);
     const op = new oc.BRepOffsetAPI_MakeThickSolid();
-    op.MakeThickSolidByJoin(part.shape.wrapped, list, -f.wall, 1e-3, oc.BRepOffset_Mode.BRepOffset_Skin, false, false, oc.GeomAbs_JoinType.GeomAbs_Intersection);
+    op.MakeThickSolidByJoin(
+      part.shape.wrapped,
+      list,
+      -f.wall,
+      1e-3,
+      oc.BRepOffset_Mode.BRepOffset_Skin,
+      false,
+      false,
+      oc.GeomAbs_JoinType.GeomAbs_Intersection,
+    );
     op.Build();
     const result = unwrap(op.Shape());
     if (!(volumeOf(result) > 1e-6) || volumeOf(result) >= volumeOf(part.shape) - 1e-6) throw new Error(fail);

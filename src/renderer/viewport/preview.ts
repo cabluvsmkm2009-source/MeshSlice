@@ -47,14 +47,7 @@ function disposeObject(obj: THREE.Object3D): void {
 }
 
 function clearPreviewLines(group: THREE.Group, lines: PreviewLines): void {
-  const objs: (THREE.Object3D | null)[] = [
-    ...lines.extrude,
-    ...lines.ghost,
-    lines.travel,
-    lines.marker,
-    lines.layerStart,
-    lines.seams,
-  ];
+  const objs: (THREE.Object3D | null)[] = [...lines.extrude, ...lines.ghost, lines.travel, lines.marker, lines.layerStart, lines.seams];
   for (const obj of objs) {
     if (!obj) continue;
     group.remove(obj);
@@ -97,7 +90,7 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
       dot: null,
       stem: null,
       layerStart: null,
-    seams: null,
+      seams: null,
     } satisfies PreviewLines;
   }
   const lines = group.userData.lines as PreviewLines;
@@ -186,10 +179,7 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
 
   // Nozzle marker: a bright dot at the current point and a thin line down to the bed.
   const marker = new THREE.Group();
-  const dot = new THREE.Mesh(
-    new THREE.SphereGeometry(1.1, 12, 8),
-    new THREE.MeshBasicMaterial({ color: NOZZLE_COLOR, depthTest: false }),
-  );
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8), new THREE.MeshBasicMaterial({ color: NOZZLE_COLOR, depthTest: false }));
   dot.renderOrder = 4;
   marker.add(dot);
   const stemGeo = new THREE.BufferGeometry();
@@ -293,10 +283,7 @@ export function applyPreviewRange(
     const next = layers[li + 1];
     const layerSegStart = Math.min(p.segCount, Math.max(0, lay.segStart));
     const layerSegEnd = Math.min(p.segCount, Math.max(layerSegStart, next ? next.segStart : p.segCount));
-    const frac = Math.max(
-      0,
-      Math.min(1, (s.seg - layerSegStart + s.frac) / Math.max(1, layerSegEnd - layerSegStart)),
-    );
+    const frac = Math.max(0, Math.min(1, (s.seg - layerSegStart + s.frac) / Math.max(1, layerSegEnd - layerSegStart)));
     const tStart = Math.min(p.travelCount, Math.max(0, lay.travelStart));
     const tEnd = Math.min(p.travelCount, Math.max(tStart, next ? next.travelStart : p.travelCount));
     const tDone = tStart + Math.round(frac * Math.max(0, tEnd - tStart));

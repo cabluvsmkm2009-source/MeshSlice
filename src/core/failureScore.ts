@@ -20,5 +20,8 @@ export function failureScore(boxes: ArrayLike<number>, confs: ArrayLike<number>)
     return (w * h) / (area(a) + area(b) - w * h) > OVERLAP;
   };
   for (const i of order) if (!kept.some((k) => overlaps(k, i))) kept.push(i);
-  return Math.min(1, kept.reduce((sum, i) => sum + confs[i], 0));
+  return Math.min(
+    1,
+    kept.reduce((sum, i) => sum + confs[i], 0),
+  );
 }

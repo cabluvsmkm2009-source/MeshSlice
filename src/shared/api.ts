@@ -604,11 +604,7 @@ export interface MeshSliceApi {
   /** Write models to STEP text. */
   exportCad(items: CadExportItem[]): Promise<CadExportResult>;
   saveGcode(defaultName: string, content: string): Promise<string | null>;
-  saveBinary(
-    defaultName: string,
-    data: Uint8Array | string,
-    kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip',
-  ): Promise<string | null>;
+  saveBinary(defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip'): Promise<string | null>;
   /** Save the plate as a 3MF file (PrusaSlicer-compatible settings, world-space meshes). */
   save3mf(defaultName: string, req: Export3mfRequest): Promise<string | null>;
   /** Pick a folder and write each file there. Names that exist get a -2, -3 suffix. */
@@ -676,13 +672,7 @@ export interface MeshSliceApi {
   /** One push event from a watched Moonraker printer. Returns a function that stops listening. */
   onPrinterPush(cb: (event: PrinterPushEvent) => void): () => void;
   /** Save G-code in the local print library and return its entry. */
-  librarySave(
-    name: string,
-    gcode: string,
-    grams: number | null,
-    cost: number | null,
-    protectIds?: string[],
-  ): Promise<LibrarySaveResult>;
+  librarySave(name: string, gcode: string, grams: number | null, cost: number | null, protectIds?: string[]): Promise<LibrarySaveResult>;
   /** List the saved files in the local print library, newest first. */
   libraryList(): Promise<LibraryListResult>;
   /** Read one file from the local print library. */

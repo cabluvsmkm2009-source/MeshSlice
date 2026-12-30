@@ -63,8 +63,8 @@ export function SpoolPanel({ printer }: { printer: PrinterConfig | null }) {
           </label>
         ))}
       <p className="muted small">
-        Each print started from MeshSlice Studio is subtracted when it ends. For a stopped print the amount is an estimate
-        from its progress. A print with several filaments counts on this one spool.
+        Each print started from MeshSlice Studio is subtracted when it ends. For a stopped print the amount is an estimate from its
+        progress. A print with several filaments counts on this one spool.
       </p>
       {slots && slots.length > 0 && (
         <div className="spoolman-line small">

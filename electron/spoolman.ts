@@ -17,7 +17,9 @@ function msg(err: unknown): string {
 
 /** Spoolman address: the given text, or the usual local address when empty. A pasted /api/v1 suffix is dropped. */
 export function spoolmanBaseUrl(raw: string | undefined): string {
-  let s = String(raw ?? '').trim().replace(/\/+$/, '');
+  let s = String(raw ?? '')
+    .trim()
+    .replace(/\/+$/, '');
   if (!s) return 'http://spoolman.local:7912';
   s = s.replace(/\/api\/v1$/i, '');
   return /^https?:\/\//i.test(s) ? s : `http://${s}`;

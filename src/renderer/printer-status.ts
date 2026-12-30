@@ -93,9 +93,19 @@ async function askPrinter(printer: PrinterConfig): Promise<PrinterStatus> {
 
 const isRunning = (status: PrinterStatus | null) => status?.state === 'printing' || status?.state === 'paused';
 
-async function handleStatus(c: StoreApi, print: PrintHelpers, printer: PrinterConfig, status: PrinterStatus, askedAt: number): Promise<void> {
+async function handleStatus(
+  c: StoreApi,
+  print: PrintHelpers,
+  printer: PrinterConfig,
+  status: PrinterStatus,
+  askedAt: number,
+): Promise<void> {
   // A print that a person started in Bambu Connect.
-  if (printer.kind === 'bambu' && isRunning(status) && !c.get().printHistory.some((j) => j.state === 'printing' && j.printerId === printer.id)) {
+  if (
+    printer.kind === 'bambu' &&
+    isRunning(status) &&
+    !c.get().printHistory.some((j) => j.state === 'printing' && j.printerId === printer.id)
+  ) {
     print.claimHandOff(printer, status.fileName);
   }
   const look = firstView(c.get(), printer, status, askedAt);
@@ -233,7 +243,9 @@ function noteEnd(st: AppState, look: Look, ended: Ended): void {
   const label = ended === 'completed' ? 'Print finished' : ended === 'error' ? 'Print stopped with an error' : 'Print stopped';
   const name = status.fileName || job?.fileName || 'job';
   const clearsItself = ended === 'completed' && job && !look.firstLook && printer.autoClear;
-  const next = clearsItself ? ' The printer clears its bed now.' : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.';
+  const next = clearsItself
+    ? ' The printer clears its bed now.'
+    : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.';
   look.notice = {
     kind: ended === 'completed' ? 'info' : 'error',
     text: `${label}: ${name} on ${printer.name}.${st.autoDispatch && st.printQueue.length > 0 ? next : ''}`,

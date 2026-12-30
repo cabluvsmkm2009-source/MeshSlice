@@ -4,9 +4,7 @@ import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { errText } from './store-print-shared';
 
-export function createFarmControlActions(
-  c: StoreApi,
-): Pick<AppState, 'printerAction' | 'printerControl'> {
+export function createFarmControlActions(c: StoreApi): Pick<AppState, 'printerAction' | 'printerControl'> {
   const { set, get } = c;
 
   return {

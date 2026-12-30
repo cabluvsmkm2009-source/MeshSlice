@@ -60,7 +60,7 @@ async function readFile(file: string): Promise<SecretFile> {
 async function writeFile(file: string, data: SecretFile): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.part`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+  await fs.writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   await fs.chmod(tmp, 0o600).catch(() => undefined);
   await fs.rename(tmp, file);
 }
@@ -96,12 +96,7 @@ export function savePrinterSecret(file: string, codec: SecretCodec, id: string, 
   return oneAtATime(() => saveNow(file, codec, id, raw));
 }
 
-async function saveNow(
-  file: string,
-  codec: SecretCodec,
-  id: string,
-  raw: unknown,
-): Promise<SecretSaveResult> {
+async function saveNow(file: string, codec: SecretCodec, id: string, raw: unknown): Promise<SecretSaveResult> {
   const key = String(id ?? '').trim();
   if (!key) return { ok: false, error: 'The printer has no id.' };
   const secrets = cleanSecrets(raw);

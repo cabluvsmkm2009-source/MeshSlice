@@ -1,0 +1,177 @@
+# Developer guide
+
+How to build, test, package and sign MeshSlice Studio. For using the app, see the [user guide](user-guide.md).
+
+- [Commands](#commands)
+- [Where things are](#where-things-are)
+- [Checks](#checks)
+- [Batch slicer](#batch-slicer)
+- [Packages](#packages)
+- [Code signing](#code-signing)
+- [Release and update feed](#release-and-update-feed)
+- [How it works inside](#how-it-works-inside)
+- [Real-hardware checklist](#real-hardware-checklist)
+
+## Commands
+
+The project uses [Bun](https://bun.sh).
+
+```bash
+bun install
+bun run build         # renderer -> dist/, Electron main -> dist-electron/
+bun run start         # open the built app
+bun run dev           # Vite dev server + Electron with hot reload
+bun run lint          # code rules and formatting (bun run format fixes what it can)
+bun run typecheck
+bun test              # geometry, slicing, project files and store
+bun run smoke         # build, add a box, slice, check the result
+bun run ui-check      # Farm and Print windows with mock printers and cameras
+bun run path-check    # the whole path on simulated printers, then faults on purpose
+bun run speed-check   # models of 500,000 and 1 million triangles: time, freezes, memory
+bun run orca-compare  # 20 models: OrcaSlicer directly against OrcaSlicer through the app
+bun run batch -- --help
+```
+
+`bun run start -- --remote-debugging-port=9222` opens the app with the Chrome DevTools port on. Sample models are in `samples/`; `bun run scripts/make-samples.ts` makes them again.
+
+## Where things are
+
+| Folder | Holds |
+| --- | --- |
+| `src/core/` | Geometry, slicing, file formats and print rules. No window code, so tests can run it directly. |
+| `src/renderer/` | The window: React components, the 3D view and the store. The store is split by topic (`store-*.ts`). |
+| `src/shared/` | Types that the window and the main process both use. |
+| `electron/` | The main process: files, slicer programs, printers, updates. Handlers are split by topic (`ipc-*.ts`). |
+| `scripts/` | Build, package, live checks and the batch slicer. |
+| `tests/` | Unit tests. |
+
+The lint rules are in `biome.json`. A function may have at most 300 lines.
+
+## Checks
+
+GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request:
+
+- **Linux:** lint, typecheck, tests, build, the live checks, the speed check and the packages.
+- **Windows, Apple Silicon and Intel Macs:** tests and live checks.
+- **Installed app:** live checks on the copy that the Windows and Linux installers put in place, with a fresh OrcaSlicer download.
+
+The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the real app with a temporary data folder, so your own settings are not touched. They end with code 1 when something fails. Two options work with all of them: `-- --no-build` uses the files that are already built, and the variable `MESHSLICE_APP` points to the program file of a packaged or installed app.
+
+**`smoke`** slices a box, checks the G-code and preview, draws a CAD bracket with the mouse, changes its first sketch, exports STEP and reads that file back.
+
+**`ui-check`** checks printer setup, layout, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
+
+**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
+
+**`speed-check`** fails when an import of 500,000 triangles takes over 5 s, the window stops for over 0.2 s, or the app needs over 2.5 GB.
+
+- `-- --slicer <program>` also measures the time added to OrcaSlicer (limit 5 s).
+- `-- --slack 3` multiplies the time limits for a slow computer. `-- --size 500k` checks only the smaller model.
+- `-- --explain` names the code that ran during each long freeze. `-- --report` prints the numbers and never fails.
+- Without a graphics card, drawing alone can take longer than the limit. The check then judges only the time of the app's own code, and prints the whole freeze next to it.
+
+**`orca-compare`** slices 20 models on five printers with OrcaSlicer's command line and through MeshSlice Studio, and compares layers, time and filament (limit 1%). OrcaSlicer places seams by the order of the triangles in a file, so travel time can change a little. Fuzzy skin is random, so those models differ from run to run.
+
+## Batch slicer
+
+`bun run batch` slices files with the built-in engine and no window.
+
+```bash
+bun run batch -- part.stl other.obj --out jobs --layer-height 0.16 --support --post fix.js
+```
+
+- **Inputs:** `.stl`, `.obj`, `.3mf` (first plate) or a MeshSlice project (active plate).
+- **Outputs:** `<name>.gcode` and one summary line for each input. Resin settings write a `.resin.zip` mask job.
+- **Settings:** `--settings` reads a MeshSlice settings or project file, a PrusaSlicer `.ini` or an OrcaSlicer profile. `--set key=value`, `--layer-height`, `--infill`, `--support` / `--no-support` and `--raft` / `--no-raft` replace single values.
+- **Scripts:** `--post` runs your file with two arguments, the G-code to read and the G-code to write. It can read `MESHSLICE_STATS`, `MESHSLICE_SETTINGS` and `MESHSLICE_NAME`. `.js` and `.ts` run with bun, `.py` with python3, `.sh` with sh, and other files directly. It does not work with resin jobs.
+
+## Packages
+
+```bash
+bun run build
+bun run package    # -> release/
+```
+
+`bun run package` runs on macOS or Linux. It downloads the official Electron archive for each system and keeps it (`~/Library/Caches/meshslice-electron-dist` or `~/.cache/meshslice-electron-dist`). It writes:
+
+- **Windows:** a setup program made with NSIS (downloaded and kept too) and a zip.
+- **Linux:** a `.run` installer, a `.tar.gz` and a zip.
+- **macOS:** a dmg and a zip for Apple Silicon and for Intel, only when it runs on a Mac.
+- **`latest.json`:** the update feed.
+
+## Code signing
+
+Builds are unsigned unless you set the variables below before `bun run package`. A partial setup stops the run, so a release is never unsigned by mistake. No certificate ships with the project.
+
+**macOS** needs a paid Apple Developer membership and a *Developer ID Application* certificate in the keychain. Save the notarization login once with `xcrun notarytool store-credentials meshslice`; it keeps the Apple ID, team ID and app-specific password in the keychain.
+
+- `MESHSLICE_MAC_IDENTITY`: the certificate name, for example `Developer ID Application: Your Name (TEAMID)`.
+- `MESHSLICE_MAC_NOTARY_PROFILE`: the saved login name, for example `meshslice`.
+
+**Windows with Azure Artifact Signing** works from macOS, Linux or Windows. Install the Azure CLI and [jsign](https://ebourg.github.io/jsign/), and run `az login` first.
+
+- `MESHSLICE_AZURE_SIGN_ENDPOINT`: the region address, for example `eus.codesigning.azure.net`.
+- `MESHSLICE_AZURE_SIGN_ACCOUNT` and `MESHSLICE_AZURE_SIGN_PROFILE`: the signing account and certificate profile names.
+
+**Windows with a certificate file** uses `signtool` (Windows SDK) or `osslsigncode` (macOS and Linux).
+
+- `MESHSLICE_WIN_CERT`: path to a `.pfx` or `.p12` code signing certificate.
+- `MESHSLICE_WIN_CERT_PASSWORD`: its password.
+- `MESHSLICE_WIN_TIMESTAMP_URL`: optional timestamp server (default `http://timestamp.digicert.com`).
+
+No build has been signed with a real certificate yet, so the first signed release needs a check on a clean Mac and a clean Windows PC.
+
+## Release and update feed
+
+`latest.json` holds the version from `package.json`, the notes from `MESHSLICE_RELEASE_NOTES`, the publish time, and for each system (`win-x64`, `linux-x64`, `mac-arm64`, `mac-x64`) an address, the size and the SHA-256:
+
+```json
+{
+  "version": "0.7.2",
+  "notes": "...",
+  "publishedAt": "2026-...",
+  "assets": { "win-x64": { "url": "./MeshSlice-0.7.2-win-x64-setup.exe", "sha256": "<64 hex digits>", "size": 123 } }
+}
+```
+
+- Installed copies read `https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json`, so **a published release is offered to everyone at once**. Upload to a draft first and compare the checksums.
+- Addresses may be relative to the feed. The feed and every download must use `https://`; plain `http://` works only for `localhost` and `127.0.0.1`.
+- The app keeps a download in `updates/` in its data folder only when the SHA-256 is right and the file is at most 500 MB.
+- A small helper waits until the app has closed. Then it runs the Windows setup with `/S`, the Linux `.run` file with `sh`, or replaces the Mac app from the dmg, deletes the download and starts the new version.
+
+## How it works inside
+
+**Slicer programs.** `electron/slicer-download.ts` pins the versions and checksums: OrcaSlicer 2.5.4 on all systems, PrusaSlicer 2.9.8 on Windows and macOS, and PrusaSlicer 2.8.1 on Linux, the last one with a Linux AppImage. Downloads go to `slicers/` in the data folder.
+
+- OrcaSlicer gets the plate as one 3MF file and machine, process and filament profiles as JSON (`--slice 0 --outputdir ... --load-settings ... --load-filaments ...`).
+- PrusaSlicer gets one `.ini` profile (`--export-gcode --load ... --output ...`) and one placed STL for each object, or a 3MF plate when there are several colors, object settings or support blockers.
+- In a 3MF, painted triangles use `paint_color` and `paint_supports` for OrcaSlicer and Bambu Studio, and `slic3rpe:mmu_segmentation` and `slic3rpe:custom_supports` for PrusaSlicer (4 = add support, 8 = block it).
+
+**Built-in engine.** It runs in a worker. It writes `G21`, `G90` and `M83` right after the start G-code, one tool number for each color, and `SET_PRINT_STATS_INFO` layer numbers for Klipper. The header notes what it used, for example `prime_tower=1`, `variable_layer_height=1 bands=<n>` and `height_ranges=<n>`.
+
+**Printers.** The status is read every 4 seconds.
+
+- **OctoPrint:** `POST /api/files/local` with `print=true`; direct commands as G-code.
+- **Moonraker:** `POST /server/files/upload`, then `POST /printer/print/start`. A WebSocket (`/websocket`) asks for an early refresh.
+- **PrusaLink:** `/api/v1/status`, `/api/v1/job` and `/api/v1/storage`; `PUT` to upload, `POST` to start, `PUT` to pause and resume, `DELETE` to cancel.
+- **Bambu Lab:** MQTT and FTPS on the local network, from community documentation. The maker does not publish the protocol.
+- **Spoolman:** `PUT /api/v1/spool/{id}/use` with `use_weight`.
+
+**Private data.** Printer keys and Obico tokens are sealed with the system keychain (Electron safeStorage). On Linux the plain-text `basic_text` store is refused. A printer key goes only to the printer's own address, also when the printer redirects.
+
+**Files.** A project is JSON with base64 meshes, packed with gzip when that is smaller. Every save writes a new file first and then replaces the old one. Unsaved work goes to `recovery.meshslice` 2.5 seconds after a change, and at least every 10 seconds.
+
+## Real-hardware checklist
+
+A mock server is not a real printer. Run this with each printer on your network.
+
+- [ ] **OctoPrint:** add the printer with its address and API key and click **Test connection**. Check status and temperatures, send a small model, and try pause, resume and cancel. With the printer clear, test a temperature, fan, speed, home and one small move. Check that motion controls lock during a print.
+- [ ] **Moonraker:** the same, and check the layer count. Klipper uses its own macros for calibration.
+- [ ] **PrusaLink:** check status and temperatures, upload a small file, then pause, resume and cancel.
+- [ ] **Bambu Lab:** add the IP address, LAN access code, serial number and model. Check state, temperatures, layer, time left, AMS slots and, on an A1 or P1, the camera. Send a small model with **Bambu Connect**, start it there and check that a history job opens. With LAN Only Mode and Developer Mode on, start one from MeshSlice Studio with the right filament slot, then pause, resume and cancel.
+- [ ] **Failed print check:** watch a good print to the end and check that it is not paused. Then let a small print fail on purpose and check that it is paused.
+- [ ] **Phone view:** turn it on, scan the code, then pause and stop a print from the phone.
+- [ ] **Filament spools:** link a spool, finish one print and stop another half way. Compare the filament left with a scale.
+- [ ] **Automatic bed clearing:** only with clearing hardware. Stay at the printer for the first runs.
+- [ ] **Camera:** enter the snapshot address and the live stream address. Check that the live picture moves and the snapshot below it updates.
+- [ ] **Keychain:** save a printer with its API key, restart the app and check that it still connects.

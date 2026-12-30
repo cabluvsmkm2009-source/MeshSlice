@@ -196,11 +196,7 @@ describe('OctoPrint API', () => {
     expect((await runPrinterAction(octo(), 'resume')).ok).toBe(true);
     expect((await fetchPrinterStatus(octo())).state).toBe('printing');
     expect((await runPrinterAction(octo(), 'cancel')).ok).toBe(true);
-    expect(octoCommands).toEqual([
-      { command: 'pause', action: 'pause' },
-      { command: 'pause', action: 'resume' },
-      { command: 'cancel' },
-    ]);
+    expect(octoCommands).toEqual([{ command: 'pause', action: 'pause' }, { command: 'pause', action: 'resume' }, { command: 'cancel' }]);
   });
 });
 
@@ -271,13 +267,7 @@ describe('unreachable printer', () => {
 
 describe('filament grams, cost and time text', () => {
   test('filamentGrams uses built-in stats, then slicer comments', () => {
-    expect(
-      filamentGrams(
-        'G28',
-        { layers: 10, filamentMm: 0, filamentCm3: 10, timeSec: 60, extrudedMm: 0, travelMm: 0 },
-        1.75,
-      ),
-    ).toBe(12.4);
+    expect(filamentGrams('G28', { layers: 10, filamentMm: 0, filamentCm3: 10, timeSec: 60, extrudedMm: 0, travelMm: 0 }, 1.75)).toBe(12.4);
     expect(filamentGrams('; total filament used [g] = 12.34\n', null, 1.75)).toBe(12.34);
     expect(filamentGrams('; filament used [g] = 7.5\n', null, 1.75)).toBe(7.5);
     expect(filamentGrams('; filament used [mm] = 1000.0\n', null, 1.75)).toBe(2.98);
@@ -346,9 +336,7 @@ describe('store print actions', () => {
         api: {
           printerTest: async (cfg: PrinterConfig) => {
             calls.push('test');
-            return cfg.url.includes('dead')
-              ? { ok: false, error: 'Nope.' }
-              : { ok: true, version: 'OctoPrint 1.11.2' };
+            return cfg.url.includes('dead') ? { ok: false, error: 'Nope.' } : { ok: true, version: 'OctoPrint 1.11.2' };
           },
           printerStatus: async () => {
             calls.push('status');
@@ -561,9 +549,7 @@ describe('store print actions', () => {
       printers: [printer()],
       activePrinterId: 'p1',
       printStatus: null,
-      printHistory: [
-        { ...openJob(), id: 'j2', printerId: 'p2', printerName: 'Shop', startedAt: Date.now() - 60000 },
-      ],
+      printHistory: [{ ...openJob(), id: 'j2', printerId: 'p2', printerName: 'Shop', startedAt: Date.now() - 60000 }],
       printWatching: true,
     });
     apiStatus = status('idle', 30, 'desk-Plate 1.gcode');

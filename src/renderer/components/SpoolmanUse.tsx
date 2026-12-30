@@ -27,7 +27,6 @@ export function SpoolmanUse() {
     >
       <label className="print-price">
         <span className="muted small">Grams used</span>
-        {/* biome-ignore lint/a11y/noAutofocus: the user just asked for this box. */}
         <input type="text" inputMode="decimal" autoFocus value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       <button className="btn small" type="submit" disabled={!ok}>

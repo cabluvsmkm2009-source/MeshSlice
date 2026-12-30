@@ -79,7 +79,12 @@ const FILES: Record<string, unknown> = {
     filament_retraction_length: ['0.5'],
   },
   'OrcaFilamentLibrary.json': { filament_list: [{ name: 'fdm_filament_pla', sub_path: 'filament/base.json' }] },
-  'OrcaFilamentLibrary/filament/base.json': { name: 'fdm_filament_pla', filament_type: ['PLA'], hot_plate_temp: ['60'], filament_diameter: ['1.75'] },
+  'OrcaFilamentLibrary/filament/base.json': {
+    name: 'fdm_filament_pla',
+    filament_type: ['PLA'],
+    hot_plate_temp: ['60'],
+    filament_diameter: ['1.75'],
+  },
 };
 
 let downloads: string[] = [];
@@ -108,7 +113,10 @@ function picked(set: OrcaProfileSet): PrintSettings {
 describe('OrcaSlicer profile files', () => {
   test('the printer list leaves out shared parents, and the search matches whole numbers', () => {
     expect(pickablePrinters('Acme', FILES['Acme.json'])).toEqual([{ vendor: 'Acme', name: PRINTER }]);
-    const list = ['Creality Ender-3 V2 0.4 nozzle', 'Creality Ender-3 V2 0.6 nozzle', 'Creality Ender-5 0.4 nozzle'].map((name) => ({ vendor: 'Creality', name }));
+    const list = ['Creality Ender-3 V2 0.4 nozzle', 'Creality Ender-3 V2 0.6 nozzle', 'Creality Ender-5 0.4 nozzle'].map((name) => ({
+      vendor: 'Creality',
+      name,
+    }));
     expect(searchPrinters(list, 'ender 3').map((p) => p.name)).toEqual([list[0].name, list[1].name]);
     expect(searchPrinters(list, '  ')).toEqual([]);
   });
@@ -183,7 +191,15 @@ describe('settings from and on top of OrcaSlicer profiles', () => {
   });
 
   test('the generic profile sends the fields OrcaSlicer reads', () => {
-    const p = buildOrcaProfiles({ ...DEFAULT_SETTINGS, flavor: 'klipper', bedZ: 310, ironing: true, fuzzySkin: true, monotonicTop: true, bedTemp: 72 });
+    const p = buildOrcaProfiles({
+      ...DEFAULT_SETTINGS,
+      flavor: 'klipper',
+      bedZ: 310,
+      ironing: true,
+      fuzzySkin: true,
+      monotonicTop: true,
+      bedTemp: 72,
+    });
     expect(p.machine.gcode_flavor).toBe('klipper');
     expect(p.machine.printable_height).toBe('310');
     expect(p.process.ironing_type).toBe('top');
@@ -211,7 +227,12 @@ describe('the plate file for OrcaSlicer', () => {
     return zip.readUInt16LE(head + 8) === 8 ? Buffer.from(Bun.inflateSync(new Uint8Array(raw))).toString('utf8') : raw.toString('utf8');
   };
   const plate = (extra: object, engine: 'orca' | 'prusaslicer' = 'orca') =>
-    buildPlate3mf({ engine, objects: [{ name: 'Box', stl: manifoldsToBinarySTL([box()]), ...extra }], blockers: [], settings: DEFAULT_SETTINGS });
+    buildPlate3mf({
+      engine,
+      objects: [{ name: 'Box', stl: manifoldsToBinarySTL([box()]), ...extra }],
+      blockers: [],
+      settings: DEFAULT_SETTINGS,
+    });
 
   test('triangles share their corners, so curved parts keep all their layers', () => {
     for (const engine of ['orca', 'prusaslicer'] as const) {
@@ -240,7 +261,17 @@ describe('the plate file for OrcaSlicer', () => {
   });
 
   test('the layer plan becomes steps that end at the top of the object', () => {
-    const plan = planLayers(10, { ...DEFAULT_SETTINGS, layerHeight: 0.2, firstLayerHeight: 0.3, variableLayerHeight: true, layerHeightBands: [{ id: 'b', fromZ: 4, toZ: 6, layerHeight: 0.1 }] }, [{ manifold: box() }]);
+    const plan = planLayers(
+      10,
+      {
+        ...DEFAULT_SETTINGS,
+        layerHeight: 0.2,
+        firstLayerHeight: 0.3,
+        variableLayerHeight: true,
+        layerHeightBands: [{ id: 'b', fromZ: 4, toZ: 6, layerHeight: 0.1 }],
+      },
+      [{ manifold: box() }],
+    );
     const p = orcaLayerProfile(plan, 10);
     expect(p.slice(0, 4)).toEqual([0, 0.3, 0.3, 0.3]);
     expect(p[p.length - 2]).toBe(10);
@@ -269,7 +300,11 @@ test('a floating model goes to OrcaSlicer with the layer plan of its place on th
   // Test files can share one store: start with an empty plate.
   useStore.setState({ objects: [], selectedId: null, selectedIds: [], notice: null });
   (globalThis as { window?: unknown }).window = {
-    api: { runSlicer: async (req: { objects: { layerProfile?: number[] }[] }) => (sent.push(req.objects), { ok: true, gcode: 'G92 E0\n;LAYER_CHANGE\n;Z:0.2\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n' }) },
+    api: {
+      runSlicer: async (req: { objects: { layerProfile?: number[] }[] }) => (
+        sent.push(req.objects), { ok: true, gcode: 'G92 E0\n;LAYER_CHANGE\n;Z:0.2\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n' }
+      ),
+    },
   };
   try {
     st.addShape('sphere');
@@ -289,9 +324,24 @@ test('a floating model goes to OrcaSlicer with the layer plan of its place on th
 
 describe('results from OrcaSlicer', () => {
   const GCODE = [
-    ';LAYER_CHANGE', ';Z:0.2', 'M83', 'G1 X0 Y0', ';TYPE:Outer wall', 'G1 X10 Y0 E1', 'G1 X10 Y10 E1', 'G1 X0 Y0', ';TYPE:Inner wall', 'G1 X5 Y5 E1',
-    ';LAYER_CHANGE', ';Z:0.4', 'G1 X3 Y4', ';TYPE:Outer wall', 'G1 X10 Y0 E1',
-    '; filament used [mm] = 1000.00, 500.00', '; estimated printing time (normal mode) = 1d 2h 3m 4s', '',
+    ';LAYER_CHANGE',
+    ';Z:0.2',
+    'M83',
+    'G1 X0 Y0',
+    ';TYPE:Outer wall',
+    'G1 X10 Y0 E1',
+    'G1 X10 Y10 E1',
+    'G1 X0 Y0',
+    ';TYPE:Inner wall',
+    'G1 X5 Y5 E1',
+    ';LAYER_CHANGE',
+    ';Z:0.4',
+    'G1 X3 Y4',
+    ';TYPE:Outer wall',
+    'G1 X10 Y0 E1',
+    '; filament used [mm] = 1000.00, 500.00',
+    '; estimated printing time (normal mode) = 1d 2h 3m 4s',
+    '',
   ].join('\n');
 
   test('its own time and filament numbers are shown', () => {
@@ -313,9 +363,19 @@ describe('results from OrcaSlicer', () => {
 
   test('Bambu markers give layers, line types, heights, the total time and the pause', () => {
     const g = [
-      '; model printing time: 17m 56s; total estimated time: 25m 12s', 'M83',
-      '; CHANGE_LAYER', '; Z_HEIGHT: 0.2', 'G1 X0 Y0 Z0.2', '; FEATURE: Outer wall', 'G1 X10 Y0 E1',
-      '; CHANGE_LAYER', '; Z_HEIGHT: 0.4', 'G1 X1 Y1 Z0.4', '; FEATURE: Support interface', 'G1 X10 Y1 E1', '',
+      '; model printing time: 17m 56s; total estimated time: 25m 12s',
+      'M83',
+      '; CHANGE_LAYER',
+      '; Z_HEIGHT: 0.2',
+      'G1 X0 Y0 Z0.2',
+      '; FEATURE: Outer wall',
+      'G1 X10 Y0 E1',
+      '; CHANGE_LAYER',
+      '; Z_HEIGHT: 0.4',
+      'G1 X1 Y1 Z0.4',
+      '; FEATURE: Support interface',
+      'G1 X10 Y1 E1',
+      '',
     ].join('\n');
     const p = parseGcode(g);
     expect(p.layers.map((l) => l.z)).toEqual([0.2, 0.4]);
@@ -328,7 +388,8 @@ describe('results from OrcaSlicer', () => {
   });
 
   test('warnings and the reason of a failure come from the log', () => {
-    const line = 'default_status_callback: percent=-1, warning_step=7, message=It seems object Bridge has a floating cantilever. Please re-orient the object., message_type=2';
+    const line =
+      'default_status_callback: percent=-1, warning_step=7, message=It seems object Bridge has a floating cantilever. Please re-orient the object., message_type=2';
     const log = `[2026-12-29] [0x1] [debug]   ${line}\n[2026-12-29] [0x1] [debug]   ${line}\n[2026-12-29] [0x1] [error]   plate 1: Nothing to be sliced\n`;
     expect(readOrcaLog(log)).toEqual({
       warnings: ['It seems object Bridge has a floating cantilever. Please re-orient the object.'],
@@ -354,7 +415,16 @@ describe('picking profiles in the app', () => {
     orcaProfileSet: async (v: string, p: string, q: string, f: string) => ({ ok: true, data: await profiles().set(v, p, q, f) }),
   };
   const st = () => useStore.getState();
-  const reset = () => useStore.setState({ settings: { ...DEFAULT_SETTINGS }, orcaOptions: null, busy: false, setupOpen: false, objects: [], past: [], future: [] });
+  const reset = () =>
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS },
+      orcaOptions: null,
+      busy: false,
+      setupOpen: false,
+      objects: [],
+      past: [],
+      future: [],
+    });
 
   test('a printer fills the settings; another quality keeps the changed temperature', async () => {
     reset();
@@ -380,7 +450,9 @@ describe('picking profiles in the app', () => {
 
   test('a failed download is shown and changes nothing', async () => {
     reset();
-    await withApi({ orcaOptions: async () => ({ ok: false, error: 'No internet.' }) }, () => st().pickOrcaPrinter({ vendor: 'Acme', name: PRINTER }));
+    await withApi({ orcaOptions: async () => ({ ok: false, error: 'No internet.' }) }, () =>
+      st().pickOrcaPrinter({ vendor: 'Acme', name: PRINTER }),
+    );
     expect(st().orcaError).toBe('No internet.');
     expect(st().orcaBusy).toBe(false);
     expect(st().settings.orcaMachine).toBe('');

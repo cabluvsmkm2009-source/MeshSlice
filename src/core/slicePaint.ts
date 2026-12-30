@@ -160,14 +160,7 @@ export class PaintSurface {
  * The segment and the painted section line must run in about the same direction and
  * lie within maxDist of each other.
  */
-export function segmentColor(
-  segs: SideSegment[],
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  maxDist: number,
-): string | null {
+export function segmentColor(segs: SideSegment[], x1: number, y1: number, x2: number, y2: number, maxDist: number): string | null {
   if (segs.length === 0) return null;
   const lx = x2 - x1;
   const ly = y2 - y1;

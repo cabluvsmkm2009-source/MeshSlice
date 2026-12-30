@@ -22,8 +22,8 @@ export function PhonePanel() {
         </label>
       </div>
       <p className="muted small">
-        See progress and the camera on your phone, and pause or stop a print. The phone must be on the same network, and
-        MeshSlice Studio must be running on this computer.
+        See progress and the camera on your phone, and pause or stop a print. The phone must be on the same network, and MeshSlice Studio
+        must be running on this computer.
       </p>
       {phone.error && <div className="print-result err">{phone.error}</div>}
       {phone.on && link && (
@@ -50,8 +50,8 @@ export function PhonePanel() {
               </label>
             )}
             <p className="muted small">
-              Anyone on your network with this link can pause and stop your prints. The connection is not encrypted, so use
-              it only on a network you trust.
+              Anyone on your network with this link can pause and stop your prints. The connection is not encrypted, so use it only on a
+              network you trust.
             </p>
             <button className="btn small" onClick={() => void newPhoneLink()}>
               Make a new link and block the old one

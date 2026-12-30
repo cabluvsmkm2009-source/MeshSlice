@@ -34,7 +34,18 @@ beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-queue-'));
 });
 afterAll(async () => {
-  useStore.setState({ printers: [], printQueue: [], printHistory: [], autoDispatch: false, bedClear: {}, clearing: {}, phone: null, spools: [], failureNotes: {}, printAlerts: {} });
+  useStore.setState({
+    printers: [],
+    printQueue: [],
+    printHistory: [],
+    autoDispatch: false,
+    bedClear: {},
+    clearing: {},
+    phone: null,
+    spools: [],
+    failureNotes: {},
+    printAlerts: {},
+  });
   await step();
   cleanup();
   Object.assign(bambuNet, savedNet);
@@ -49,7 +60,11 @@ beforeEach(async () => {
   cleanup();
   files.clear();
   check = { ok: true, score: 0 };
-  machines = { octo: new SimMachine(MODELS.octo, true), moon: new SimMachine(MODELS.moon, true), bambu: new SimMachine(MODELS.bambu, true) };
+  machines = {
+    octo: new SimMachine(MODELS.octo, true),
+    moon: new SimMachine(MODELS.moon, true),
+    bambu: new SimMachine(MODELS.bambu, true),
+  };
   const octo = await startHttpSim('octoprint', machines.octo);
   const moon = await startHttpSim('moonraker', machines.moon);
   const bambu = await new BambuSim(machines.bambu).start();
@@ -57,7 +72,16 @@ beforeEach(async () => {
   printers = [
     { id: 'octo', name: 'Octo', kind: 'octoprint', url: octo.url, apiKey: 'k', model: MODELS.octo },
     { id: 'moon', name: 'Moon', kind: 'moonraker', url: moon.url, apiKey: '', model: MODELS.moon },
-    { id: 'bambu', name: 'Bambu', kind: 'bambu', url: '127.0.0.1', apiKey: bambu.code, serial: bambu.serial, model: MODELS.bambu, bambuMode: 'developer' },
+    {
+      id: 'bambu',
+      name: 'Bambu',
+      kind: 'bambu',
+      url: '127.0.0.1',
+      apiKey: bambu.code,
+      serial: bambu.serial,
+      model: MODELS.bambu,
+      bambuMode: 'developer',
+    },
   ];
   phone = new PhoneServer({
     file: path.join(dir, 'phone.json'),
@@ -87,15 +111,38 @@ beforeEach(async () => {
     },
   });
   useStore.setState({
-    printers, activePrinterId: 'octo', printerStatuses: {}, printStatus: null, printQueue: [], printHistory: [], printAlerts: {},
-    autoDispatch: false, bedClear: {}, clearing: {}, spools: [], failureNotes: {}, phone: null, notice: null, busy: false, printWatching: false,
+    printers,
+    activePrinterId: 'octo',
+    printerStatuses: {},
+    printStatus: null,
+    printQueue: [],
+    printHistory: [],
+    printAlerts: {},
+    autoDispatch: false,
+    bedClear: {},
+    clearing: {},
+    spools: [],
+    failureNotes: {},
+    phone: null,
+    notice: null,
+    busy: false,
+    printWatching: false,
   });
   await step();
 });
 
 function enqueue(name: string, model: string, printerId = '', grams = 10): void {
   files.set(name, gcodeFor(model));
-  const job: QueueJob = { id: name, fileName: `${name}.gcode`, printerId, createdAt: Date.now(), grams, cost: null, fileId: name, madeFor: model };
+  const job: QueueJob = {
+    id: name,
+    fileName: `${name}.gcode`,
+    printerId,
+    createdAt: Date.now(),
+    grams,
+    cost: null,
+    fileId: name,
+    madeFor: model,
+  };
   useStore.setState((s) => ({ printQueue: [...s.printQueue, job] }));
 }
 const mistakes = () => Object.values(machines).flatMap((m) => m.mistakes);
@@ -122,7 +169,8 @@ describe('three printers of different brands share a queue', () => {
       }
       const queued = st().printQueue.length;
       await step();
-      if (Object.keys(st().bedClear).length > 0 && queued > 0) await settle(() => st().printQueue.length < queued || Object.keys(st().bedClear).length === 0);
+      if (Object.keys(st().bedClear).length > 0 && queued > 0)
+        await settle(() => st().printQueue.length < queued || Object.keys(st().bedClear).length === 0);
       await Bun.sleep(15);
     }
     expect(mistakes()).toEqual([]);
@@ -151,7 +199,9 @@ describe('three printers of different brands share a queue', () => {
   });
 
   test('each brand clears its own bed, but not after a stopped print', async () => {
-    useStore.setState({ printers: printers.map((p) => ({ ...p, autoClear: 'gcode' as const, clearGcode: 'G28\nG1 Y200', clearBedTemp: 35, clearWaitSec: 0 })) });
+    useStore.setState({
+      printers: printers.map((p) => ({ ...p, autoClear: 'gcode' as const, clearGcode: 'G28\nG1 Y200', clearBedTemp: 35, clearWaitSec: 0 })),
+    });
     (['octo', 'moon', 'bambu'] as const).forEach((k) => [1, 2].forEach((n) => enqueue(`${k}${n}`, MODELS[k])));
     st().setAutoDispatch(true);
     for (const id of Object.keys(machines)) st().setBedClear(id, true);
@@ -163,7 +213,11 @@ describe('three printers of different brands share a queue', () => {
     // A job that was not started says why.
     expect(st().printQueue.map((q) => `${q.id}: ${q.error ?? st().notice?.text}`)).toEqual([]);
     expect(mistakes()).toEqual([]);
-    expect(prints()).toEqual({ octo: ['octo1.gcode', 'octo2.gcode'], moon: ['moon1.gcode', 'moon2.gcode'], bambu: ['bambu1.gcode', 'bambu2.gcode'] });
+    expect(prints()).toEqual({
+      octo: ['octo1.gcode', 'octo2.gcode'],
+      moon: ['moon1.gcode', 'moon2.gcode'],
+      bambu: ['bambu1.gcode', 'bambu2.gcode'],
+    });
     expect(machines.moon.lines.slice(0, 2)).toEqual(['G28', 'G1 Y200']);
 
     // Stopped on the printer: the part may still be there, so the next job waits for a person.
@@ -198,9 +252,14 @@ describe('three printers of different brands share a queue', () => {
     await step();
     sendPhoneState(st());
     const { port, key } = phone as unknown as { port: number; key: string };
-    const ask = (p: string, method = 'GET') => fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { Authorization: `Bearer ${key}` } });
+    const ask = (p: string, method = 'GET') =>
+      fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { Authorization: `Bearer ${key}` } });
     const seen = (await (await ask('/api/state')).json()) as { printers: { id: string; state: string; progress: number }[] };
-    expect(seen.printers.map((p) => [p.id, p.state, p.progress])).toEqual([['octo', 'printing', 40], ['moon', 'printing', 40], ['bambu', 'printing', 40]]);
+    expect(seen.printers.map((p) => [p.id, p.state, p.progress])).toEqual([
+      ['octo', 'printing', 40],
+      ['moon', 'printing', 40],
+      ['bambu', 'printing', 40],
+    ]);
     const act = async (id: string, action: PrinterAction) => (await ask(`/api/action?printer=${id}&do=${action}`, 'POST')).status;
     expect(await act('moon', 'pause')).toBe(200);
     expect(await act('bambu', 'pause')).toBe(200);
@@ -234,7 +293,11 @@ describe('three printers of different brands share a queue', () => {
     expect(left).toEqual({ A: 80, B: 95, C: 15 });
     await step();
     expect(Object.fromEntries(st().spools.map((s) => [s.id, s.remainingGrams]))).toEqual(left);
-    expect(st().printHistory.map((j) => j.usedGrams).sort()).toEqual([20, 5]);
+    expect(
+      st()
+        .printHistory.map((j) => j.usedGrams)
+        .sort(),
+    ).toEqual([20, 5]);
   });
 
   test('a failed print is paused once, and a person can go on', async () => {

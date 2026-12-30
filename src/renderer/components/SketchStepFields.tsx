@@ -14,7 +14,12 @@ const PLANES: { id: BasePlane; label: string; title: string }[] = [
   { id: 'YZ', label: 'Side (YZ)', title: 'Draw as seen from the right side' },
 ];
 
-function Choice<T extends string>(props: { label: string; value: T; items: { id: T; label: string; title?: string }[]; onChange: (v: T) => void }) {
+function Choice<T extends string>(props: {
+  label: string;
+  value: T;
+  items: { id: T; label: string; title?: string }[];
+  onChange: (v: T) => void;
+}) {
   return (
     <>
       <div className="field-label">{props.label}</div>
@@ -41,13 +46,28 @@ export function OperationFields({ op, through, onChange }: { op: CadOperation; t
   if (op.kind === 'extrude') {
     return (
       <>
-        {!through && <NumField label="Height (mm)" value={op.height} min={0.01} step={1} onChange={(height) => onChange({ ...op, height })} />}
-        {!through && <NumField label="Draft (°)" value={op.draftAngle} min={-80} max={80} step={1} title="Positive draft narrows the end; negative widens it" onChange={(draftAngle) => onChange({ ...op, draftAngle })} />}
-        {!through && <NumField label="Twist (°)" value={op.twistDegrees} step={5} onChange={(twistDegrees) => onChange({ ...op, twistDegrees })} />}
+        {!through && (
+          <NumField label="Height (mm)" value={op.height} min={0.01} step={1} onChange={(height) => onChange({ ...op, height })} />
+        )}
+        {!through && (
+          <NumField
+            label="Draft (°)"
+            value={op.draftAngle}
+            min={-80}
+            max={80}
+            step={1}
+            title="Positive draft narrows the end; negative widens it"
+            onChange={(draftAngle) => onChange({ ...op, draftAngle })}
+          />
+        )}
+        {!through && (
+          <NumField label="Twist (°)" value={op.twistDegrees} step={5} onChange={(twistDegrees) => onChange({ ...op, twistDegrees })} />
+        )}
       </>
     );
   }
-  if (op.kind === 'revolve') return <NumField label="Angle (°)" value={op.angle} min={1} max={360} step={5} onChange={(angle) => onChange({ ...op, angle })} />;
+  if (op.kind === 'revolve')
+    return <NumField label="Angle (°)" value={op.angle} min={1} max={360} step={5} onChange={(angle) => onChange({ ...op, angle })} />;
   if (op.kind === 'sweep') {
     const straight = op.path === 'line' || op.path === 'helix';
     return (
@@ -61,10 +81,18 @@ export function OperationFields({ op, through, onChange }: { op: CadOperation; t
             <option value="helix">Helix</option>
           </select>
         </label>
-        {straight && <NumField label="Length (mm)" value={op.length} min={0.5} step={1} onChange={(length) => onChange({ ...op, length })} />}
-        {op.path !== 'line' && <NumField label="Radius (mm)" value={op.radius} min={0.5} step={1} onChange={(radius) => onChange({ ...op, radius })} />}
-        {op.path === 'arc' && <NumField label="Angle (°)" value={op.angle} min={1} max={360} step={5} onChange={(angle) => onChange({ ...op, angle })} />}
-        {op.path === 'helix' && <NumField label="Turns" value={op.turns} min={0.25} step={0.25} onChange={(turns) => onChange({ ...op, turns })} />}
+        {straight && (
+          <NumField label="Length (mm)" value={op.length} min={0.5} step={1} onChange={(length) => onChange({ ...op, length })} />
+        )}
+        {op.path !== 'line' && (
+          <NumField label="Radius (mm)" value={op.radius} min={0.5} step={1} onChange={(radius) => onChange({ ...op, radius })} />
+        )}
+        {op.path === 'arc' && (
+          <NumField label="Angle (°)" value={op.angle} min={1} max={360} step={5} onChange={(angle) => onChange({ ...op, angle })} />
+        )}
+        {op.path === 'helix' && (
+          <NumField label="Turns" value={op.turns} min={0.25} step={0.25} onChange={(turns) => onChange({ ...op, turns })} />
+        )}
       </>
     );
   }
@@ -75,8 +103,24 @@ export function OperationFields({ op, through, onChange }: { op: CadOperation; t
         <input type="checkbox" checked={op.sections === 3} onChange={(e) => onChange({ ...op, sections: e.target.checked ? 3 : 2 })} />
         <span>Also shape the middle</span>
       </label>
-      {op.sections === 3 && <NumField label="Middle scale" value={op.midScale} min={0.05} max={3} step={0.05} onChange={(midScale) => onChange({ ...op, midScale })} />}
-      <NumField label="End scale" value={op.topScale} min={0.05} max={3} step={0.05} onChange={(topScale) => onChange({ ...op, topScale })} />
+      {op.sections === 3 && (
+        <NumField
+          label="Middle scale"
+          value={op.midScale}
+          min={0.05}
+          max={3}
+          step={0.05}
+          onChange={(midScale) => onChange({ ...op, midScale })}
+        />
+      )}
+      <NumField
+        label="End scale"
+        value={op.topScale}
+        min={0.05}
+        max={3}
+        step={0.05}
+        onChange={(topScale) => onChange({ ...op, topScale })}
+      />
       <NumField label="Twist (°)" value={op.twistDegrees} step={5} onChange={(twistDegrees) => onChange({ ...op, twistDegrees })} />
     </>
   );
@@ -91,7 +135,12 @@ export function SketchStepFields({ draft, setStep }: { draft: CadDraft; setStep:
       {'base' in plane && (
         <>
           <Choice label="Draw on" value={plane.base} items={PLANES} onChange={(base) => setStep({ plane: { ...plane, base } })} />
-          <NumField label="Plane offset (mm)" value={plane.offset} step={1} onChange={(offset) => setStep({ plane: { ...plane, offset } })} />
+          <NumField
+            label="Plane offset (mm)"
+            value={plane.offset}
+            step={1}
+            onChange={(offset) => setStep({ plane: { ...plane, offset } })}
+          />
         </>
       )}
       <Choice
@@ -108,7 +157,14 @@ export function SketchStepFields({ draft, setStep }: { draft: CadDraft; setStep:
         }
       />
       <p className="muted small">{CAD_OPERATIONS.find((o) => o.id === step.op.kind)!.hint}</p>
-      {draft.objectId && <Choice label="Result" value={step.mode} items={MODES} onChange={(mode) => setStep({ mode, ...(mode === 'add' ? { through: false } : {}) })} />}
+      {draft.objectId && (
+        <Choice
+          label="Result"
+          value={step.mode}
+          items={MODES}
+          onChange={(mode) => setStep({ mode, ...(mode === 'add' ? { through: false } : {}) })}
+        />
+      )}
       {draft.objectId && step.mode !== 'add' && step.op.kind === 'extrude' && (
         <label className="check-row">
           <input type="checkbox" checked={!!step.through} onChange={(e) => setStep({ through: e.target.checked })} />

@@ -21,12 +21,17 @@ export interface AzureSigning {
 
 /** Azure settings, or null when none is set. A partial set is an error, so a release is never unsigned by mistake. */
 export function azureSigning(env: Env = process.env): AzureSigning | null {
-  const endpoint = (env.MESHSLICE_AZURE_SIGN_ENDPOINT ?? '').trim().replace(/^https:\/\//, '').replace(/\/+$/, '');
+  const endpoint = (env.MESHSLICE_AZURE_SIGN_ENDPOINT ?? '')
+    .trim()
+    .replace(/^https:\/\//, '')
+    .replace(/\/+$/, '');
   const account = env.MESHSLICE_AZURE_SIGN_ACCOUNT?.trim() ?? '';
   const profile = env.MESHSLICE_AZURE_SIGN_PROFILE?.trim() ?? '';
   if (!endpoint && !account && !profile) return null;
   if (!endpoint || !account || !profile) {
-    throw new Error('Set MESHSLICE_AZURE_SIGN_ENDPOINT, MESHSLICE_AZURE_SIGN_ACCOUNT and MESHSLICE_AZURE_SIGN_PROFILE together, or none of them.');
+    throw new Error(
+      'Set MESHSLICE_AZURE_SIGN_ENDPOINT, MESHSLICE_AZURE_SIGN_ACCOUNT and MESHSLICE_AZURE_SIGN_PROFILE together, or none of them.',
+    );
   }
   return { endpoint, account, profile };
 }
@@ -36,14 +41,22 @@ const TOKEN_ENV = 'MESHSLICE_AZURE_SIGN_TOKEN';
 /** jsign arguments. The token is passed by variable name, so it never shows in the process list. */
 export function jsignArgs(azure: AzureSigning, file: string): string[] {
   return [
-    '--storetype', 'TRUSTEDSIGNING',
-    '--keystore', azure.endpoint,
-    '--storepass', `env:${TOKEN_ENV}`,
-    '--alias', `${azure.account}/${azure.profile}`,
-    '--name', 'MeshSlice Studio',
-    '--alg', 'SHA-256',
-    '--tsaurl', 'http://timestamp.acs.microsoft.com/',
-    '--tsmode', 'RFC3161',
+    '--storetype',
+    'TRUSTEDSIGNING',
+    '--keystore',
+    azure.endpoint,
+    '--storepass',
+    `env:${TOKEN_ENV}`,
+    '--alias',
+    `${azure.account}/${azure.profile}`,
+    '--name',
+    'MeshSlice Studio',
+    '--alg',
+    'SHA-256',
+    '--tsaurl',
+    'http://timestamp.acs.microsoft.com/',
+    '--tsmode',
+    'RFC3161',
     file,
   ];
 }
@@ -62,10 +75,14 @@ function signWithAzure(azure: AzureSigning, file: string): void {
   for (const name of ['az', 'jsign']) {
     if (!hasCommand(name)) throw new Error(`Azure signing is set up but ${name} was not found. Install the Azure CLI and jsign.`);
   }
-  const token = spawnSync('az', ['account', 'get-access-token', '--resource', 'https://codesigning.azure.net', '--query', 'accessToken', '--output', 'tsv'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const token = spawnSync(
+    'az',
+    ['account', 'get-access-token', '--resource', 'https://codesigning.azure.net', '--query', 'accessToken', '--output', 'tsv'],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+    },
+  );
   if (token.status !== 0 || !token.stdout.trim()) throw new Error('The Azure CLI gave no signing token. Run: az login');
   run('jsign', jsignArgs(azure, file), { ...process.env, [TOKEN_ENV]: token.stdout.trim() });
 }

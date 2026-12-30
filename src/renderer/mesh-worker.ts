@@ -14,7 +14,8 @@ function initKernel(url: string): Promise<void> {
 
 self.onmessage = async (e: MessageEvent<{ id: number; wasmUrl: string; job: MeshJob }>) => {
   const { id, wasmUrl, job } = e.data;
-  const post = (reply: Record<string, unknown>, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage({ id, ...reply }, transfer);
+  const post = (reply: Record<string, unknown>, transfer: Transferable[] = []) =>
+    (self as unknown as Worker).postMessage({ id, ...reply }, transfer);
   try {
     ready ??= initKernel(wasmUrl);
     await ready;

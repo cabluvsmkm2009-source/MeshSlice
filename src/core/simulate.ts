@@ -47,15 +47,11 @@ export interface SimSample {
 
 function segLength(positions: Float32Array, i: number): number {
   const k = i * 6;
-  return Math.hypot(
-    positions[k + 3] - positions[k],
-    positions[k + 4] - positions[k + 1],
-    positions[k + 5] - positions[k + 2],
-  );
+  return Math.hypot(positions[k + 3] - positions[k], positions[k + 4] - positions[k + 1], positions[k + 5] - positions[k + 2]);
 }
 
 function clamp(x: number, lo: number, hi: number): number {
-  return x < lo ? lo : x > hi ? hi : x;
+  return x < lo ? lo : Math.min(x, hi);
 }
 
 function buildTimeline(preview: ParsedGcode, targetSec?: number): PrintTimeline {
@@ -72,10 +68,7 @@ function buildTimeline(preview: ParsedGcode, targetSec?: number): PrintTimeline 
     const next = preview.layers[li + 1];
     const layerSegEnd = Math.min(n, Math.max(seg, next ? next.segStart : n));
     const travStart = Math.max(0, Math.min(preview.travelCount, l.travelStart));
-    const travEnd = Math.max(
-      travStart,
-      Math.min(preview.travelCount, next ? next.travelStart : preview.travelCount),
-    );
+    const travEnd = Math.max(travStart, Math.min(preview.travelCount, next ? next.travelStart : preview.travelCount));
     layerStart[li] = t;
     // Layer change and travel moves make the pause at the start of a layer.
     let travLen = 0;
@@ -115,10 +108,7 @@ const cache = new WeakMap<ParsedGcode, Map<number, PrintTimeline>>();
  * simulated time matches the shown print time. Cached per preview and target.
  */
 export function getPrintTimeline(preview: ParsedGcode, targetSec?: number): PrintTimeline {
-  const key =
-    typeof targetSec === 'number' && Number.isFinite(targetSec) && targetSec > 0
-      ? Math.round(targetSec * 1000) / 1000
-      : 0;
+  const key = typeof targetSec === 'number' && Number.isFinite(targetSec) && targetSec > 0 ? Math.round(targetSec * 1000) / 1000 : 0;
   let byTarget = cache.get(preview);
   if (!byTarget) {
     byTarget = new Map();
@@ -186,9 +176,5 @@ export function simPosition(tl: PrintTimeline, preview: ParsedGcode, timeSec: nu
   const k = s.seg * 6;
   const p = preview.segments;
   if (k + 5 >= p.length) return [0, 0, 0];
-  return [
-    p[k] + (p[k + 3] - p[k]) * s.frac,
-    p[k + 1] + (p[k + 4] - p[k + 1]) * s.frac,
-    p[k + 2] + (p[k + 5] - p[k + 2]) * s.frac,
-  ];
+  return [p[k] + (p[k + 3] - p[k]) * s.frac, p[k + 1] + (p[k + 4] - p[k + 1]) * s.frac, p[k + 2] + (p[k + 5] - p[k + 2]) * s.frac];
 }

@@ -87,9 +87,7 @@ const isIdentity = (m: readonly number[]) => m.every((v, i) => v === IDENTITY[i]
 
 /** True when the matrix turns a shape into its mirror image. */
 function mirrors(m: readonly number[]): boolean {
-  return (
-    m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) <= 0
-  );
+  return m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) <= 0;
 }
 
 function make(inside: Inside, knownBox?: Box): Manifold {

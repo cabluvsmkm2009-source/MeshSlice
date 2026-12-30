@@ -62,7 +62,15 @@ describe('Bambu Lab printer', () => {
     machine.advance(30);
     await Bun.sleep(30);
     const st = await bambuStatus(printer);
-    expect(st).toMatchObject({ state: 'printing', fileName: 'cube', progress: 30, layer: 3, layers: 10, timeRemaining: 42 * 60, nozzleTemp: 210 });
+    expect(st).toMatchObject({
+      state: 'printing',
+      fileName: 'cube',
+      progress: 30,
+      layer: 3,
+      layers: 10,
+      timeRemaining: 42 * 60,
+      nozzleTemp: 210,
+    });
     // One full report per connection: the P1 slows down when it is asked too often.
     expect(sim.pushalls).toBe(2);
   });
@@ -74,7 +82,10 @@ describe('Bambu Lab printer', () => {
     expect((await testBambu({ ...printer, serial: 'a/#' })).error).toContain('not valid');
     expect((await testBambu({ ...printer, apiKey: '' })).error).toContain('access code');
     bambuNet.mqtt = 1;
-    expect(await bambuStatus({ ...printer, id: 'gone' })).toMatchObject({ state: 'offline', error: expect.stringContaining('Could not reach') });
+    expect(await bambuStatus({ ...printer, id: 'gone' })).toMatchObject({
+      state: 'offline',
+      error: expect.stringContaining('Could not reach'),
+    });
   });
 
   test('a lost connection shows as offline, not as the last known state', async () => {
@@ -90,7 +101,13 @@ describe('Bambu Lab printer', () => {
     expect(await bambuPrint(printer, 'My part, v2.gcode', GCODE)).toEqual({ ok: true });
     expect(machine.prints).toEqual(['My_part_v2.gcode']);
     expect(machine.mistakes).toEqual([]);
-    expect(sim.commands[0]).toMatchObject({ command: 'project_file', param: 'Metadata/plate_1.gcode', url: 'ftp:///My_part_v2.gcode.3mf', use_ams: true, ams_mapping: [2] });
+    expect(sim.commands[0]).toMatchObject({
+      command: 'project_file',
+      param: 'Metadata/plate_1.gcode',
+      url: 'ftp:///My_part_v2.gcode.3mf',
+      use_ams: true,
+      ams_mapping: [2],
+    });
     expect((await bambuPrint(printer, 'again', GCODE)).error).toContain('busy');
   });
 
@@ -163,7 +180,10 @@ describe('Bambu Lab printer', () => {
   });
 
   test('a stopped print is not a finished one, and an old error does not stay', () => {
-    expect(mapBambuStatus({ gcode_state: 'FAILED', mc_percent: 100, print_error: 0x0300400c })).toMatchObject({ state: 'idle', progress: 98 });
+    expect(mapBambuStatus({ gcode_state: 'FAILED', mc_percent: 100, print_error: 0x0300400c })).toMatchObject({
+      state: 'idle',
+      progress: 98,
+    });
     expect(mapBambuStatus({ gcode_state: 'FAILED' }).error).toBeUndefined();
     expect(mapBambuStatus({ gcode_state: 'PREPARE', mc_percent: 100 })).toMatchObject({ state: 'printing', progress: 0 });
     expect(mapBambuStatus({ gcode_state: 'PAUSE', mc_percent: 5, print_error: 0x0300400c }).error).toContain('0300-400C');
@@ -173,7 +193,18 @@ describe('Bambu Lab printer', () => {
   test('partial reports keep older values, and AMS slots are read', () => {
     const full = { gcode_state: 'IDLE', a: { b: 1, c: 2 } };
     expect(mergeReport(full, { a: { c: 3 } })).toEqual({ gcode_state: 'IDLE', a: { b: 1, c: 3 } });
-    const ams = { ams: [{ id: '0', tray: [{ id: '0' }, { id: '1', tray_type: 'PETG', tray_color: 'FF6A13FF', remain: 80 }, { id: '2', tray_type: 'PLA', tray_color: '000000FF', remain: -1 }] }] };
+    const ams = {
+      ams: [
+        {
+          id: '0',
+          tray: [
+            { id: '0' },
+            { id: '1', tray_type: 'PETG', tray_color: 'FF6A13FF', remain: 80 },
+            { id: '2', tray_type: 'PLA', tray_color: '000000FF', remain: -1 },
+          ],
+        },
+      ],
+    };
     expect(mapBambuStatus({ gcode_state: 'IDLE', ams }).slots).toEqual([
       { slot: 1, material: 'PETG', colorHex: 'FF6A13', leftPercent: 80 },
       { slot: 2, material: 'PLA', colorHex: '000000', leftPercent: null },

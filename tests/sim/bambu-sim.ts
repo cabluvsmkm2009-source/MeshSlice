@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { readPackets } from '../../electron/mqtt';
-import { SimMachine } from './machine';
+import type { SimMachine } from './machine';
 
 let pair: { key: string; cert: string } | null = null;
 /** Self-signed certificate made for this run, so no key is stored in the project. */
@@ -66,7 +66,10 @@ export class BambuSim {
   private clients = new Set<tls.TLSSocket>();
   private sockets = new Set<net.Socket>();
 
-  constructor(readonly machine: SimMachine, readonly opts: BambuSimOptions = {}) {
+  constructor(
+    readonly machine: SimMachine,
+    readonly opts: BambuSimOptions = {},
+  ) {
     this.serial = opts.serial ?? '01S00TEST0000001';
     this.code = opts.code ?? 'test-code';
     machine.changed = () => this.report(this.part());
@@ -85,7 +88,11 @@ export class BambuSim {
       this.servers.push(server);
       return (server.address() as net.AddressInfo).port;
     };
-    this.ports = { mqtt: await listen((s) => this.mqtt(s)), ftps: await listen((s) => this.ftp(s)), camera: await listen((s) => this.camera(s)) };
+    this.ports = {
+      mqtt: await listen((s) => this.mqtt(s)),
+      ftps: await listen((s) => this.ftp(s)),
+      camera: await listen((s) => this.camera(s)),
+    };
     return this;
   }
 
@@ -166,7 +173,10 @@ export class BambuSim {
     if (!p) return;
     this.commands.push(p);
     const answer = (result: string, reason = '') => this.report({ ...{ command: p.command, sequence_id: p.sequence_id, result, reason } });
-    if (this.opts.developer === false) return answer('failed', 'mqtt message verify failed');
+    if (this.opts.developer === false) {
+      answer('failed', 'mqtt message verify failed');
+      return;
+    }
     const m = this.machine;
     if (p.command === 'project_file') {
       const file = this.files.get(String(p.url).replace('ftp://', ''));

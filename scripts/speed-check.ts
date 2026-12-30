@@ -194,7 +194,9 @@ async function run(tmp: string): Promise<void> {
       await cdp.send('Profiler.start');
     }
     const profiled = await evaluate<number>('performance.now()');
-    const sec = await evaluate<number>(`(async () => { const from = performance.now(); ${body}; return (performance.now() - from) / 1000; })()`);
+    const sec = await evaluate<number>(
+      `(async () => { const from = performance.now(); ${body}; return (performance.now() - from) / 1000; })()`,
+    );
     await sleep(minTailMs);
     await poll(() => evaluate<boolean>(`performance.now() - (window.__freeze.log.at(-1)?.[0] ?? 0) > 1200`), 20_000);
     const seen = meter.stop();
@@ -218,7 +220,10 @@ async function run(tmp: string): Promise<void> {
     console.log(`\n${name}`);
     await evaluate(`window.__model = (${BALL})(${n}); 1`);
     await sleep(300);
-    const imported = await timed(`await window.__store.getState().importFiles([{ name: 'ball.stl', ext: 'stl', data: window.__model }])`, 3500) /* the recovery copy starts after 2.5 s */;
+    const imported = await timed(
+      `await window.__store.getState().importFiles([{ name: 'ball.stl', ext: 'stl', data: window.__model }])`,
+      3500,
+    ) /* the recovery copy starts after 2.5 s */;
     const objects = await evaluate<number>(`window.__store.getState().objects.length`);
     if (objects !== 1) throw new Error(`The import failed: ${await evaluate(`window.__store.getState().notice?.text`)}`);
     measure('Import', imported.sec, 's', big ? undefined : LIMITS.import500k * slack);
@@ -234,7 +239,9 @@ async function run(tmp: string): Promise<void> {
       measureFreeze('during and after the slice', sliced);
       measure('Peak memory, slice', sliced.peakGb, 'GB', LIMITS.memoryGb);
     }
-    await evaluate(`(() => { const s = window.__store.getState(); s.removeMany(s.objects.map((o) => o.id)); window.__model = null; })(); 1`);
+    await evaluate(
+      `(() => { const s = window.__store.getState(); s.removeMany(s.objects.map((o) => o.id)); window.__model = null; })(); 1`,
+    );
     await sleep(300);
   }
 }

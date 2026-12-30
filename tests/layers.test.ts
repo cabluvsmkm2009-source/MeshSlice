@@ -4,10 +4,7 @@ import { clampLayerIndex, layerStartPoint, parseLayerJump } from '../src/core/la
 
 // Two layers with a skipped layer index (0 and 2), like a preview after an empty layer was dropped.
 const gapped: ParsedGcode = {
-  segments: new Float32Array([
-    10, 10, 0.2, 20, 10, 0.2,
-    120, 150, 0.6, 140, 150, 0.6,
-  ]),
+  segments: new Float32Array([10, 10, 0.2, 20, 10, 0.2, 120, 150, 0.6, 140, 150, 0.6]),
   colors: new Float32Array(12),
   travels: new Float32Array(0),
   layers: [

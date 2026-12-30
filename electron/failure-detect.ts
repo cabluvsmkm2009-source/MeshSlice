@@ -46,7 +46,11 @@ export class FailureDetector {
   private waiting = new Map<number, (r: FailureCheckResult) => void>();
   private downloading: Promise<PrinterActionResult> | null = null;
 
-  constructor(private host: FailureHost, private model = FAILURE_MODEL, private fetchImpl: typeof fetch = fetch) {}
+  constructor(
+    private host: FailureHost,
+    private model = FAILURE_MODEL,
+    private fetchImpl: typeof fetch = fetch,
+  ) {}
 
   private get file(): string {
     return path.join(this.host.folder, this.model.file);
@@ -137,7 +141,11 @@ export class FailureDetector {
     w.on('message', (m: { id: number; score?: number; error?: string }) => {
       const done = this.waiting.get(m.id);
       this.waiting.delete(m.id);
-      done?.(typeof m.score === 'number' ? { ok: true, score: m.score } : { ok: false, error: `The camera check failed: ${m.error ?? 'unknown reason'}` });
+      done?.(
+        typeof m.score === 'number'
+          ? { ok: true, score: m.score }
+          : { ok: false, error: `The camera check failed: ${m.error ?? 'unknown reason'}` },
+      );
     });
     const gone = () => {
       if (this.worker === w) this.stop();

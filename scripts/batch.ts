@@ -176,7 +176,9 @@ async function readSettingsFile(file: string): Promise<Partial<PrintSettings>> {
 function worldMatrix(position: [number, number, number], rotation: [number, number, number], scale: [number, number, number]): Matrix4 {
   return new Matrix4().compose(
     new Vector3(position[0], position[1], position[2]),
-    new Quaternion().setFromEuler(new Euler(rotation[0] * (Math.PI / 180), rotation[1] * (Math.PI / 180), rotation[2] * (Math.PI / 180), 'XYZ')),
+    new Quaternion().setFromEuler(
+      new Euler(rotation[0] * (Math.PI / 180), rotation[1] * (Math.PI / 180), rotation[2] * (Math.PI / 180), 'XYZ'),
+    ),
     new Vector3(scale[0], scale[1], scale[2]),
   );
 }
@@ -235,12 +237,7 @@ function centered(objects: SliceObject[], blockers: Manifold[], s: PrintSettings
   };
 }
 
-async function jobFromFile(
-  file: string,
-  cliSettings: PrintSettings,
-  cli: Cli,
-  settingsPatch: Partial<PrintSettings>,
-): Promise<Job> {
+async function jobFromFile(file: string, cliSettings: PrintSettings, cli: Cli, settingsPatch: Partial<PrintSettings>): Promise<Job> {
   const bytes = await fs.readFile(file);
   const base = path.basename(file);
   const ext = path.extname(file).toLowerCase();
@@ -365,7 +362,8 @@ async function runPostScript(script: string, gcode: string, env: Record<string, 
       args = [inPath, outPath];
     }
     const res = await runCommand(cmd, args, { ...env, MESHSLICE_SETTINGS: JSON.stringify(settings) });
-    if (res.code !== 0) throw new Error(`Post script ${path.basename(script)} failed (exit ${res.code}): ${(res.stderr || res.stdout).trim()}`);
+    if (res.code !== 0)
+      throw new Error(`Post script ${path.basename(script)} failed (exit ${res.code}): ${(res.stderr || res.stdout).trim()}`);
     const text = await fs.readFile(outPath, 'utf8').catch(() => '');
     if (!text.trim()) throw new Error(`Post script ${path.basename(script)} wrote no output file at the second argument.`);
     return text;
@@ -401,7 +399,13 @@ async function main(): Promise<void> {
     let n = 2;
     const suffix = baseName.endsWith('.resin.zip') ? '.resin.zip' : '.gcode';
     const stem = baseName.slice(0, baseName.length - suffix.length);
-    while (usedOut.has(outPath) || (await fs.access(outPath).then(() => true).catch(() => false))) {
+    while (
+      usedOut.has(outPath) ||
+      (await fs
+        .access(outPath)
+        .then(() => true)
+        .catch(() => false))
+    ) {
       outName = `${stem}-${n}${suffix}`;
       outPath = path.join(outDir, outName);
       n++;
@@ -448,7 +452,7 @@ async function main(): Promise<void> {
     }
     const outPath = await pickOut(outDir, job.outName);
     await fs.writeFile(outPath, gcode, 'utf8');
-    const area = Math.PI * Math.pow(Math.max(0.5, settings.filamentDiameter) / 2, 2);
+    const area = Math.PI * (Math.max(0.5, settings.filamentDiameter) / 2) ** 2;
     const grams = (res.stats.filamentMm * area * 1.24) / 1000;
     results.push({
       kind: 'gcode',
@@ -468,9 +472,13 @@ async function main(): Promise<void> {
   } else {
     for (const r of results) {
       if (r.kind === 'resin') {
-        console.log(`${r.path}: resin job, ${r.layers} layers, ${(r.volumeMl ?? 0).toFixed(1)} mL model volume, ${formatDuration(r.timeSec)}`);
+        console.log(
+          `${r.path}: resin job, ${r.layers} layers, ${(r.volumeMl ?? 0).toFixed(1)} mL model volume, ${formatDuration(r.timeSec)}`,
+        );
       } else {
-        console.log(`${r.path}: ${r.layers} layers, ${r.grams.toFixed(1)} g (${(r.filamentMm / 1000).toFixed(2)} m), ${formatDuration(r.timeSec)}`);
+        console.log(
+          `${r.path}: ${r.layers} layers, ${r.grams.toFixed(1)} g (${(r.filamentMm / 1000).toFixed(2)} m), ${formatDuration(r.timeSec)}`,
+        );
       }
     }
   }

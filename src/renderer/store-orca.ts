@@ -16,7 +16,14 @@ export function createOrcaActions(
   c: StoreApi,
 ): Pick<
   AppState,
-  'openSetup' | 'finishSetup' | 'loadOrcaPrinters' | 'loadOrcaOptions' | 'pickOrcaPrinter' | 'pickOrcaProcess' | 'pickOrcaFilament' | 'clearOrcaProfile'
+  | 'openSetup'
+  | 'finishSetup'
+  | 'loadOrcaPrinters'
+  | 'loadOrcaOptions'
+  | 'pickOrcaPrinter'
+  | 'pickOrcaProcess'
+  | 'pickOrcaFilament'
+  | 'clearOrcaProfile'
 > {
   const { set, get, hist } = c;
 
@@ -33,7 +40,7 @@ export function createOrcaActions(
       if (mine === ticket) set({ orcaBusy: false });
     }
   };
-  const need = <T,>(r: OrcaReply<T>): T => {
+  const need = <T>(r: OrcaReply<T>): T => {
     if (!r.ok || r.data === undefined) throw new Error(r.error || 'The OrcaSlicer profiles could not be read.');
     return r.data;
   };

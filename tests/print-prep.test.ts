@@ -22,8 +22,7 @@ beforeAll(async () => {
 
 const K = () => getKernel().Manifold;
 const S = (over: Partial<typeof DEFAULT_SETTINGS> = {}) => ({ ...DEFAULT_SETTINGS, ...over });
-const cube = (size: [number, number, number], at: [number, number, number] = [0, 0, 0]) =>
-  K().cube(size, true).translate(at);
+const cube = (size: [number, number, number], at: [number, number, number] = [0, 0, 0]) => K().cube(size, true).translate(at);
 const pfSettings = (over: Partial<PreflightSettings> = {}): PreflightSettings => ({
   lineWidth: DEFAULT_SETTINGS.lineWidth,
   layerHeight: DEFAULT_SETTINGS.layerHeight,
@@ -38,15 +37,28 @@ const pfSettings = (over: Partial<PreflightSettings> = {}): PreflightSettings =>
 /** Extrusion moves of the built-in writer (x, y, layer and feature). */
 function moves(gcode: string): { x0: number; y0: number; x: number; y: number; z: number; layer: number; feature: string }[] {
   const out: { x0: number; y0: number; x: number; y: number; z: number; layer: number; feature: string }[] = [];
-  let x = 0, y = 0, z = 0, layer = -1, feature = '';
+  let x = 0,
+    y = 0,
+    z = 0,
+    layer = -1,
+    feature = '';
   for (const line of gcode.split('\n')) {
     const t = line.trim();
-    if (t.startsWith(';TYPE:')) { feature = t.slice(6).trim(); continue; }
-    if (t.startsWith(';LAYER:')) { layer = Number(t.slice(7)); continue; }
+    if (t.startsWith(';TYPE:')) {
+      feature = t.slice(6).trim();
+      continue;
+    }
+    if (t.startsWith(';LAYER:')) {
+      layer = Number(t.slice(7));
+      continue;
+    }
     if (!t || t.startsWith(';')) continue;
     const parts = t.split(' ');
     if (parts[0] !== 'G0' && parts[0] !== 'G1') continue;
-    let nx = x, ny = y, nz = z, e = 0;
+    let nx = x,
+      ny = y,
+      nz = z,
+      e = 0;
     for (const p of parts.slice(1)) {
       const v = parseFloat(p.slice(1));
       if (Number.isNaN(v)) continue;
@@ -56,7 +68,9 @@ function moves(gcode: string): { x0: number; y0: number; x: number; y: number; z
       else if (p[0] === 'E') e = v;
     }
     if (parts[0] === 'G1' && e > 0) out.push({ x0: x, y0: y, x: nx, y: ny, z: nz, layer, feature });
-    x = nx; y = ny; z = nz;
+    x = nx;
+    y = ny;
+    z = nz;
   }
   return out;
 }
@@ -67,17 +81,30 @@ function sideFace(center: [number, number, number], size: number, side: 'left' |
   const h = size / 2;
   const x = side === 'left' ? cx - h : cx + h;
   return new Float32Array([
-    x, cy - h, cz - h, x, cy + h, cz - h, x, cy + h, cz + h,
-    x, cy - h, cz - h, x, cy + h, cz + h, x, cy - h, cz + h,
+    x,
+    cy - h,
+    cz - h,
+    x,
+    cy + h,
+    cz - h,
+    x,
+    cy + h,
+    cz + h,
+    x,
+    cy - h,
+    cz - h,
+    x,
+    cy + h,
+    cz + h,
+    x,
+    cy - h,
+    cz + h,
   ]);
 }
 
 describe('paint brush and masks', () => {
   test('brushTriangles picks only triangles near the hit point', () => {
-    const pos = new Float32Array([
-      0, 0, 0, 2, 0, 0, 0, 2, 0,
-      18, 0, 0, 20, 0, 0, 18, 2, 0,
-    ]);
+    const pos = new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 0, 18, 0, 0, 20, 0, 0, 18, 2, 0]);
     expect(brushTriangles(pos, [0.5, 0.5, 0], 1)).toHaveLength(1);
     expect(brushTriangles(pos, [19, 0.5, 0], 1)).toHaveLength(1);
     expect(brushTriangles(pos, [10, 10, 0], 3)).toHaveLength(0);
@@ -105,7 +132,8 @@ describe('pre-slice analysis maps and shells', () => {
     expect(map!.positions.length).toBe(pos.length);
     expect(map!.colors.length).toBe(pos.length);
     const colorSet = new Set<string>();
-    for (let i = 0; i < map!.colors.length; i += 9) colorSet.add(`${map!.colors[i].toFixed(2)},${map!.colors[i + 1].toFixed(2)},${map!.colors[i + 2].toFixed(2)}`);
+    for (let i = 0; i < map!.colors.length; i += 9)
+      colorSet.add(`${map!.colors[i].toFixed(2)},${map!.colors[i + 1].toFixed(2)},${map!.colors[i + 2].toFixed(2)}`);
     expect(colorSet.size).toBeGreaterThan(1);
     expect(map!.legend.length).toBeGreaterThan(0);
   });
@@ -165,7 +193,11 @@ describe('plane cut with connectors and paint keep', () => {
   test('an angled plane cut gets connectors too', () => {
     const n: [number, number, number] = [1, 1, 0.4];
     const len = Math.hypot(...n);
-    const res = splitPlaneWithJoints(cube([30, 30, 30]), [n[0] / len, n[1] / len, n[2] / len], 0, { joint: 'snap', gap: 0.25, jointSize: 6 });
+    const res = splitPlaneWithJoints(cube([30, 30, 30]), [n[0] / len, n[1] / len, n[2] / len], 0, {
+      joint: 'snap',
+      gap: 0.25,
+      jointSize: 6,
+    });
     expect(res.joints).toBeGreaterThan(0);
     expect(res.pos.volume()).toBeGreaterThan(0);
     expect(res.neg.volume()).toBeGreaterThan(0);
@@ -285,7 +317,16 @@ describe('seam and fuzzy skin paint in the slicer', () => {
     color: '#6ea8fe',
     ...extra,
   });
-  const settings = S({ layerHeight: 0.4, firstLayerHeight: 0.4, perimeters: 1, topLayers: 1, bottomLayers: 1, infillDensity: 0, support: false, adhesion: 'none' });
+  const settings = S({
+    layerHeight: 0.4,
+    firstLayerHeight: 0.4,
+    perimeters: 1,
+    topLayers: 1,
+    bottomLayers: 1,
+    infillDensity: 0,
+    support: false,
+    adhesion: 'none',
+  });
 
   test('seam paint moves the outer wall start toward the painted side in every seam mode', () => {
     const plain = moves(slice([obj()], settings).gcode).filter((m) => m.feature === 'Wall-Outer' && m.layer === 0);
@@ -293,8 +334,9 @@ describe('seam and fuzzy skin paint in the slicer', () => {
     expect(plain[0].x).toBeGreaterThan(35);
     const leftPaint = sideFace([30, 30, 5], 20, 'left');
     for (const seamPosition of ['aligned', 'nearest', 'random'] as const) {
-      const painted = moves(slice([obj({ seamPaint: leftPaint })], S({ ...settings, seamPosition })).gcode)
-        .filter((m) => m.feature === 'Wall-Outer' && m.layer === 0);
+      const painted = moves(slice([obj({ seamPaint: leftPaint })], S({ ...settings, seamPosition })).gcode).filter(
+        (m) => m.feature === 'Wall-Outer' && m.layer === 0,
+      );
       expect(painted.length).toBeGreaterThan(0);
       expect(painted[0].x).toBeLessThan(25);
     }
@@ -302,9 +344,13 @@ describe('seam and fuzzy skin paint in the slicer', () => {
 
   test('fuzzy skin pushes hole walls into the hole, away from material', () => {
     // Square frame: material between the outer 20 mm square and the 8 mm square hole (6..14).
-    const hole: [number, number][] = [[6, 6], [14, 6], [14, 14], [6, 14]];
-    const inMaterial = (x: number, y: number) =>
-      x > 0 && x < 20 && y > 0 && y < 20 && !(x > 6 && x < 14 && y > 6 && y < 14);
+    const hole: [number, number][] = [
+      [6, 6],
+      [14, 6],
+      [14, 14],
+      [6, 14],
+    ];
+    const inMaterial = (x: number, y: number) => x > 0 && x < 20 && y > 0 && y < 20 && !(x > 6 && x < 14 && y > 6 && y < 14);
     const res = fuzzyRing(hole, { thickness: 0.5, pointDist: 2, seed: 1, material: inMaterial, probe: 0.5 });
     // Bumps on the hole wall must stay inside the hole opening, not swell into the frame.
     expect(res.every(([x, y]) => x >= 6 - 1e-6 && x <= 14 + 1e-6 && y >= 6 - 1e-6 && y <= 14 + 1e-6)).toBe(true);
@@ -316,13 +362,15 @@ describe('seam and fuzzy skin paint in the slicer', () => {
     const baseMax = Math.max(...baseMoves.map((m) => m.x));
     const baseMin = Math.min(...baseMoves.map((m) => m.x));
 
-    const fuzzy = moves(slice([obj()], S({ ...settings, fuzzySkin: true, fuzzySkinThickness: 0.5, fuzzySkinPointDist: 0.5 })).gcode)
-      .filter((m) => m.feature === 'Wall-Outer' && m.layer === 1);
+    const fuzzy = moves(slice([obj()], S({ ...settings, fuzzySkin: true, fuzzySkinThickness: 0.5, fuzzySkinPointDist: 0.5 })).gcode).filter(
+      (m) => m.feature === 'Wall-Outer' && m.layer === 1,
+    );
     expect(Math.max(...fuzzy.map((m) => m.x))).toBeGreaterThan(baseMax + 0.1);
 
     const rightPaint = sideFace([30, 30, 5], 20, 'right');
-    const painted = moves(slice([obj({ fuzzyPaint: rightPaint })], S({ ...settings, fuzzySkinPointDist: 0.5 })).gcode)
-      .filter((m) => m.feature === 'Wall-Outer' && m.layer === 1);
+    const painted = moves(slice([obj({ fuzzyPaint: rightPaint })], S({ ...settings, fuzzySkinPointDist: 0.5 })).gcode).filter(
+      (m) => m.feature === 'Wall-Outer' && m.layer === 1,
+    );
     expect(Math.max(...painted.map((m) => m.x))).toBeGreaterThan(baseMax + 0.05);
     expect(Math.min(...painted.map((m) => m.x))).toBeGreaterThan(baseMin - 0.05);
   });
@@ -335,8 +383,19 @@ describe('new fields survive project save and load', () => {
     const text = serializeProject(
       [
         {
-          id: 'a', name: 'model', color: '#6ea8fe', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true,
-          manifold: solid, seamPaint: new Float32Array(tri), fuzzyPaint: new Float32Array(tri), negative: true, modifier: true, hostId: 'host-1',
+          id: 'a',
+          name: 'model',
+          color: '#6ea8fe',
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+          manifold: solid,
+          seamPaint: new Float32Array(tri),
+          fuzzyPaint: new Float32Array(tri),
+          negative: true,
+          modifier: true,
+          hostId: 'host-1',
         },
       ],
       S({ fuzzySkin: true, fuzzySkinThickness: 0.4, fuzzySkinPointDist: 0.6 }),

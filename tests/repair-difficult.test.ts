@@ -15,7 +15,10 @@ beforeAll(async () => {
 const M = () => getKernel().Manifold;
 const join = (...parts: Float32Array[]) => new Float32Array(parts.flatMap((p) => [...p]));
 /** Fixed pseudo-random numbers from 0 to 1. */
-const noise = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const noise =
+  (seed = 1) =>
+  () =>
+    (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 function expectClean(positions: Float32Array, volume: number, within: number) {
   const res = solidFromTriangles(positions)!;
@@ -62,7 +65,9 @@ describe('difficult repairs', () => {
 
   test('a torn model with random directions and lost triangles is built again', () => {
     const r = noise(7);
-    const part = M().cube([30, 20, 10]).subtract(M().cylinder(30, 4, 4, 48, true).translate([15, 10, 5]));
+    const part = M()
+      .cube([30, 20, 10])
+      .subtract(M().cylinder(30, 4, 4, 48, true).translate([15, 10, 5]));
     const src = trianglesOfManifold(part.refineToLength(3));
     const out: number[] = [];
     for (let o = 0; o < src.length; o += 9) {
@@ -85,7 +90,9 @@ describe('difficult repairs', () => {
     const ball = M().sphere(20, 96);
     const res = rebuildSolid(trianglesOfManifold(ball))!;
     expect(Math.abs(res.manifold.volume() / ball.volume() - 1)).toBeLessThan(0.005);
-    const sheet = trianglesOfManifold(M().cube([20, 20, 20])).filter((_, i, a) => a[i - (i % 9) + 2] === 0 && a[i - (i % 9) + 5] === 0 && a[i - (i % 9) + 8] === 0);
+    const sheet = trianglesOfManifold(M().cube([20, 20, 20])).filter(
+      (_, i, a) => a[i - (i % 9) + 2] === 0 && a[i - (i % 9) + 5] === 0 && a[i - (i % 9) + 8] === 0,
+    );
     expect(sheet.length).toBeGreaterThan(0);
     expect(solidFromTriangles(sheet)).toBeNull();
   });

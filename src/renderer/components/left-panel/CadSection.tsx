@@ -21,7 +21,11 @@ function StepFields({ step }: { step: CadFeature }) {
   if (step.kind === 'round' || step.kind === 'bevel') {
     return (
       <NumField
-        label={step.kind === 'round' ? `Radius (mm), ${step.edges.length} edge${step.edges.length === 1 ? '' : 's'}` : `Size (mm), ${step.edges.length} edge${step.edges.length === 1 ? '' : 's'}`}
+        label={
+          step.kind === 'round'
+            ? `Radius (mm), ${step.edges.length} edge${step.edges.length === 1 ? '' : 's'}`
+            : `Size (mm), ${step.edges.length} edge${step.edges.length === 1 ? '' : 's'}`
+        }
         value={step.size}
         min={0.05}
         step={0.5}
@@ -29,11 +33,14 @@ function StepFields({ step }: { step: CadFeature }) {
       />
     );
   }
-  if (step.kind === 'shell') return <NumField label="Wall (mm)" value={step.wall} min={0.2} step={0.5} onChange={(wall) => patch({ wall })} />;
+  if (step.kind === 'shell')
+    return <NumField label="Wall (mm)" value={step.wall} min={0.2} step={0.5} onChange={(wall) => patch({ wall })} />;
   if (step.kind === 'solid') {
     return (
       <>
-        <button type="button" className="btn wide" onClick={() => void openSketch({ featureId: step.id })}>Edit sketch</button>
+        <button type="button" className="btn wide" onClick={() => void openSketch({ featureId: step.id })}>
+          Edit sketch
+        </button>
         <OperationFields op={step.op} through={step.through} onChange={(op) => patch({ op })} />
       </>
     );
@@ -48,15 +55,27 @@ function StepFields({ step }: { step: CadFeature }) {
         <span>Through the whole part</span>
       </label>
       {!step.through && <NumField label="Depth (mm)" value={step.depth} min={0.1} step={1} onChange={(depth) => patch({ depth })} />}
-      {step.head !== 'plain' && <NumField label="Head width (mm)" value={step.headDiameter} min={0.3} step={0.5} onChange={(headDiameter) => patch({ headDiameter })} />}
-      {step.head === 'counterbore' && <NumField label="Head depth (mm)" value={step.headDepth} min={0.1} step={0.5} onChange={(headDepth) => patch({ headDepth })} />}
+      {step.head !== 'plain' && (
+        <NumField
+          label="Head width (mm)"
+          value={step.headDiameter}
+          min={0.3}
+          step={0.5}
+          onChange={(headDiameter) => patch({ headDiameter })}
+        />
+      )}
+      {step.head === 'counterbore' && (
+        <NumField label="Head depth (mm)" value={step.headDepth} min={0.1} step={0.5} onChange={(headDepth) => patch({ headDepth })} />
+      )}
       {step.points.map((p, i) => (
         <div className="inline-op" key={i}>
           <span className="row-label">Centre {i + 1}</span>
           <NumField value={p[0]} step={1} title="Across, from the zero point of the part" onChange={(v) => move(i, 0, v)} />
           <NumField value={p[1]} step={1} title="Up, from the zero point of the part" onChange={(v) => move(i, 1, v)} />
           {step.points.length > 1 && (
-            <button type="button" className="btn" onClick={() => patch({ points: step.points.filter((_, j) => j !== i) })}>Remove</button>
+            <button type="button" className="btn" onClick={() => patch({ points: step.points.filter((_, j) => j !== i) })}>
+              Remove
+            </button>
           )}
         </div>
       ))}
@@ -82,17 +101,20 @@ function History() {
   const remove = useStore((s) => s.removeCadStep);
   const restore = useStore((s) => s.restoreCad);
   const [open, setOpen] = useState<string | null>(null);
-  if (!selected?.cad) return <p className="muted small">Select a CAD part to see its steps, or start a new one. Parts from STEP files work too.</p>;
+  if (!selected?.cad)
+    return <p className="muted small">Select a CAD part to see its steps, or start a new one. Parts from STEP files work too.</p>;
   const current = cadIsCurrent(selected);
   return (
     <>
       <div className="field-label">
-        Steps of {selected.name} {busy && <span className="spinner" aria-label="Building" />}
+        Steps of {selected.name} {busy && <span className="spinner" role="status" aria-label="Building" />}
       </div>
       {!current && (
         <div className="notice error small">
           Another tool changed this model, so its CAD steps do not match it now.
-          <button type="button" className="btn" disabled={busy} onClick={() => void restore()}>Restore CAD shape</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => void restore()}>
+            Restore CAD shape
+          </button>
         </div>
       )}
       <ol className="cad-steps">
@@ -101,16 +123,41 @@ function History() {
           return (
             <li key={f.id} className={`${f.off ? 'off' : ''} ${bad ? 'bad' : ''}`}>
               <div className="cad-step-head">
-                <button type="button" className="cad-step-name" aria-expanded={open === f.id} disabled={!current} onClick={() => setOpen(open === f.id ? null : f.id)}>
+                <button
+                  type="button"
+                  className="cad-step-name"
+                  aria-expanded={open === f.id}
+                  disabled={!current}
+                  onClick={() => setOpen(open === f.id ? null : f.id)}
+                >
                   {featureLabel(f)}
                 </button>
-                <button type="button" className="btn" disabled={!current} title={f.off ? 'Use this step again' : 'Skip this step without deleting it'} onClick={() => void change(f.id, { off: !f.off })}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!current}
+                  title={f.off ? 'Use this step again' : 'Skip this step without deleting it'}
+                  onClick={() => void change(f.id, { off: !f.off })}
+                >
                   {f.off ? 'Turn on' : 'Turn off'}
                 </button>
-                <button type="button" className="btn" disabled={!current} title="Delete this step" aria-label={`Delete ${featureLabel(f)}`} onClick={() => void remove(f.id)}>✕</button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!current}
+                  title="Delete this step"
+                  aria-label={`Delete ${featureLabel(f)}`}
+                  onClick={() => void remove(f.id)}
+                >
+                  ✕
+                </button>
               </div>
               {bad && <p className="small cad-step-error">{failed.text}</p>}
-              {open === f.id && current && <div className="cad-step-body"><StepFields step={f} /></div>}
+              {open === f.id && current && (
+                <div className="cad-step-body">
+                  <StepFields step={f} />
+                </div>
+              )}
             </li>
           );
         })}
@@ -141,22 +188,39 @@ function AddStep() {
   return (
     <>
       <div className="field-label">Add a step</div>
-      <button type="button" className={`btn wide ${picking ? 'active' : ''}`} aria-pressed={picking} onClick={() => (picking ? cancelTool() : startTool({ kind: 'direct' }))}>
+      <button
+        type="button"
+        className={`btn wide ${picking ? 'active' : ''}`}
+        aria-pressed={picking}
+        onClick={() => (picking ? cancelTool() : startTool({ kind: 'direct' }))}
+      >
         {picking ? 'Stop picking' : 'Pick a face or edges'}
       </button>
-      {!mine && <p className="muted small">{picking ? 'Click a flat face or an edge of the part. Shift-click adds more edges.' : 'Pick a face to sketch, drill or open it. Pick edges to round or bevel them.'}</p>}
+      {!mine && (
+        <p className="muted small">
+          {picking
+            ? 'Click a flat face or an edge of the part. Shift-click adds more edges.'
+            : 'Pick a face to sketch, drill or open it. Pick edges to round or bevel them.'}
+        </p>
+      )}
       {mine?.kind === 'edge' && (
         <>
           <NumField label="Size (mm)" value={size} min={0.05} step={0.5} onChange={setSize} />
           <div className="row-actions">
-            <button type="button" className="btn primary" onClick={() => void add({ kind: 'round', size })}>Round edges</button>
-            <button type="button" className="btn" onClick={() => void add({ kind: 'bevel', size })}>Bevel edges</button>
+            <button type="button" className="btn primary" onClick={() => void add({ kind: 'round', size })}>
+              Round edges
+            </button>
+            <button type="button" className="btn" onClick={() => void add({ kind: 'bevel', size })}>
+              Bevel edges
+            </button>
           </div>
         </>
       )}
       {mine?.kind === 'face' && (
         <>
-          <button type="button" className="btn primary wide" onClick={() => void openSketch('face')}>Sketch on this face</button>
+          <button type="button" className="btn primary wide" onClick={() => void openSketch('face')}>
+            Sketch on this face
+          </button>
           <div className="field-label">Hole where you clicked</div>
           <div className="row-actions">
             {SCREWS.map((s) => (
@@ -191,14 +255,35 @@ function AddStep() {
             <span>Through the whole part</span>
           </label>
           {!through && <NumField label="Depth (mm)" value={depth} min={0.1} step={1} onChange={setDepth} />}
-          <button type="button" className="btn wide" onClick={() => void add({ kind: 'hole', diameter, depth, through, head, headDiameter, headDepth })}>Add hole</button>
+          <button
+            type="button"
+            className="btn wide"
+            onClick={() => void add({ kind: 'hole', diameter, depth, through, head, headDiameter, headDepth })}
+          >
+            Add hole
+          </button>
         </>
       )}
       <div className="field-label">Hollow the part</div>
       <NumField label="Wall (mm)" value={wall} min={0.2} step={0.5} onChange={setWall} />
       <div className="row-actions">
-        <button type="button" className="btn" disabled={mine?.kind !== 'face'} title="Hollow the part and take the picked face away" onClick={() => void add({ kind: 'shell', wall, open: true })}>Open at picked face</button>
-        <button type="button" className="btn" title="Hollow the part and keep it closed" onClick={() => void add({ kind: 'shell', wall, open: false })}>Closed</button>
+        <button
+          type="button"
+          className="btn"
+          disabled={mine?.kind !== 'face'}
+          title="Hollow the part and take the picked face away"
+          onClick={() => void add({ kind: 'shell', wall, open: true })}
+        >
+          Open at picked face
+        </button>
+        <button
+          type="button"
+          className="btn"
+          title="Hollow the part and keep it closed"
+          onClick={() => void add({ kind: 'shell', wall, open: false })}
+        >
+          Closed
+        </button>
       </div>
     </>
   );
@@ -223,7 +308,9 @@ export function CadSection() {
       <div className="section-head">
         <h3>CAD part</h3>
       </div>
-      <button type="button" className="btn primary wide" onClick={() => void openSketch('new')}>New part from a sketch</button>
+      <button type="button" className="btn primary wide" onClick={() => void openSketch('new')}>
+        New part from a sketch
+      </button>
       <History />
       {selected && !selected.cad && !selected.blocker && (
         <>
@@ -233,7 +320,12 @@ export function CadSection() {
             <input type="checkbox" checked={shellOpen} onChange={(e) => setShellOpen(e.target.checked)} />
             <span>Open top (cup shape)</span>
           </label>
-          <button type="button" className="btn wide" onClick={() => shellSelected(shellWall, shellOpen)} title="Hollow the selected model with a wall of this thickness">
+          <button
+            type="button"
+            className="btn wide"
+            onClick={() => shellSelected(shellWall, shellOpen)}
+            title="Hollow the selected model with a wall of this thickness"
+          >
             Shell model
           </button>
         </>
@@ -244,10 +336,20 @@ export function CadSection() {
       <NumField label="Length (mm)" value={threadLength} min={1} step={1} onChange={setThreadLength} />
       <NumField label="Thread depth (mm)" value={threadDepth} min={0.1} step={0.1} onChange={setThreadDepth} />
       <div className="seg compact tool-seg">
-        <button type="button" className={`seg-btn ${!threadInternal ? 'active' : ''}`} aria-pressed={!threadInternal} onClick={() => setThreadInternal(false)}>
+        <button
+          type="button"
+          className={`seg-btn ${!threadInternal ? 'active' : ''}`}
+          aria-pressed={!threadInternal}
+          onClick={() => setThreadInternal(false)}
+        >
           Rod (outside)
         </button>
-        <button type="button" className={`seg-btn ${threadInternal ? 'active' : ''}`} aria-pressed={threadInternal} onClick={() => setThreadInternal(true)}>
+        <button
+          type="button"
+          className={`seg-btn ${threadInternal ? 'active' : ''}`}
+          aria-pressed={threadInternal}
+          onClick={() => setThreadInternal(true)}
+        >
           Nut (inside)
         </button>
       </div>
@@ -270,7 +372,8 @@ export function CadSection() {
         Add {threadInternal ? 'threaded nut' : 'threaded rod'}
       </button>
       <p className="muted small">
-        CAD parts keep true curves. Change any step and the later steps follow. STEP export writes them as clean solids for other CAD programs.
+        CAD parts keep true curves. Change any step and the later steps follow. STEP export writes them as clean solids for other CAD
+        programs.
       </p>
     </section>
   );

@@ -262,7 +262,8 @@ export class Viewport3D {
       this.drawnAt = now;
       this.renderer.render(this.scene, this.camera);
     };
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const) dom.addEventListener(type, this.redraw, { passive: true });
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const)
+      dom.addEventListener(type, this.redraw, { passive: true });
     this.gizmo.addEventListener('change', this.redraw);
     this.orbit.addEventListener('change', this.redraw);
     tick();
@@ -350,7 +351,7 @@ export class Viewport3D {
   /** Put the brush ring on the model under the cursor, flat on the surface. */
   private updateSculptRing(e: PointerEvent): void {
     const st = this.state;
-    if (!st || st.tool?.kind !== 'sculpt') {
+    if (st?.tool?.kind !== 'sculpt') {
       this.sculptRing.visible = false;
       return;
     }
@@ -378,7 +379,7 @@ export class Viewport3D {
       if (entry.mesh.visible) targets.push(entry.mesh);
     }
     const hit = this.raycaster.intersectObjects(targets, false)[0];
-    if (!hit || !hit.face) return null;
+    if (!hit?.face) return null;
     const n = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
     return {
       point: [hit.point.x, hit.point.y, hit.point.z],
@@ -428,7 +429,7 @@ export class Viewport3D {
   /** Raycast under the cursor and send the flat face around the hit triangle to the paint tool. */
   private paintAt(e: PointerEvent): void {
     const st = this.state;
-    if (!st || st.tool?.kind !== 'paint') return;
+    if (st?.tool?.kind !== 'paint') return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     aimRay(this.raycaster, this.camera, rect, e.clientX, e.clientY);
     const support = st.paintSupport;
@@ -479,7 +480,7 @@ export class Viewport3D {
   /** Select objects, faces or edges inside the finished drag box. */
   private finishMarquee(m: NonNullable<Viewport3D['marquee']>, endX: number, endY: number): void {
     const st = this.state;
-    if (!st || st.mode !== 'model') return;
+    if (st?.mode !== 'model') return;
     const box: ScreenRect = {
       left: Math.min(m.startX, endX),
       top: Math.min(m.startY, endY),
@@ -492,7 +493,7 @@ export class Viewport3D {
       this.callbacks.onSelectMany(ids, m.additive);
       return;
     }
-    if (!st.tool || st.tool.kind !== 'select') return;
+    if (st.tool?.kind !== 'select') return;
     if (m.mode === 'faces') {
       const results = facesInRect(st.objects, this.meshOf, this.camera, viewRect, box);
       const chosen =
@@ -507,10 +508,7 @@ export class Viewport3D {
     const results = edgesInRect(st.objects, this.meshOf, this.camera, viewRect, box, st.directAngle);
     const chosen =
       results.find((r) => r.objectId === m.startObjectId) ??
-      results.reduce<(typeof results)[number] | null>(
-        (best, r) => (!best || r.edges.length > best.edges.length ? r : best),
-        null,
-      );
+      results.reduce<(typeof results)[number] | null>((best, r) => (!best || r.edges.length > best.edges.length ? r : best), null);
     this.callbacks.onSelectEdges(chosen?.objectId ?? null, chosen?.edges ?? [], m.additive);
   }
 
@@ -748,20 +746,12 @@ export class Viewport3D {
     const mk = (arr: number[], color: string, opacity: number) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      return new THREE.LineSegments(
-        g,
-        new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }),
-      );
+      return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
     };
     this.plateGroup.add(mk(minor, '#2a3345', 1));
     this.plateGroup.add(mk(major, '#3c4c69', 1));
 
-    const border = [
-      0, 0, 0.03, bedX, 0, 0.03,
-      bedX, 0, 0.03, bedX, bedY, 0.03,
-      bedX, bedY, 0.03, 0, bedY, 0.03,
-      0, bedY, 0.03, 0, 0, 0.03,
-    ];
+    const border = [0, 0, 0.03, bedX, 0, 0.03, bedX, 0, 0.03, bedX, bedY, 0.03, bedX, bedY, 0.03, 0, bedY, 0.03, 0, bedY, 0.03, 0, 0, 0.03];
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(border, 3));
     this.plateGroup.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: '#6b83ad' })));
@@ -840,11 +830,7 @@ export class Viewport3D {
         if (!sameVec([entry.mesh.position.x, entry.mesh.position.y, entry.mesh.position.z], obj.position)) {
           entry.mesh.position.set(obj.position[0], obj.position[1], obj.position[2]);
         }
-        const rot: Vec3 = [
-          entry.mesh.rotation.x * RAD2DEG,
-          entry.mesh.rotation.y * RAD2DEG,
-          entry.mesh.rotation.z * RAD2DEG,
-        ];
+        const rot: Vec3 = [entry.mesh.rotation.x * RAD2DEG, entry.mesh.rotation.y * RAD2DEG, entry.mesh.rotation.z * RAD2DEG];
         if (!sameVec(rot, obj.rotation, 1e-4)) {
           entry.mesh.rotation.set(obj.rotation[0] * DEG2RAD, obj.rotation[1] * DEG2RAD, obj.rotation[2] * DEG2RAD, 'XYZ');
         }
@@ -870,7 +856,7 @@ export class Viewport3D {
     const union = new THREE.Box3();
     for (const id of state.selectedIds) {
       const e = this.meshes.get(id);
-      if (e && e.mesh.visible) union.expandByObject(e.mesh);
+      if (e?.mesh.visible) union.expandByObject(e.mesh);
     }
     if (isModel && !union.isEmpty()) {
       this.selectionBox.box.copy(union);
@@ -887,7 +873,7 @@ export class Viewport3D {
       this.ensureOperand(null, null);
       this.ensureCut(false);
       const opEntry = this.meshes.get(state.tool.operandId);
-      if (opEntry && opEntry.mesh.visible) {
+      if (opEntry?.mesh.visible) {
         target = opEntry.mesh;
         kind = 'objectOperand';
       }
@@ -917,18 +903,9 @@ export class Viewport3D {
         if (!sameVec([target.position.x, target.position.y, target.position.z], pending.position)) {
           target.position.set(pending.position[0], pending.position[1], pending.position[2]);
         }
-        const rot: Vec3 = [
-          target.rotation.x * RAD2DEG,
-          target.rotation.y * RAD2DEG,
-          target.rotation.z * RAD2DEG,
-        ];
+        const rot: Vec3 = [target.rotation.x * RAD2DEG, target.rotation.y * RAD2DEG, target.rotation.z * RAD2DEG];
         if (!sameVec(rot, pending.rotation, 1e-4)) {
-          target.rotation.set(
-            pending.rotation[0] * DEG2RAD,
-            pending.rotation[1] * DEG2RAD,
-            pending.rotation[2] * DEG2RAD,
-            'XYZ',
-          );
+          target.rotation.set(pending.rotation[0] * DEG2RAD, pending.rotation[1] * DEG2RAD, pending.rotation[2] * DEG2RAD, 'XYZ');
         }
         if (kind === 'operand') {
           const sc: Vec3 = [target.scale.x, target.scale.y, target.scale.z];
@@ -941,7 +918,7 @@ export class Viewport3D {
         this.attachedKind = kind === 'objectOperand' ? 'object' : kind;
       }
     } else {
-      const nextTarget = isModel && !state.tool && state.selectedId && selEntry && selEntry.mesh.visible ? selEntry.mesh : null;
+      const nextTarget = isModel && !state.tool && state.selectedId && selEntry?.mesh.visible ? selEntry.mesh : null;
       if (this.attached !== nextTarget) {
         if (nextTarget) this.gizmo.attach(nextTarget);
         else this.gizmo.detach();
@@ -1136,7 +1113,7 @@ export class Viewport3D {
     let found = false;
     for (const id of ids) {
       const entry = this.meshes.get(id);
-      if (!entry || !entry.mesh.visible) continue;
+      if (!entry?.mesh.visible) continue;
       entry.mesh.updateWorldMatrix(true, false);
       box.expandByObject(entry.mesh);
       found = true;

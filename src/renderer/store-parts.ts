@@ -6,27 +6,32 @@ import { buildPart, findPart } from '../core/parts';
 import { buildCalibration, findCalibration } from '../core/calibration';
 import { textToManifold } from '../core/text';
 import { fontTextToManifold } from '../core/textFont';
-import {
-  type Vec3,
-} from '../core/types';
+import type { Vec3 } from '../core/types';
 import type { FontFile } from '../shared/api';
 import { shapeOpInWorker } from './shape-client';
 import { WORKER_UNAVAILABLE } from './slice-client';
-import {
-  objectFromWorld,
-  worldManifold,
-} from './scene';
-import {
-  PALETTE,
-  uid,
-  type AppState,
-  type SceneObject,
-  type TransformUpdate,
-} from './store-types';
+import { objectFromWorld, worldManifold } from './scene';
+import { PALETTE, uid, type AppState, type SceneObject, type TransformUpdate } from './store-types';
 import { ipcMessage } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'addCalibration' | 'addFont' | 'setTextFont' | 'removeFont' | 'addTextObject' | 'embossText' | 'hollow' | 'fillet' | 'chamfer' | 'alignSelection' | 'distributeSelection'> {
+export function createPartsActions(
+  c: StoreApi,
+): Pick<
+  AppState,
+  | 'addPart'
+  | 'addCalibration'
+  | 'addFont'
+  | 'setTextFont'
+  | 'removeFont'
+  | 'addTextObject'
+  | 'embossText'
+  | 'hollow'
+  | 'fillet'
+  | 'chamfer'
+  | 'alignSelection'
+  | 'distributeSelection'
+> {
   const { set, get, placeAtCenter, addObjects, replaceWorld } = c;
 
   // Font bytes read from disk, kept per font id for the session.
@@ -70,12 +75,7 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
   };
 
   /** Hollow, round or chamfer off the main thread, then swap the model. */
-  const runShapeOp = async (
-    kind: ShapeOpKind,
-    id: string,
-    amount: number,
-    drain?: { diameter: number; count?: number },
-  ): Promise<void> => {
+  const runShapeOp = async (kind: ShapeOpKind, id: string, amount: number, drain?: { diameter: number; count?: number }): Promise<void> => {
     const st = get();
     if (st.busy) return;
     const obj = st.objects.find((o) => o.id === id);
@@ -224,13 +224,14 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
         const world = worldManifold(obj);
         const bb = world.boundingBox();
         const overlap = Math.min(0.4, depth / 2);
-        const placed = solid.translate([
-          (bb.min[0] + bb.max[0]) / 2,
-          (bb.min[1] + bb.max[1]) / 2,
-          bb.max[2] - overlap,
-        ]);
+        const placed = solid.translate([(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, bb.max[2] - overlap]);
         if (world.intersect(placed).isEmpty()) {
-          set({ notice: { kind: 'error', text: 'The text does not touch the top of the model. Try a smaller height or add the text as an object.' } });
+          set({
+            notice: {
+              kind: 'error',
+              text: 'The text does not touch the top of the model. Try a smaller height or add the text as an object.',
+            },
+          });
           return;
         }
         const res = world.add(placed);
@@ -250,9 +251,7 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
 
     alignSelection: (axis) => {
       const st = get();
-      const ordered = st.selectedIds
-        .map((id) => st.objects.find((o) => o.id === id))
-        .filter((o): o is SceneObject => !!o && !o.blocker);
+      const ordered = st.selectedIds.map((id) => st.objects.find((o) => o.id === id)).filter((o): o is SceneObject => !!o && !o.blocker);
       if (ordered.length < 2) return;
       const bounds = (o: SceneObject) => {
         const bb = worldManifold(o).boundingBox();
@@ -298,6 +297,6 @@ export function createPartsActions(c: StoreApi): Pick<AppState, 'addPart' | 'add
         updates.push({ id: item.o.id, position });
       });
       if (updates.length) get().updateTransforms(updates);
-    }
+    },
   };
 }

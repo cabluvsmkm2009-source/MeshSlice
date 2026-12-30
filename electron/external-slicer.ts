@@ -2,7 +2,8 @@
 import { ORCA_FILAMENT_OVERRIDES } from '../src/core/profile';
 import { applyChanges, bedOrigin, readOrcaBase, type OrcaProfile, type OrcaProfileSet } from '../src/core/orcaCatalog';
 import { orcaProfilesFor } from './orca-profiles';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -22,13 +23,17 @@ function platformPaths(platform: NodeJS.Platform): { engine: ExternalEngine; lab
       { engine: 'orca', label: 'OrcaSlicer', path: '/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer' },
       { engine: 'orca', label: 'OrcaSlicer', path: path.join(home, 'Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer') },
       { engine: 'prusaslicer', label: 'PrusaSlicer', path: '/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer' },
-      { engine: 'prusaslicer', label: 'PrusaSlicer', path: '/Applications/Original Prusa Drivers/PrusaSlicer.app/Contents/MacOS/PrusaSlicer' },
+      {
+        engine: 'prusaslicer',
+        label: 'PrusaSlicer',
+        path: '/Applications/Original Prusa Drivers/PrusaSlicer.app/Contents/MacOS/PrusaSlicer',
+      },
       { engine: 'prusaslicer', label: 'PrusaSlicer', path: path.join(home, 'Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer') },
     ];
   }
   if (platform === 'win32') {
-    const pf = process.env['ProgramFiles'] ?? 'C:\\Program Files';
-    const local = process.env['LOCALAPPDATA'] ?? '';
+    const pf = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const local = process.env.LOCALAPPDATA ?? '';
     return [
       { engine: 'orca', label: 'OrcaSlicer', path: path.join(pf, 'OrcaSlicer', 'orca-slicer.exe') },
       { engine: 'orca', label: 'OrcaSlicer', path: path.join(local, 'Programs', 'OrcaSlicer', 'orca-slicer.exe') },
@@ -78,13 +83,9 @@ export function detectExternalSlicers(
   return found;
 }
 
-function execFileP(
-  exe: string,
-  args: string[],
-  timeoutMs: number,
-): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function execFileP(exe: string, args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    let child;
+    let child: ChildProcessByStdio<null, Readable, Readable>;
     try {
       child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
@@ -104,7 +105,7 @@ function execFileP(
     child.stderr?.on('data', (d) => (stderr += String(d)));
     child.on('error', (err) => {
       clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr: stderr + '\n' + String(err) });
+      resolve({ code: -1, stdout, stderr: `${stderr}\n${String(err)}` });
     });
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -151,11 +152,15 @@ function printerNameOf(s: PrintSettings): string {
 /** Support style name for OrcaSlicer. */
 function orcaSupportStyle(s: PrintSettings): string {
   switch (s.supportStyle) {
-    case 'snug': return 'snug';
+    case 'snug':
+      return 'snug';
     case 'organic':
-    case 'tree': return 'organic';
-    case 'hybrid': return 'tree_hybrid';
-    default: return 'grid';
+    case 'tree':
+      return 'organic';
+    case 'hybrid':
+      return 'tree_hybrid';
+    default:
+      return 'grid';
   }
 }
 
@@ -167,11 +172,15 @@ function isTreeSupport(s: PrintSettings): boolean {
 /** Support style name for PrusaSlicer. */
 function prusaSupportStyle(s: PrintSettings): string {
   switch (s.supportStyle) {
-    case 'snug': return 'snug';
+    case 'snug':
+      return 'snug';
     case 'organic':
-    case 'tree': return 'organic';
-    case 'hybrid': return 'tree';
-    default: return 'grid';
+    case 'tree':
+      return 'organic';
+    case 'hybrid':
+      return 'tree';
+    default:
+      return 'grid';
   }
 }
 
@@ -199,8 +208,7 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
   const tempAt = (i: number) => Math.round(toolValue(s.extruderTemps, i, s.nozzleTemp));
   const flowAt = (i: number) => toolValue(s.extruderFlows, i, s.flow) / 100;
   const retractAt = (i: number) => (s.retract ? toolValue(s.extruderRetractions, i, s.retractLength) : 0);
-  const multiTool = (fn: (i: number) => string | number) =>
-    Array.from({ length: nFil }, (_, i) => String(fn(i))).join(',');
+  const multiTool = (fn: (i: number) => string | number) => Array.from({ length: nFil }, (_, i) => String(fn(i))).join(',');
   set('layer_height', effectiveLayerHeight(s));
   if (s.adaptiveLayers || (s.variableLayerHeight && s.layerHeightBands.length > 0)) {
     set('variable_layer_height', 1);
@@ -330,7 +338,7 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
     set('filament_colour', (colors as string[]).join(','));
   }
   set('filament_type', multi('PLA'));
-  return lines.join('\n') + '\n';
+  return `${lines.join('\n')}\n`;
 }
 
 const ORCA_FLAVOR: Record<PrintSettings['flavor'], string> = { marlin: 'marlin', klipper: 'klipper', reprap: 'reprapfirmware' };
@@ -358,7 +366,10 @@ function iniMultiline(text: string): string {
  * OrcaSlicer profiles as JSON (machine, process, filament). OrcaSlicer's command
  * line does not read PrusaSlicer ini files: it loads these three profiles.
  */
-export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
+export function buildOrcaProfiles(
+  s: PrintSettings,
+  colors?: string[],
+): {
   machine: Record<string, unknown>;
   process: Record<string, unknown>;
   /** First filament profile, as before. */
@@ -385,7 +396,9 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     gcode_flavor: ORCA_FLAVOR[s.flavor],
     // The printer keeps its own limits: Orca plans with this acceleration but does not write limits.
     emit_machine_limits_to_gcode: '0',
-    ...Object.fromEntries(['extruding', 'travel', 'x', 'y'].map((k) => [`machine_max_acceleration_${k}`, [String(s.acceleration), String(s.acceleration)]])),
+    ...Object.fromEntries(
+      ['extruding', 'travel', 'x', 'y'].map((k) => [`machine_max_acceleration_${k}`, [String(s.acceleration), String(s.acceleration)]]),
+    ),
     retraction_length: Array.from({ length: nFil }, (_, i) => retractAt(i)),
     retraction_speed: [String(s.retractSpeed)],
     retraction_minimum_travel: [String(s.retract ? s.retractMinTravel : 0)],
@@ -431,7 +444,10 @@ export function buildOrcaProfiles(s: PrintSettings, colors?: string[]): {
     initial_layer_print_height: String(s.firstLayerHeight),
     line_width: String(s.lineWidth),
     ...Object.fromEntries(
-      ['outer_wall', 'inner_wall', 'sparse_infill', 'internal_solid_infill', 'top_surface', 'initial_layer'].map((k) => [`${k}_line_width`, String(s.lineWidth)]),
+      ['outer_wall', 'inner_wall', 'sparse_infill', 'internal_solid_infill', 'top_surface', 'initial_layer'].map((k) => [
+        `${k}_line_width`,
+        String(s.lineWidth),
+      ]),
     ),
     wall_loops: String(Math.round(s.perimeters)),
     wall_sequence: s.wallOrder === 'outer-first' ? 'outer wall/inner wall' : 'inner wall/outer wall',
@@ -537,7 +553,11 @@ export function buildOfficialProfiles(
     return out;
   });
   const system = (p: OrcaProfile, type: string): OrcaProfile => ({ ...p, type, from: 'system', instantiation: 'true' });
-  return { machine: system(machine, 'machine'), process: system(process, 'process'), filaments: filaments.map((f) => system(f, 'filament')) };
+  return {
+    machine: system(machine, 'machine'),
+    process: system(process, 'process'),
+    filaments: filaments.map((f) => system(f, 'filament')),
+  };
 }
 
 /** Warnings and the last error from an OrcaSlicer log. */
@@ -594,7 +614,8 @@ export async function runExternalSlicer(
   if (!guessed) {
     return {
       ok: false,
-      error: 'The program path does not point to OrcaSlicer or PrusaSlicer. Set the path in Slicer settings, or switch the engine to Built-in.',
+      error:
+        'The program path does not point to OrcaSlicer or PrusaSlicer. Set the path in Slicer settings, or switch the engine to Built-in.',
     };
   }
   if (guessed !== engine) {
@@ -605,11 +626,14 @@ export async function runExternalSlicer(
   }
   // A Linux AppImage starts with its AppRun file. Only the copy inside the MeshSlice data folder may run.
   // Use the same separators as engineForPath, so "/" and "\\" cannot hide the file name.
-  const parts = String(exe).split(/[\\/]/).filter((s) => s.length > 0);
+  const parts = String(exe)
+    .split(/[\\/]/)
+    .filter((s) => s.length > 0);
   if (parts[parts.length - 1] === 'AppRun' && !isOwnedAppRun(exe, engine, userDataDir)) {
     return {
       ok: false,
-      error: 'That AppRun file is not the slicer MeshSlice Studio installed. Download the slicer in Slicer settings, or pick the slicer program itself.',
+      error:
+        'That AppRun file is not the slicer MeshSlice Studio installed. Download the slicer in Slicer settings, or pick the slicer program itself.',
     };
   }
   if (objects.length === 0) return { ok: false, error: 'Nothing to slice: the plate is empty.' };
@@ -618,9 +642,17 @@ export async function runExternalSlicer(
   let official: OrcaProfileSet | null = null;
   if (engine === 'orca' && settings.orcaMachine && userDataDir) {
     try {
-      official = await orcaProfilesFor(userDataDir).set(settings.orcaVendor, settings.orcaMachine, settings.orcaProcess, settings.orcaFilament);
+      official = await orcaProfilesFor(userDataDir).set(
+        settings.orcaVendor,
+        settings.orcaMachine,
+        settings.orcaProcess,
+        settings.orcaFilament,
+      );
     } catch (err) {
-      return { ok: false, error: `The OrcaSlicer profile for ${settings.orcaMachine} could not be read. ${err instanceof Error ? err.message : String(err)}` };
+      return {
+        ok: false,
+        error: `The OrcaSlicer profile for ${settings.orcaMachine} could not be read. ${err instanceof Error ? err.message : String(err)}`,
+      };
     }
   }
   const origin: [number, number] = official ? bedOrigin(official.machine) : [0, 0];

@@ -179,7 +179,6 @@ export function drawingSvg(parts: DrawingPart[], title = 'MeshSlice drawing'): s
   const topW = dx;
   const topH = dy;
   const sideW = dy;
-  const sideH = dz;
   const frontW = dx;
   const frontH = dz;
   const totalW = Math.max(topW + gap + sideW, frontW);
@@ -205,16 +204,20 @@ export function drawingSvg(parts: DrawingPart[], title = 'MeshSlice drawing'): s
     );
   };
   const svg: string[] = [];
-  svg.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(1)}" height="${height.toFixed(1)}" viewBox="0 0 ${width.toFixed(1)} ${height.toFixed(1)}">`);
-  svg.push('<style>line{stroke:#111;stroke-width:0.35}line.dim{stroke:#2563eb;stroke-width:0.25}text{font:5px sans-serif;fill:#111}</style>');
+  svg.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(1)}" height="${height.toFixed(1)}" viewBox="0 0 ${width.toFixed(1)} ${height.toFixed(1)}">`,
+  );
+  svg.push(
+    '<style>line{stroke:#111;stroke-width:0.35}line.dim{stroke:#2563eb;stroke-width:0.25}text{font:5px sans-serif;fill:#111}</style>',
+  );
   svg.push(`<rect width="100%" height="100%" fill="#fff"/>`);
   svg.push(`<text x="${margin}" y="${(height - 10).toFixed(1)}" style="font:7px sans-serif">${title.replace(/[<>&]/g, '')}</text>`);
   svg.push('<g class="top">', edgeLines(parts, topProj), '</g>');
   svg.push('<g class="front">', edgeLines(parts, frontProj), '</g>');
   svg.push('<g class="right">', edgeLines(parts, sideProj), '</g>');
-  svg.push('<text x="' + topX + '" y="' + (topY - 8) + '" style="font:5px sans-serif">Top</text>');
-  svg.push('<text x="' + frontX + '" y="' + (frontY - 5) + '" style="font:5px sans-serif">Front</text>');
-  svg.push('<text x="' + sideX + '" y="' + (sideY - 5) + '" style="font:5px sans-serif">Right</text>');
+  svg.push(`<text x="${topX}" y="${topY - 8}" style="font:5px sans-serif">Top</text>`);
+  svg.push(`<text x="${frontX}" y="${frontY - 5}" style="font:5px sans-serif">Front</text>`);
+  svg.push(`<text x="${sideX}" y="${sideY - 5}" style="font:5px sans-serif">Right</text>`);
   svg.push(dim(topX, margin - 14, topX + dx, margin - 14, `${dx.toFixed(1)} mm`));
   svg.push(dim(topX - 14, topY, topX - 14, topY + dy, `${dy.toFixed(1)} mm`));
   svg.push(dim(frontX, frontY + dz + 12, frontX + dx, frontY + dz + 12, `${dx.toFixed(1)} mm`));

@@ -87,6 +87,7 @@ export function NumField(props: {
   );
   if (!props.label) return input;
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the input is in the variable.
     <label className="field">
       <span className="field-label">{props.label}</span>
       {input}
@@ -98,7 +99,15 @@ export function NumField(props: {
 export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
   if (id === 'scene') {
     return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
         <path d="M12 12l8-4.5" />
         <path d="M12 12v9" />
@@ -108,7 +117,15 @@ export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
   }
   if (id === 'cad') {
     return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d="M4 20L20 4" />
         <path d="M4 13v7h7" />
         <circle cx="15.5" cy="8.5" r="2.5" />
@@ -117,7 +134,15 @@ export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
   }
   if (id === 'add') {
     return (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <rect x="4" y="4" width="16" height="16" rx="3" />
         <path d="M12 8v8" />
         <path d="M8 12h8" />
@@ -125,7 +150,15 @@ export function MenuGroupIcon({ id }: { id: MenuGroupId }) {
     );
   }
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M4 7h10" />
       <circle cx="17" cy="7" r="2.5" />
       <path d="M20 17H10" />

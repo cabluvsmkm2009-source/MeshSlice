@@ -44,7 +44,9 @@ const onCdpEvent: CdpEvent = (method, params) => {
   } else if (method === 'Log.entryAdded' && params.entry?.level === 'error') {
     consoleErrors.push(params.entry.text ?? 'log error');
   } else if (method === 'Network.loadingFailed' && params.type === 'Image') {
-    consoleErrors.push(`image failed: ${params.errorText} blocked=${params.blockedReason ?? ''} cors=${params.corsErrorStatus?.corsError ?? ''}`);
+    consoleErrors.push(
+      `image failed: ${params.errorText} blocked=${params.blockedReason ?? ''} cors=${params.corsErrorStatus?.corsError ?? ''}`,
+    );
   }
 };
 
@@ -130,7 +132,7 @@ process.once('SIGINT', () => {
   void cleanup().finally(() => process.exit(130));
 });
 
-const HELPERS = String.raw`(() => {
+const HELPERS = `(() => {
   window.__t = {
     setValue(el, value) {
       const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
@@ -374,7 +376,10 @@ async function run(): Promise<void> {
   const { evaluate } = cdp;
   await waitForUi(evaluate);
   // Guard: the app must use the temporary data folder, not the real user data.
-  const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(() => true, () => false);
+  const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(
+    () => true,
+    () => false,
+  );
   if (!isolated) throw new Error('The app did not use the temporary data folder.');
   console.log(`Window: ${await evaluate<string>('`${window.innerWidth}x${window.innerHeight}`')}`);
 
@@ -382,11 +387,17 @@ async function run(): Promise<void> {
   const setupOpen = await poll(() => evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Set up slicing"]')`), 4000);
   check(!!setupOpen, 'first start opens the slicer setup');
   const setupModal = await evaluate<any>(`window.__t.modal()`);
-  check(!!setupModal && setupModal.bodyScrollW <= setupModal.bodyClientW + 1 && setupModal.bottom <= setupModal.vh, 'slicer setup fits the window', JSON.stringify(setupModal));
+  check(
+    !!setupModal && setupModal.bodyScrollW <= setupModal.bodyClientW + 1 && setupModal.bottom <= setupModal.vh,
+    'slicer setup fits the window',
+    JSON.stringify(setupModal),
+  );
   await shot('00-slicer-setup.png');
   await evaluate(`window.__t.click('Use the built-in slicer')`);
   await sleep(150);
-  const afterSetup = await evaluate<{ open: boolean; engine: string }>(`({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`);
+  const afterSetup = await evaluate<{ open: boolean; engine: string }>(
+    `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`,
+  );
   check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
 
   await checkPanels(evaluate);
@@ -465,7 +476,9 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('API key', 'pl-key')`);
   await evaluate(`window.__t.click('Save')`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 3`), 5000);
-  const printers = await evaluate<any[]>(`window.__store.getState().printers.map((p) => ({ name: p.name, kind: p.kind, apiKey: p.apiKey }))`);
+  const printers = await evaluate<any[]>(
+    `window.__store.getState().printers.map((p) => ({ name: p.name, kind: p.kind, apiKey: p.apiKey }))`,
+  );
   check(
     printers.length === 3 && printers.some((p) => p.kind === 'moonraker') && printers.some((p) => p.kind === 'prusalink'),
     'three printer kinds saved',
@@ -473,29 +486,43 @@ async function run(): Promise<void> {
   );
   const prusaControls = await evaluate<string>(`window.__t.section('Controls')?.textContent || ''`);
   check(prusaControls.includes('PrusaLink supports status'), 'PrusaLink shows direct-control limit');
-  await evaluate<boolean>(`[...document.querySelectorAll('.chips .chip')].find((c) => c.textContent.includes('Prusa Mini'))?.click(), true`);
+  await evaluate<boolean>(
+    `[...document.querySelectorAll('.chips .chip')].find((c) => c.textContent.includes('Prusa Mini'))?.click(), true`,
+  );
   await sleep(300);
-  await poll(() => evaluate<boolean>(`window.__store.getState().printerStatuses[window.__store.getState().activePrinterId]?.stateText === 'IDLE'`), 5000);
-  const prusaState = await evaluate<any>(`(() => { const s = window.__store.getState(); return { chip: s.printers.find((p) => p.id === s.activePrinterId)?.name, kb: Object.values(s.printerStatuses).map((x) => x.state) }; })()`);
+  await poll(
+    () => evaluate<boolean>(`window.__store.getState().printerStatuses[window.__store.getState().activePrinterId]?.stateText === 'IDLE'`),
+    5000,
+  );
+  const prusaState = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { chip: s.printers.find((p) => p.id === s.activePrinterId)?.name, kb: Object.values(s.printerStatuses).map((x) => x.state) }; })()`,
+  );
   check(prusaState.chip === 'Prusa Mini', 'printer chip switches active printer', JSON.stringify(prusaState));
 
   // 6. Queue two jobs for Octo One from the Print dialog.
   await evaluate(`[...document.querySelectorAll('.chips .chip')].find((c) => c.textContent.includes('Octo One')).click()`);
   await poll(
     () =>
-      evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printers.find((p) => p.id === s.activePrinterId)?.name === 'Octo One'; })()`),
+      evaluate<boolean>(
+        `(() => { const s = window.__store.getState(); return s.printers.find((p) => p.id === s.activePrinterId)?.name === 'Octo One'; })()`,
+      ),
     5000,
   );
   await evaluate(`window.__t.click('Add to queue')`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printQueue.length >= 1`), 5000);
   await evaluate(`window.__t.click('Add to queue')`);
   await poll(
-    () => evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 2 && s.printLibrary.length === 2; })()`),
+    () =>
+      evaluate<boolean>(
+        `(() => { const s = window.__store.getState(); return s.printQueue.length === 2 && s.printLibrary.length === 2; })()`,
+      ),
     5000,
   );
   await evaluate(`window.__t.scrollTo('Job')`);
   await shot('03-print-job-queue.png');
-  const qAfter = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, lib: s.printLibrary.length, targets: s.printQueue.map((q) => q.printerId) }; })()`);
+  const qAfter = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, lib: s.printLibrary.length, targets: s.printQueue.map((q) => q.printerId) }; })()`,
+  );
   check(qAfter.queue === 2 && qAfter.lib === 2, 'Add to queue saves two queue jobs and library files', JSON.stringify(qAfter));
   // Close the Print dialog.
   await evaluate(`document.querySelector('[role="dialog"][aria-label="Print"] .modal-head .icon-btn').click()`);
@@ -507,14 +534,27 @@ async function run(): Promise<void> {
   await sleep(700);
   check(await evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Print farm"]')`), 'Farm dialog opens');
   const farmModal = await evaluate<any>(`window.__t.modal()`);
-  check(farmModal.left >= 0 && farmModal.right <= farmModal.vw && farmModal.top >= 0 && farmModal.bottom <= farmModal.vh, 'Farm modal fits viewport', JSON.stringify(farmModal));
+  check(
+    farmModal.left >= 0 && farmModal.right <= farmModal.vw && farmModal.top >= 0 && farmModal.bottom <= farmModal.vh,
+    'Farm modal fits viewport',
+    JSON.stringify(farmModal),
+  );
   await shot('04-farm-default.png');
-  await poll(() => evaluate<boolean>(`window.__store.getState().printerStatuses[window.__store.getState().printers.find((p) => p.name === 'Octo One')?.id]?.state === 'idle'`), 5000);
+  await poll(
+    () =>
+      evaluate<boolean>(
+        `window.__store.getState().printerStatuses[window.__store.getState().printers.find((p) => p.name === 'Octo One')?.id]?.state === 'idle'`,
+      ),
+    5000,
+  );
 
   // Add a third queue job for any idle printer from Farm.
   await evaluate(`window.__t.click('Add current plate')`);
   await poll(
-    () => evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 3 && s.printLibrary.length === 3; })()`),
+    () =>
+      evaluate<boolean>(
+        `(() => { const s = window.__store.getState(); return s.printQueue.length === 3 && s.printLibrary.length === 3; })()`,
+      ),
     5000,
   );
   await evaluate(`window.__t.scrollTo('Queue')`);
@@ -523,11 +563,19 @@ async function run(): Promise<void> {
   const queueRows = await evaluate<any[]>(`window.__t.rows('Queue')`);
   check(queueRows.length === 3, 'Farm queue shows three jobs', `rows=${queueRows.length}`);
   for (const [i, row] of queueRows.entries()) {
-    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `queue row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+    check(
+      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      `queue row ${i + 1} stays on one line`,
+      `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
+    );
   }
   const libRows = await evaluate<any[]>(`window.__t.rows('G-code library')`);
   for (const [i, row] of libRows.entries()) {
-    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `library row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+    check(
+      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      `library row ${i + 1} stays on one line`,
+      `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
+    );
   }
   await evaluate(`window.__t.scrollTo('G-code library')`);
   await shot('06-farm-library.png');
@@ -544,18 +592,26 @@ async function run(): Promise<void> {
   check(startThird.found, 'Start now button exists on queue row 3');
   await poll(
     () =>
-      evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 2 && s.printHistory.length === 1; })()`).then(
-        (ready) => ready && mock.octo.uploads.length === 1,
-      ),
+      evaluate<boolean>(
+        `(() => { const s = window.__store.getState(); return s.printQueue.length === 2 && s.printHistory.length === 1; })()`,
+      ).then((ready) => ready && mock.octo.uploads.length === 1),
     8000,
   );
-  const afterStart = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory.map((j) => ({ state: j.state, file: j.fileName, printer: j.printerId })) }; })()`);
-  check(afterStart.queue === 2 && afterStart.history.length === 1 && !!octoId, 'Start now removes job and creates history', JSON.stringify(afterStart));
+  const afterStart = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory.map((j) => ({ state: j.state, file: j.fileName, printer: j.printerId })) }; })()`,
+  );
+  check(
+    afterStart.queue === 2 && afterStart.history.length === 1 && !!octoId,
+    'Start now removes job and creates history',
+    JSON.stringify(afterStart),
+  );
   check(mock.octo.uploads.length === 1, 'mock OctoPrint got one upload', JSON.stringify(mock.octo.uploads));
   await evaluate(`window.__t.click('Refresh all')`);
   const octoStatus = await poll(
     () =>
-      evaluate<any>(`(() => { const s = window.__store.getState().printerStatuses[${JSON.stringify(octoId)}]; return s?.state === 'printing' ? s : false; })()`),
+      evaluate<any>(
+        `(() => { const s = window.__store.getState().printerStatuses[${JSON.stringify(octoId)}]; return s?.state === 'printing' ? s : false; })()`,
+      ),
     6000,
   );
   check(octoStatus?.state === 'printing', 'Octo One shows printing after Start now', `${octoStatus?.state} ${octoStatus?.fileName}`);
@@ -571,14 +627,24 @@ async function run(): Promise<void> {
   })()`);
   const busyResult = await poll(
     () =>
-      evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, notice: s.notice?.text || '' }; })()`).then(
-        (r) => (r.queue === beforeBusy && /not idle/i.test(r.notice) ? r : false),
-      ),
+      evaluate<any>(
+        `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, notice: s.notice?.text || '' }; })()`,
+      ).then((r) => (r.queue === beforeBusy && /not idle/i.test(r.notice) ? r : false)),
     5000,
   );
-  const busyFinal = busyResult ?? (await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, notice: s.notice?.text || '' }; })()`));
-  check(busyFinal.queue === beforeBusy && /not idle/i.test(busyFinal.notice), 'Start now refuses a busy target printer', JSON.stringify(busyFinal));
-  await evaluate(`(() => { const s = window.__t.section('Queue'); const row = [...s.querySelectorAll('.history-row')][0]; const b = window.__t.button('Remove', row); b.click(); })()`);
+  const busyFinal =
+    busyResult ??
+    (await evaluate<any>(
+      `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, notice: s.notice?.text || '' }; })()`,
+    ));
+  check(
+    busyFinal.queue === beforeBusy && /not idle/i.test(busyFinal.notice),
+    'Start now refuses a busy target printer',
+    JSON.stringify(busyFinal),
+  );
+  await evaluate(
+    `(() => { const s = window.__t.section('Queue'); const row = [...s.querySelectorAll('.history-row')][0]; const b = window.__t.button('Remove', row); b.click(); })()`,
+  );
   await poll(() => evaluate<boolean>(`window.__store.getState().printQueue.length === ${beforeBusy - 1}`), 5000);
   check((await evaluate<number>(`window.__store.getState().printQueue.length`)) === beforeBusy - 1, 'Remove queue row removes the job');
 
@@ -602,25 +668,43 @@ async function run(): Promise<void> {
     const over = [...pc.querySelectorAll('button,input,select')].filter((c) => c.getBoundingClientRect().right > r.right + 1).map((c) => c.textContent || c.value);
     return { btns, clientW: pc.clientWidth, scrollW: pc.scrollWidth, over, cardW: Math.round(card.getBoundingClientRect().width) };
   })()`);
-  await evaluate(`(() => { const card = [...document.querySelectorAll('.farm-card')].find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One'); card.scrollIntoView({ block: 'start' }); })()`);
+  await evaluate(
+    `(() => { const card = [...document.querySelectorAll('.farm-card')].find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One'); card.scrollIntoView({ block: 'start' }); })()`,
+  );
   await sleep(200);
   await shot('08-farm-controls.png');
   const lockedNames = ['X−', 'X+', 'Y−', 'Y+', 'Z−', 'Z+', 'Home all axes', 'Motors off', 'Run calibration', 'Firmware restart'];
   const farmLocked = lockedNames.every((n) => farmControls.btns.find((b: any) => b.text === n)?.disabled === true);
-  const farmFree = ['Set nozzle', 'Set bed', 'Set fan', 'Set speed', 'Emergency stop'].every((n) => farmControls.btns.find((b: any) => b.text === n)?.disabled === false);
+  const farmFree = ['Set nozzle', 'Set bed', 'Set fan', 'Set speed', 'Emergency stop'].every(
+    (n) => farmControls.btns.find((b: any) => b.text === n)?.disabled === false,
+  );
   check(farmLocked, 'Farm motion/home/calibration/firmware controls are locked during print');
   check(farmFree, 'Farm temperature/fan/speed/emergency controls stay enabled during print');
-  check(farmControls.scrollW <= farmControls.clientW + 1 && farmControls.over.length === 0, 'Farm controls fit the card', JSON.stringify({ w: farmControls.clientW, sw: farmControls.scrollW, over: farmControls.over }));
-  const cardHeights = await evaluate<any[]>(`[...document.querySelectorAll('.farm-card')].map((c) => ({ name: c.querySelector('.farm-card-head strong')?.textContent, h: Math.round(c.getBoundingClientRect().height) }))`);
+  check(
+    farmControls.scrollW <= farmControls.clientW + 1 && farmControls.over.length === 0,
+    'Farm controls fit the card',
+    JSON.stringify({ w: farmControls.clientW, sw: farmControls.scrollW, over: farmControls.over }),
+  );
+  const cardHeights = await evaluate<any[]>(
+    `[...document.querySelectorAll('.farm-card')].map((c) => ({ name: c.querySelector('.farm-card-head strong')?.textContent, h: Math.round(c.getBoundingClientRect().height) }))`,
+  );
   const octoHeight = cardHeights.find((c: any) => c.name === 'Octo One')?.h ?? 0;
   const otherHeights = cardHeights.filter((c: any) => c.name !== 'Octo One').map((c: any) => c.h);
-  check(otherHeights.every((h: number) => h < octoHeight - 40), 'expanded Farm controls do not stretch other cards', JSON.stringify(cardHeights));
+  check(
+    otherHeights.every((h: number) => h < octoHeight - 40),
+    'expanded Farm controls do not stretch other cards',
+    JSON.stringify(cardHeights),
+  );
 
   // 9. Resize to minimum supported window and check Farm fit.
   await resizeWindow(1100, 700);
   await sleep(300);
   const farmMin = await evaluate<any>(`window.__t.modal()`);
-  check(farmMin.left >= 0 && farmMin.right <= farmMin.vw && farmMin.top >= 0 && farmMin.bottom <= farmMin.vh, 'Farm modal fits at 1100x700', JSON.stringify(farmMin));
+  check(
+    farmMin.left >= 0 && farmMin.right <= farmMin.vw && farmMin.top >= 0 && farmMin.bottom <= farmMin.vh,
+    'Farm modal fits at 1100x700',
+    JSON.stringify(farmMin),
+  );
   check(farmMin.vw === 1100 && farmMin.vh === 700, 'viewport is 1100x700 for minimum-size check', `${farmMin.vw}x${farmMin.vh}`);
   await shot('09-farm-min-window.png');
   await resizeWindow(null);
@@ -634,7 +718,11 @@ async function run(): Promise<void> {
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
   await sleep(450);
   const printStatusText = await evaluate<string>(`window.__t.section('Status')?.textContent || ''`);
-  check(/Printing/i.test(printStatusText) && printStatusText.includes('project-Plate 1.gcode'), 'Print status shows active print', printStatusText.slice(0, 120));
+  check(
+    /Printing/i.test(printStatusText) && printStatusText.includes('project-Plate 1.gcode'),
+    'Print status shows active print',
+    printStatusText.slice(0, 120),
+  );
   await evaluate(`window.__t.scrollTo('Status')`);
   await shot('10-print-status-printing.png');
   await evaluate(`window.__t.scrollTo('Controls')`);
@@ -643,10 +731,16 @@ async function run(): Promise<void> {
   const printControls = await evaluate<any[]>(`window.__t.controls()`);
   const overflow = await evaluate<any>(`window.__t.controlOverflow()`);
   const pLocked = lockedNames.every((n) => printControls.find((b: any) => b.text === n)?.disabled === true);
-  const pFree = ['Set nozzle', 'Set bed', 'Set fan', 'Set speed', 'Emergency stop'].every((n) => printControls.find((b: any) => b.text === n)?.disabled === false);
+  const pFree = ['Set nozzle', 'Set bed', 'Set fan', 'Set speed', 'Emergency stop'].every(
+    (n) => printControls.find((b: any) => b.text === n)?.disabled === false,
+  );
   check(pLocked, 'Print motion/home/calibration/firmware controls are locked during print');
   check(pFree, 'Print temperature/fan/speed/emergency controls stay enabled during print');
-  check(overflow.scrollW <= overflow.clientW + 1, 'Print controls fit the modal', JSON.stringify({ w: overflow.clientW, sw: overflow.scrollW, bad: overflow.bad }));
+  check(
+    overflow.scrollW <= overflow.clientW + 1,
+    'Print controls fit the modal',
+    JSON.stringify({ w: overflow.clientW, sw: overflow.scrollW, bad: overflow.bad }),
+  );
 
   // Empty number guard, then valid temperature command.
   await evaluate(`(() => {
@@ -665,15 +759,25 @@ async function run(): Promise<void> {
     window.__t.button('Set nozzle', sec).click();
   })()`);
   await sleep(500);
-  check(mock.octo.commands.length === cmdBefore + 1 && JSON.stringify(mock.octo.commands.at(-1)) === JSON.stringify(['M104 S205']), 'Set nozzle sends M104 during print', JSON.stringify(mock.octo.commands.at(-1)));
+  check(
+    mock.octo.commands.length === cmdBefore + 1 && JSON.stringify(mock.octo.commands.at(-1)) === JSON.stringify(['M104 S205']),
+    'Set nozzle sends M104 during print',
+    JSON.stringify(mock.octo.commands.at(-1)),
+  );
 
   // Pause / Resume via Print dialog while confirming controls stay locked.
   await evaluate(`(() => { const b = window.__t.button('Pause', window.__t.section('Status')); b.click(); })()`);
   await sleep(450);
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
   await sleep(350);
-  const paused = await evaluate<any>(`(() => { const s = window.__store.getState(); return { state: s.printerStatuses[${JSON.stringify(octoId)}]?.state, locked: window.__t.controls().filter((b) => b.disabled).map((b) => b.text) }; })()`);
-  check(paused.state === 'paused' && paused.locked.includes('Home all axes') && paused.locked.includes('X+'), 'Controls stay locked while paused', JSON.stringify(paused));
+  const paused = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { state: s.printerStatuses[${JSON.stringify(octoId)}]?.state, locked: window.__t.controls().filter((b) => b.disabled).map((b) => b.text) }; })()`,
+  );
+  check(
+    paused.state === 'paused' && paused.locked.includes('Home all axes') && paused.locked.includes('X+'),
+    'Controls stay locked while paused',
+    JSON.stringify(paused),
+  );
   await evaluate(`(() => { const b = window.__t.button('Resume', window.__t.section('Status')); b.click(); })()`);
   await sleep(450);
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
@@ -684,7 +788,11 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.scrollTo('Webcam')`);
   await sleep(500);
   const webcamState = await evaluate<any>(`window.__t.imgs()`);
-  check(webcamState.length === 2 && webcamState.every((i: any) => i.naturalW > 0), 'Print webcam shows live stream + snapshot for Octo One', JSON.stringify(webcamState.map((i: any) => ({ alt: i.alt, naturalW: i.naturalW }))));
+  check(
+    webcamState.length === 2 && webcamState.every((i: any) => i.naturalW > 0),
+    'Print webcam shows live stream + snapshot for Octo One',
+    JSON.stringify(webcamState.map((i: any) => ({ alt: i.alt, naturalW: i.naturalW }))),
+  );
 
   // A stream that accepts the connection but sends no frame falls back after 8 seconds.
   const consoleBeforeBroken = consoleErrors.length;
@@ -692,9 +800,16 @@ async function run(): Promise<void> {
   await sleep(150);
   await evaluate(`window.__t.fill('Live stream URL', '/hang?action=stream')`);
   await evaluate(`window.__t.click('Save')`);
-  const timeoutText = await poll(() => evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`).then((t) => (/within 8 seconds/.test(t) ? t : false)), 11000);
+  const timeoutText = await poll(
+    () => evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`).then((t) => (/within 8 seconds/.test(t) ? t : false)),
+    11000,
+  );
   const timeoutImgs = await evaluate<any[]>(`window.__t.imgs()`);
-  check(!!timeoutText && !timeoutImgs.some((i: any) => i.alt.includes('live')), 'No-frame live stream times out with a clear message', (timeoutText ?? '').slice(0, 220));
+  check(
+    !!timeoutText && !timeoutImgs.some((i: any) => i.alt.includes('live')),
+    'No-frame live stream times out with a clear message',
+    (timeoutText ?? '').slice(0, 220),
+  );
 
   // A stream URL that returns 404 shows the load error and keeps the snapshot.
   await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
@@ -721,7 +836,11 @@ async function run(): Promise<void> {
   await sleep(200);
   await shot('12-print-webcam-broken-stream.png');
   const brokenLive = brokenImgs.find((i: any) => i.alt.includes('live'));
-  check(!brokenLive && /did not load/i.test(webcamText) && brokenImgs.some((i: any) => i.alt.includes('snapshot') && i.naturalW > 0), 'Broken live stream gives a clear message and keeps the snapshot', webcamText.slice(0, 220));
+  check(
+    !brokenLive && /did not load/i.test(webcamText) && brokenImgs.some((i: any) => i.alt.includes('snapshot') && i.naturalW > 0),
+    'Broken live stream gives a clear message and keeps the snapshot',
+    webcamText.slice(0, 220),
+  );
   // Drop only the expected image/404 errors from the broken-stream cases; every other console error still fails the check.
   const brokenStreamErrors = consoleErrors.splice(consoleBeforeBroken);
   const unexpectedBrokenErrors = brokenStreamErrors.filter(
@@ -734,16 +853,27 @@ async function run(): Promise<void> {
   // Refresh retries the same URL without re-saving the printer.
   mock.missingStreamOk = true;
   await evaluate(`(() => { const sec = window.__t.section('Webcam'); window.__t.button('Refresh', sec).click(); })()`);
-  const recovered = await poll(() => evaluate<any[]>(`window.__t.imgs()`).then((list) => (list.length === 2 && list.every((i) => i.naturalW > 0) ? list : false)), 8000);
+  const recovered = await poll(
+    () => evaluate<any[]>(`window.__t.imgs()`).then((list) => (list.length === 2 && list.every((i) => i.naturalW > 0) ? list : false)),
+    8000,
+  );
   const recoveredText = await evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`);
-  check(!!recovered && !/did not load|did not send a picture|within 8 seconds/i.test(recoveredText), 'Webcam Refresh retries and recovers the live stream', recoveredText.slice(0, 160));
+  check(
+    !!recovered && !/did not load|did not send a picture|within 8 seconds/i.test(recoveredText),
+    'Webcam Refresh retries and recovers the live stream',
+    recoveredText.slice(0, 160),
+  );
   await evaluate(`window.__t.scrollTo('Webcam')`);
   await shot('12b-print-webcam-recovered.png');
 
   // Keep the recovered stream visible past the 8-second load timeout: the first frame counts as loaded.
   await sleep(8500);
   const sustained = await evaluate<any[]>(`window.__t.imgs()`);
-  check(sustained.some((i: any) => i.alt.includes('live') && i.naturalW > 0), 'Loaded live stream stays visible after the load timeout', JSON.stringify(sustained.map((i: any) => ({ alt: i.alt, naturalW: i.naturalW }))));
+  check(
+    sustained.some((i: any) => i.alt.includes('live') && i.naturalW > 0),
+    'Loaded live stream stays visible after the load timeout',
+    JSON.stringify(sustained.map((i: any) => ({ alt: i.alt, naturalW: i.naturalW }))),
+  );
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
   await sleep(400);
 
@@ -754,18 +884,34 @@ async function run(): Promise<void> {
   await poll(async () => mock.octo.state === 'idle', 6000);
   await poll(async () => {
     await evaluate(`window.__store.getState().refreshPrinterStatus()`);
-    return evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printerStatuses[${JSON.stringify(octoId)}]?.state === 'idle' && s.printHistory.some((j) => j.state === 'cancelled'); })()`);
+    return evaluate<boolean>(
+      `(() => { const s = window.__store.getState(); return s.printerStatuses[${JSON.stringify(octoId)}]?.state === 'idle' && s.printHistory.some((j) => j.state === 'cancelled'); })()`,
+    );
   }, 8000);
-  const afterCancel = await evaluate<any>(`(() => { const s = window.__store.getState(); return { state: s.printerStatuses[${JSON.stringify(octoId)}]?.state, history: s.printHistory.map((j) => ({ state: j.state, fileId: j.fileId, file: j.fileName })), controls: window.__t.controls().filter((b) => b.disabled).map((b) => b.text) }; })()`);
-  check(mock.octo.state === 'idle' && afterCancel.state === 'idle', 'Cancel makes printer idle', JSON.stringify({ mock: mock.octo.state, state: afterCancel.state }));
+  const afterCancel = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { state: s.printerStatuses[${JSON.stringify(octoId)}]?.state, history: s.printHistory.map((j) => ({ state: j.state, fileId: j.fileId, file: j.fileName })), controls: window.__t.controls().filter((b) => b.disabled).map((b) => b.text) }; })()`,
+  );
+  check(
+    mock.octo.state === 'idle' && afterCancel.state === 'idle',
+    'Cancel makes printer idle',
+    JSON.stringify({ mock: mock.octo.state, state: afterCancel.state }),
+  );
   check(afterCancel.controls.length === 0, 'Controls unlock when print ends', JSON.stringify(afterCancel.controls));
-  check(afterCancel.history.some((j: any) => j.state === 'cancelled' && j.fileId), 'Cancelled history job has saved library file', JSON.stringify(afterCancel.history));
+  check(
+    afterCancel.history.some((j: any) => j.state === 'cancelled' && j.fileId),
+    'Cancelled history job has saved library file',
+    JSON.stringify(afterCancel.history),
+  );
   await evaluate(`window.__t.scrollTo('History')`);
   await sleep(200);
   await shot('13-print-history-retry.png');
   const histRows = await evaluate<any[]>(`window.__t.rows('History')`);
   for (const [i, row] of histRows.entries()) {
-    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `history row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+    check(
+      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      `history row ${i + 1} stays on one line`,
+      `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
+    );
   }
   const retryBtn = await evaluate<any>(`(() => {
     const sec = window.__t.section('History');
@@ -782,8 +928,14 @@ async function run(): Promise<void> {
       ),
     8000,
   );
-  const afterRetry = await evaluate<any>(`(() => { const s = window.__store.getState(); return { history: s.printHistory.map((j) => ({ state: j.state, file: j.fileName })), busy: s.busy, notice: s.notice?.text || '' }; })()`);
-  check(mock.octo.uploads.length === uploadsBefore + 1 && afterRetry.history.length === 2, 'Retry uploads the saved G-code again', JSON.stringify({ uploads: mock.octo.uploads, history: afterRetry.history, notice: afterRetry.notice }));
+  const afterRetry = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { history: s.printHistory.map((j) => ({ state: j.state, file: j.fileName })), busy: s.busy, notice: s.notice?.text || '' }; })()`,
+  );
+  check(
+    mock.octo.uploads.length === uploadsBefore + 1 && afterRetry.history.length === 2,
+    'Retry uploads the saved G-code again',
+    JSON.stringify({ uploads: mock.octo.uploads, history: afterRetry.history, notice: afterRetry.notice }),
+  );
 
   // 13. Finish the retried job to check completed history row layout and Retry remains one line.
   mock.octo.progress = 100;
@@ -798,28 +950,52 @@ async function run(): Promise<void> {
   await shot('14-print-history-completed.png');
   const doneRows = await evaluate<any[]>(`window.__t.rows('History')`);
   for (const [i, row] of doneRows.entries()) {
-    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `completed history row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+    check(
+      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      `completed history row ${i + 1} stays on one line`,
+      `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
+    );
   }
 
   // 13b. Long printer name plus Spoolman marker truncates without pushing Retry off the row.
-  await evaluate(`window.__store.setState((s) => ({ printHistory: s.printHistory.map((j, i) => i === 1 ? { ...j, printerName: 'Very Long Printer Name For Layout Test', spoolId: '12345678901234567890', spoolDeducted: true } : j) }))`);
+  await evaluate(
+    `window.__store.setState((s) => ({ printHistory: s.printHistory.map((j, i) => i === 1 ? { ...j, printerName: 'Very Long Printer Name For Layout Test', spoolId: '12345678901234567890', spoolDeducted: true } : j) }))`,
+  );
   await sleep(250);
   await evaluate(`window.__t.scrollTo('History')`);
   await sleep(150);
   await shot('14b-print-history-spoolman.png');
   const spoolRows = await evaluate<any[]>(`window.__t.rows('History')`);
   for (const [i, row] of spoolRows.entries()) {
-    check(sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1, `Spoolman history row ${i + 1} stays on one line`, `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`);
+    check(
+      sameLine(row) && row.h < 44 && row.scrollW <= row.clientW + 1,
+      `Spoolman history row ${i + 1} stays on one line`,
+      `h=${row.h}, kids=${row.kids.length}, scroll=${row.scrollW}/${row.clientW}`,
+    );
   }
-  const spoolMeta = await evaluate<any>(`(() => { const row = [...window.__t.section('History').querySelectorAll('.history-row')][1]; const cell = row.children[2]; const r = cell.getBoundingClientRect(); return { title: cell.title, clientW: cell.clientWidth, scrollW: cell.scrollWidth, right: Math.round(r.right), rowRight: Math.round(row.getBoundingClientRect().right) }; })()`);
-  check(/Spoolman spool #12345678901234567890/.test(spoolMeta.title) && spoolMeta.scrollW > spoolMeta.clientW && spoolMeta.right <= spoolMeta.rowRight, 'Long Spoolman cell is truncated with a full tooltip', JSON.stringify(spoolMeta));
-  await evaluate(`window.__store.setState((s) => ({ printHistory: s.printHistory.map((j, i) => i === 1 ? { ...j, printerName: 'Octo One', spoolId: undefined, spoolDeducted: undefined } : j) }))`);
+  const spoolMeta = await evaluate<any>(
+    `(() => { const row = [...window.__t.section('History').querySelectorAll('.history-row')][1]; const cell = row.children[2]; const r = cell.getBoundingClientRect(); return { title: cell.title, clientW: cell.clientWidth, scrollW: cell.scrollWidth, right: Math.round(r.right), rowRight: Math.round(row.getBoundingClientRect().right) }; })()`,
+  );
+  check(
+    /Spoolman spool #12345678901234567890/.test(spoolMeta.title) &&
+      spoolMeta.scrollW > spoolMeta.clientW &&
+      spoolMeta.right <= spoolMeta.rowRight,
+    'Long Spoolman cell is truncated with a full tooltip',
+    JSON.stringify(spoolMeta),
+  );
+  await evaluate(
+    `window.__store.setState((s) => ({ printHistory: s.printHistory.map((j, i) => i === 1 ? { ...j, printerName: 'Octo One', spoolId: undefined, spoolDeducted: undefined } : j) }))`,
+  );
 
   // 14. Check Print and Farm at the smallest supported window.
   await resizeWindow(1100, 700);
   await sleep(300);
   const printMin = await evaluate<any>(`window.__t.modal()`);
-  check(printMin.left >= 0 && printMin.right <= printMin.vw && printMin.top >= 0 && printMin.bottom <= printMin.vh, 'Print modal fits at 1100x700', JSON.stringify(printMin));
+  check(
+    printMin.left >= 0 && printMin.right <= printMin.vw && printMin.top >= 0 && printMin.bottom <= printMin.vh,
+    'Print modal fits at 1100x700',
+    JSON.stringify(printMin),
+  );
   await shot('15-print-min-window.png');
   await resizeWindow(null);
   await sleep(250);
@@ -842,7 +1018,11 @@ async function run(): Promise<void> {
   })()`);
   await sleep(250);
   const libAfter = await evaluate<number>(`window.__store.getState().printLibrary.length`);
-  check(deleteGuard.found && deleteGuard.disabled && /queued job/i.test(deleteGuard.title), 'Queued library file has disabled Delete with a reason', JSON.stringify(deleteGuard));
+  check(
+    deleteGuard.found && deleteGuard.disabled && /queued job/i.test(deleteGuard.title),
+    'Queued library file has disabled Delete with a reason',
+    JSON.stringify(deleteGuard),
+  );
   check(libBefore === libAfter, 'Protected library file is still present');
   await shot('16-farm-library-queued.png');
 
@@ -857,11 +1037,16 @@ async function run(): Promise<void> {
   check((await evaluate<number>(`window.__store.getState().printQueue.length`)) === 0, 'Clear queue empties the queue');
   await evaluate(`window.__t.scrollTo('G-code library')`);
   await sleep(150);
-  const enabledDelete = await evaluate<boolean>(`(() => { const sec = window.__t.section('G-code library'); const b = window.__t.button('Delete', sec); return !!b && !b.disabled; })()`);
+  const enabledDelete = await evaluate<boolean>(
+    `(() => { const sec = window.__t.section('G-code library'); const b = window.__t.button('Delete', sec); return !!b && !b.disabled; })()`,
+  );
   check(enabledDelete, 'Library Delete is enabled after the queue is cleared');
   await evaluate(`(() => { const sec = window.__t.section('G-code library'); window.__t.button('Delete', sec).click(); })()`);
   await sleep(350);
-  check((await evaluate<number>(`window.__store.getState().printLibrary.length`)) === libBefore - 1, 'Library file deletes after queue is cleared');
+  check(
+    (await evaluate<number>(`window.__store.getState().printLibrary.length`)) === libBefore - 1,
+    'Library file deletes after queue is cleared',
+  );
 
   // 15b. Auto-dispatch checkbox: a queued job waits while the target is busy, then starts when it is idle.
   mock.octo.state = 'printing';
@@ -869,23 +1054,43 @@ async function run(): Promise<void> {
   mock.octo.progress = 20;
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
   await sleep(400);
-  await evaluate(`(() => { const s = window.__t.section('Queue'); window.__t.setValue(s.querySelector('select'), ${JSON.stringify('')}); })()`);
+  await evaluate(
+    `(() => { const s = window.__t.section('Queue'); window.__t.setValue(s.querySelector('select'), ${JSON.stringify('')}); })()`,
+  );
   await sleep(100);
-  const selectOcto = await evaluate<any>(`(() => { const s = window.__t.section('Queue'); const sel = s.querySelector('select'); const opt = [...sel.options].find((o) => o.textContent.trim() === 'Octo One'); if (!opt) return { found: false }; window.__t.setValue(sel, opt.value); return { found: true, value: sel.value, octoId: ${JSON.stringify('')} }; })()`);
+  const selectOcto = await evaluate<any>(
+    `(() => { const s = window.__t.section('Queue'); const sel = s.querySelector('select'); const opt = [...sel.options].find((o) => o.textContent.trim() === 'Octo One'); if (!opt) return { found: false }; window.__t.setValue(sel, opt.value); return { found: true, value: sel.value, octoId: ${JSON.stringify('')} }; })()`,
+  );
   check(selectOcto.found, 'Queue target select has Octo One');
   await evaluate(`window.__t.click('Add current plate')`);
   await poll(
     () =>
-      evaluate<boolean>(`(() => { const s = window.__store.getState(); return s.printQueue.length === 1 && s.printQueue.at(-1)?.printerId === s.printers.find((p) => p.name === 'Octo One')?.id; })()`),
+      evaluate<boolean>(
+        `(() => { const s = window.__store.getState(); return s.printQueue.length === 1 && s.printQueue.at(-1)?.printerId === s.printers.find((p) => p.name === 'Octo One')?.id; })()`,
+      ),
     5000,
   );
-  const beforeAuto = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, auto: s.autoDispatch, target: s.printQueue.at(-1)?.printerId, octoId: s.printers.find((p) => p.name === 'Octo One')?.id }; })()`);
-  check(beforeAuto.queue === 1 && beforeAuto.target === beforeAuto.octoId, 'targeted queue job added for busy Octo One', JSON.stringify(beforeAuto));
+  const beforeAuto = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, auto: s.autoDispatch, target: s.printQueue.at(-1)?.printerId, octoId: s.printers.find((p) => p.name === 'Octo One')?.id }; })()`,
+  );
+  check(
+    beforeAuto.queue === 1 && beforeAuto.target === beforeAuto.octoId,
+    'targeted queue job added for busy Octo One',
+    JSON.stringify(beforeAuto),
+  );
   const uploadsBeforeAuto = mock.octo.uploads.length;
-  await evaluate(`(() => { const s = window.__t.section('Queue'); const label = [...s.querySelectorAll('label')].find((l) => l.textContent.includes('Start queued jobs')); const cb = label.querySelector('input[type="checkbox"]'); cb.click(); })()`);
+  await evaluate(
+    `(() => { const s = window.__t.section('Queue'); const label = [...s.querySelectorAll('label')].find((l) => l.textContent.includes('Start queued jobs')); const cb = label.querySelector('input[type="checkbox"]'); cb.click(); })()`,
+  );
   await sleep(500);
-  const autoOn = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, auto: s.autoDispatch }; })()`);
-  check(autoOn.auto === true && autoOn.queue === 1, 'Auto-dispatch checkbox turns on and waits while printer is busy', JSON.stringify(autoOn));
+  const autoOn = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, auto: s.autoDispatch }; })()`,
+  );
+  check(
+    autoOn.auto === true && autoOn.queue === 1,
+    'Auto-dispatch checkbox turns on and waits while printer is busy',
+    JSON.stringify(autoOn),
+  );
   mock.octo.state = 'idle';
   mock.octo.progress = 100;
   mock.octo.file = '';
@@ -894,7 +1099,11 @@ async function run(): Promise<void> {
   await evaluate(`window.__store.getState().refreshPrinterStatus()`);
   await sleep(600);
   const unconfirmed = await evaluate<number>(`window.__store.getState().printQueue.length`);
-  check(unconfirmed === 1 && mock.octo.uploads.length === uploadsBeforeAuto, 'auto-dispatch does not start on an unconfirmed bed', `queue=${unconfirmed}`);
+  check(
+    unconfirmed === 1 && mock.octo.uploads.length === uploadsBeforeAuto,
+    'auto-dispatch does not start on an unconfirmed bed',
+    `queue=${unconfirmed}`,
+  );
   const bedButton = await evaluate<boolean>(`(() => {
     const card = [...document.querySelectorAll('.farm-card')].find((c) => c.querySelector('.farm-card-head strong')?.textContent === 'Octo One');
     const b = window.__t.button('Bed is clear', card);
@@ -909,11 +1118,20 @@ async function run(): Promise<void> {
       ),
     8000,
   );
-  const afterAuto = await evaluate<any>(`(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory[0]?.state || '', auto: s.autoDispatch }; })()`);
-  check(afterAuto.queue === 0 && mock.octo.uploads.length === uploadsBeforeAuto + 1, 'auto-dispatch starts the queued job after the bed is confirmed clear', JSON.stringify({ afterAuto, uploads: mock.octo.uploads.length }));
+  const afterAuto = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { queue: s.printQueue.length, history: s.printHistory[0]?.state || '', auto: s.autoDispatch }; })()`,
+  );
+  check(
+    afterAuto.queue === 0 && mock.octo.uploads.length === uploadsBeforeAuto + 1,
+    'auto-dispatch starts the queued job after the bed is confirmed clear',
+    JSON.stringify({ afterAuto, uploads: mock.octo.uploads.length }),
+  );
 
   // 15c. Phone view. The link is made up here: the real switch would open a network port on this computer.
-  check(await evaluate<boolean>(`!!window.__t.section('Phone view') && window.__store.getState().phone?.on === false`), 'phone view is off by default');
+  check(
+    await evaluate<boolean>(`!!window.__t.section('Phone view') && window.__store.getState().phone?.on === false`),
+    'phone view is off by default',
+  );
   await evaluate(`window.__store.setState({ phone: { on: true, links: ['http://192.168.1.50:8787/#example-key-for-this-check'] } })`);
   await sleep(200);
   check(await evaluate<boolean>(`!!document.querySelector('.phone-panel svg path')?.getAttribute('d')`), 'phone view shows a code to scan');
@@ -939,7 +1157,11 @@ async function run(): Promise<void> {
     const labels = [...f.querySelectorAll('.field-label')].map((l) => l.textContent);
     return { labels, clientW: f.clientWidth, scrollW: f.scrollWidth, model: f.textContent.includes('AGPL-3.0') };
   })()`);
-  check(['LAN access code', 'Serial number', 'Filament from', 'Clearing G-code'].every((l) => bambuForm.labels.includes(l)), 'Bambu Lab form has its own fields', JSON.stringify(bambuForm.labels));
+  check(
+    ['LAN access code', 'Serial number', 'Filament from', 'Clearing G-code'].every((l) => bambuForm.labels.includes(l)),
+    'Bambu Lab form has its own fields',
+    JSON.stringify(bambuForm.labels),
+  );
   check(bambuForm.model, 'failure detection model shows its license');
   check(bambuForm.scrollW <= bambuForm.clientW + 1, 'Bambu Lab form has no horizontal overflow', JSON.stringify(bambuForm));
   await shot('21-bambu-form.png');
@@ -955,17 +1177,27 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('Filament left', '640')`);
   await evaluate(`window.__t.click('Save spool')`);
   await sleep(150);
-  await evaluate(`(() => { const sel = window.__t.section('Filament spools').querySelector('select'); window.__t.setValue(sel, sel.options[1].value); })()`);
+  await evaluate(
+    `(() => { const sel = window.__t.section('Filament spools').querySelector('select'); window.__t.setValue(sel, sel.options[1].value); })()`,
+  );
   await sleep(200);
-  const spool = await evaluate<any>(`(() => { const s = window.__store.getState(); return { left: s.spools[0]?.remainingGrams, linked: s.printers.find((p) => p.id === s.activePrinterId)?.spoolId === s.spools[0]?.id }; })()`);
+  const spool = await evaluate<any>(
+    `(() => { const s = window.__store.getState(); return { left: s.spools[0]?.remainingGrams, linked: s.printers.find((p) => p.id === s.activePrinterId)?.spoolId === s.spools[0]?.id }; })()`,
+  );
   check(spool.left === 640 && spool.linked, 'spool is saved and linked to the printer', JSON.stringify(spool));
   const ownSpoolRows = await evaluate<any[]>(`window.__t.rows('Filament spools')`);
-  check(ownSpoolRows.length === 1 && sameLine(ownSpoolRows[0]) && ownSpoolRows[0].scrollW <= ownSpoolRows[0].clientW + 1, 'spool row stays on one line', JSON.stringify(ownSpoolRows));
+  check(
+    ownSpoolRows.length === 1 && sameLine(ownSpoolRows[0]) && ownSpoolRows[0].scrollW <= ownSpoolRows[0].clientW + 1,
+    'spool row stays on one line',
+    JSON.stringify(ownSpoolRows),
+  );
   await evaluate(`window.__t.scrollTo('Filament spools')`);
   await shot('23-spools.png');
 
   // 15f. Spoolman: the grams question shows in the window, and the server gets the number.
-  await evaluate(`(() => { const s = window.__store.getState(); window.__store.setState({ printers: s.printers.map((p) => p.id === s.activePrinterId ? { ...p, spoolmanUrl: ${JSON.stringify(base)}, spoolmanSpoolId: '7' } : p) }); return s.refreshPrinterStatus(); })()`);
+  await evaluate(
+    `(() => { const s = window.__store.getState(); window.__store.setState({ printers: s.printers.map((p) => p.id === s.activePrinterId ? { ...p, spoolmanUrl: ${JSON.stringify(base)}, spoolmanSpoolId: '7' } : p) }); return s.refreshPrinterStatus(); })()`,
+  );
   await poll(() => evaluate<boolean>(`!!window.__t.button('Use filament…')`), 5000);
   await evaluate(`window.__t.click('Use filament…')`);
   await sleep(150);
@@ -991,13 +1223,21 @@ async function run(): Promise<void> {
   const secretFile = path.join(userData, 'printer-secrets.json');
   const secretExists = await fs
     .readFile(secretFile, 'utf8')
-    .then((text) => ({ exists: true, size: text.length, hasPlain: text.includes('octo-key') || text.includes('moon-key') || text.includes('pl-key') }))
+    .then((text) => ({
+      exists: true,
+      size: text.length,
+      hasPlain: text.includes('octo-key') || text.includes('moon-key') || text.includes('pl-key'),
+    }))
     .catch(() => ({ exists: false, size: 0, hasPlain: false }));
   if (keychainNotice && process.platform === 'linux' && /keychain is not available/i.test(keychainNotice)) {
     console.log(`SKIP  Printer keychain file check: ${keychainNotice.slice(0, 160)}`);
   } else {
     check(!keychainNotice, 'Printer tokens saved to the OS keychain without an error', keychainNotice);
-    check(secretExists.exists && !secretExists.hasPlain, 'Printer keychain file exists and holds no plain-text tokens', JSON.stringify(secretExists));
+    check(
+      secretExists.exists && !secretExists.hasPlain,
+      'Printer keychain file exists and holds no plain-text tokens',
+      JSON.stringify(secretExists),
+    );
   }
 
   check(consoleErrors.length === 0, 'No renderer console errors', consoleErrors.join(' | ').slice(0, 500));
@@ -1006,7 +1246,7 @@ async function run(): Promise<void> {
 try {
   await run();
 } catch (err) {
-  console.error(`UI CHECK ERROR: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+  console.error(`UI CHECK ERROR: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
   failures.push('exception');
 } finally {
   await cleanup();

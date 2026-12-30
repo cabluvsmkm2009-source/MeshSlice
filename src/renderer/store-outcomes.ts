@@ -13,7 +13,7 @@ export function createOutcomeActions(c: StoreApi): Pick<AppState, 'loadPrintOutc
       try {
         const res = await window.api.outcomesList();
         if (res && Array.isArray(res.outcomes)) set({ printOutcomes: res.outcomes });
-        if (res && res.error) set({ notice: { kind: 'error', text: res.error } });
+        if (res?.error) set({ notice: { kind: 'error', text: res.error } });
       } catch {
         // The outcome list is optional when the main process is not there (browser preview).
       }
@@ -23,7 +23,7 @@ export function createOutcomeActions(c: StoreApi): Pick<AppState, 'loadPrintOutc
       if (typeof window === 'undefined' || !window.api || typeof window.api.outcomesSave !== 'function') return null;
       try {
         const res = await window.api.outcomesSave(input);
-        if (!res || !res.ok || !res.outcome) {
+        if (!res?.ok || !res.outcome) {
           set({ notice: { kind: 'error', text: res?.error ?? 'The print outcome was not saved.' } });
           return null;
         }
@@ -49,4 +49,3 @@ export function createOutcomeActions(c: StoreApi): Pick<AppState, 'loadPrintOutc
     },
   };
 }
-

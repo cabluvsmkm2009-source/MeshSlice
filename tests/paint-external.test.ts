@@ -189,8 +189,26 @@ describe('external slicer paint', () => {
     const boxAt = (x: number) => M.cube([20, 20, 10], true).translate([x, 110, 5]);
     useStore.setState({
       objects: [
-        { id: 'a', name: 'A', color: '#0000ff', manifold: boxAt(110), position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true },
-        { id: 'b', name: 'B', color: '#00ff00', manifold: boxAt(160), position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true },
+        {
+          id: 'a',
+          name: 'A',
+          color: '#0000ff',
+          manifold: boxAt(110),
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+        },
+        {
+          id: 'b',
+          name: 'B',
+          color: '#00ff00',
+          manifold: boxAt(160),
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+          visible: true,
+        },
       ],
       selectedId: null,
       selectedIds: [],

@@ -7,12 +7,7 @@ import { analyzeMesh, meshIssues, solidFromTriangles } from '../src/core/repair'
 import { checkPlate, type PlateSolid } from '../src/core/plate';
 import { slice } from '../src/core/slicer';
 import { deserializeProject, serializeProject, sanitizeSettings } from '../src/core/project';
-import {
-  DEFAULT_SETTINGS,
-  FLAVOR_START_GCODE,
-  FLAVOR_END_GCODE,
-  type PrintSettings,
-} from '../src/core/types';
+import { DEFAULT_SETTINGS, FLAVOR_START_GCODE, FLAVOR_END_GCODE, type PrintSettings } from '../src/core/types';
 import { PRINTER_PRESETS, MATERIAL_PRESETS, allPrinterPresets, allMaterialPresets } from '../src/core/presets';
 import { BRAND_START_GCODE } from '../src/core/brandTemplates';
 import { PRUSA_END_GCODE, PRUSA_START_GCODE } from '../src/core/prusaTemplates';
@@ -48,7 +43,9 @@ function soupOf(m: ReturnType<typeof cube>): Float32Array {
 /** Extruding moves of one feature type, with their end point and Z. */
 function featureMoves(gcode: string, typeFilter: string) {
   const out: { x: number; y: number; z: number }[] = [];
-  let x = 0, y = 0, z = 0;
+  let x = 0,
+    y = 0,
+    z = 0;
   let type = '';
   for (const line of gcode.split('\n')) {
     if (line.startsWith(';TYPE:')) type = line.slice(6).trim();
@@ -364,10 +361,7 @@ describe('plate fit check', () => {
   });
 
   test('two overlapping objects are reported', () => {
-    const issues = check([
-      solid('A', [10, 10, 0], [40, 40, 10]),
-      solid('B', [20, 20, 5], [50, 50, 20]),
-    ]);
+    const issues = check([solid('A', [10, 10, 0], [40, 40, 10]), solid('B', [20, 20, 5], [50, 50, 20])]);
     expect(issues.length).toBe(1);
     expect(issues[0].kind).toBe('overlap');
     expect(issues[0].text).toContain('A');

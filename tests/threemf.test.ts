@@ -3,7 +3,7 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { buildPlate3mf } from '../electron/three-mf';
 import { buildZip } from '../electron/zip';
-import { getKernel, setKernel } from '../src/core/kernel';
+import { setKernel } from '../src/core/kernel';
 import { deserializeProject, serializeProject } from '../src/core/project';
 import { trianglesToBinarySTL } from '../src/core/stl';
 import { decodePaintState, parse3mf } from '../src/core/threemf';
@@ -76,9 +76,7 @@ function boxSoup(box: Box): Float32Array {
 }
 
 function zipOf(files: Record<string, string>): Uint8Array {
-  return new Uint8Array(
-    buildZip(Object.entries(files).map(([name, data]) => ({ name, data: Buffer.from(data, 'utf8') }))),
-  );
+  return new Uint8Array(buildZip(Object.entries(files).map(([name, data]) => ({ name, data: Buffer.from(data, 'utf8') }))));
 }
 
 const CORE_NS = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"';
@@ -276,12 +274,22 @@ describe('plain 3MF parsing', () => {
     // Component translation (5,0,0) plus build item translation (0,100,0).
     const group = res.objects[1];
     expect(group.name).toBe('Group');
-    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    let minX = Infinity,
+      minY = Infinity,
+      minZ = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity;
     for (let i = 0; i < group.positions.length; i += 3) {
-      const x = group.positions[i], y = group.positions[i + 1], z = group.positions[i + 2];
-      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      const x = group.positions[i],
+        y = group.positions[i + 1],
+        z = group.positions[i + 2];
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
     }
     expect([minX, minY, minZ, maxX, maxY, maxZ].map(Math.round)).toEqual([5, 100, 0, 15, 110, 10]);
   });
@@ -355,8 +363,12 @@ describe('OrcaSlicer / Bambu Studio project parsing', () => {
     expect(twoPart.paint[0].color).toBe('#00ff00');
     expect(twoPart.paint[0].positions.length).toBe(12 * 9);
     const xs = (arr: Float32Array) => {
-      let min = Infinity, max = -Infinity;
-      for (let i = 0; i < arr.length; i += 3) { min = Math.min(min, arr[i]); max = Math.max(max, arr[i]); }
+      let min = Infinity,
+        max = -Infinity;
+      for (let i = 0; i < arr.length; i += 3) {
+        min = Math.min(min, arr[i]);
+        max = Math.max(max, arr[i]);
+      }
       return [min, max];
     };
     expect(xs(twoPart.positions)[0]).toBeCloseTo(12.8, 3);
@@ -646,7 +658,15 @@ describe('store 3MF import', () => {
     let asked = false;
     const prev = window.api;
     Object.defineProperty(globalThis, 'window', {
-      value: { api: { ...prev, confirmDiscard: async () => { asked = true; return false; } } },
+      value: {
+        api: {
+          ...prev,
+          confirmDiscard: async () => {
+            asked = true;
+            return false;
+          },
+        },
+      },
       configurable: true,
       writable: true,
     });

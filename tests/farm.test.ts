@@ -68,7 +68,13 @@ describe('queue scheduling', () => {
 
   /** Pick with every bed confirmed, so these tests look at the other rules only. */
   const pick = (q: QueueJob[], p: PrinterConfig[], s: Record<string, PrinterStatus>, busy: string[] = []) =>
-    pickNextQueueJob(q, p, s, busy, p.map((x) => x.id));
+    pickNextQueueJob(
+      q,
+      p,
+      s,
+      busy,
+      p.map((x) => x.id),
+    );
 
   test('a printer whose bed is not confirmed clear is never picked', () => {
     const idle = { p1: status('idle'), p2: status('idle') };
@@ -351,9 +357,7 @@ describe('WebSocket URL and live stream URL', () => {
       webcamStreamUrl: '/webcam/?action=stream',
     };
     expect(webcamStreamUrlFor(octo)).toBe('http://printer.local/webcam/?action=stream');
-    expect(webcamStreamUrlFor({ ...octo, webcamStreamUrl: 'https://cam.example/live.mjpg' })).toBe(
-      'https://cam.example/live.mjpg',
-    );
+    expect(webcamStreamUrlFor({ ...octo, webcamStreamUrl: 'https://cam.example/live.mjpg' })).toBe('https://cam.example/live.mjpg');
     expect(() => webcamStreamUrlFor({ ...octo, webcamStreamUrl: 'file:///tmp/x' })).toThrow('must start');
   });
 
@@ -612,14 +616,10 @@ describe('printer keychain migration', () => {
 
   test('a keychain token wins over an old page copy', async () => {
     let saved = 0;
-    const res = await migratePrinterSecrets(
-      [page()],
-      { p1: { apiKey: 'keychain-key', obicoToken: 'keychain-obico' } },
-      async () => {
-        saved++;
-        return { ok: true };
-      },
-    );
+    const res = await migratePrinterSecrets([page()], { p1: { apiKey: 'keychain-key', obicoToken: 'keychain-obico' } }, async () => {
+      saved++;
+      return { ok: true };
+    });
     expect(saved).toBe(0);
     expect(res.migrated).toBe(true);
     expect(res.printers[0].apiKey).toBe('keychain-key');
@@ -640,11 +640,7 @@ describe('printer keychain migration', () => {
   });
 
   test('keychain tokens load when the page has none', async () => {
-    const res = await migratePrinterSecrets(
-      [page({ apiKey: '', obicoToken: '' })],
-      { p1: { apiKey: 'kc' } },
-      undefined,
-    );
+    const res = await migratePrinterSecrets([page({ apiKey: '', obicoToken: '' })], { p1: { apiKey: 'kc' } }, undefined);
     expect(res.migrated).toBe(true);
     expect(res.needsScrub).toBe(false);
     expect(res.printers[0].apiKey).toBe('kc');

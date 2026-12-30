@@ -55,9 +55,7 @@ async function cleanup(): Promise<void> {
   if (client) {
     // Clear the unsaved flag so the window closes without a question dialog.
     await client
-      .evaluate(
-        `(() => { try { window.api?.setDirty?.(false); } catch {} window.__store?.setState({ dirty: false }); })()`,
-      )
+      .evaluate(`(() => { try { window.api?.setDirty?.(false); } catch {} window.__store?.setState({ dirty: false }); })()`)
       .catch(() => {});
     await sleep(150);
     client.close();
@@ -102,7 +100,10 @@ async function run(): Promise<void> {
   if (!ready) fail('The app window did not finish loading.');
 
   // Guard: the app must use the temporary data folder, not the real user data.
-  const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(() => true, () => false);
+  const isolated = await fs.stat(path.join(userData, 'Local Storage')).then(
+    () => true,
+    () => false,
+  );
   if (!isolated) fail('The app did not use the temporary data folder.');
 
   // OrcaSlicer is the default but may not be installed here, so this check uses the built-in slicer.
@@ -131,8 +132,7 @@ async function run(): Promise<void> {
   report(
     sliced.gcodeLen > 0 && sliced.layers > 0 && sliced.noticeKind !== 'error',
     'slice',
-    `${sliced.layers} layers, ${sliced.gcodeLen} G-code bytes` +
-      (sliced.noticeText ? `, notice: ${sliced.noticeText}` : ''),
+    `${sliced.layers} layers, ${sliced.gcodeLen} G-code bytes${sliced.noticeText ? `, notice: ${sliced.noticeText}` : ''}`,
   );
 
   // 3. Move the box off the bed: the slice must stop with a clear message.
@@ -145,9 +145,7 @@ async function run(): Promise<void> {
     return ${READ_SLICE};
   })()`);
   report(
-    offBed.gcodeLen === 0 &&
-      offBed.noticeKind === 'error' &&
-      (offBed.noticeText ?? '').includes('outside the bed'),
+    offBed.gcodeLen === 0 && offBed.noticeKind === 'error' && (offBed.noticeText ?? '').includes('outside the bed'),
     'off-bed check',
     `G-code ${offBed.gcodeLen} bytes, notice: ${offBed.noticeText ?? 'none'}`,
   );

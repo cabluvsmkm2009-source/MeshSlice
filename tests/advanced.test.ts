@@ -75,8 +75,12 @@ function topTriangle(solid: import('manifold-3d').Manifold): { idx: number; poin
   let best = { idx: -1, nz: -Infinity, point: [0, 0, 0] as [number, number, number] };
   for (let t = 0; t * 9 + 8 < tris.length; t++) {
     const o = t * 9;
-    const ux = tris[o + 3] - tris[o], uy = tris[o + 4] - tris[o + 1], uz = tris[o + 5] - tris[o + 2];
-    const vx = tris[o + 6] - tris[o], vy = tris[o + 7] - tris[o + 1], vz = tris[o + 8] - tris[o + 2];
+    const ux = tris[o + 3] - tris[o],
+      uy = tris[o + 4] - tris[o + 1],
+      uz = tris[o + 5] - tris[o + 2];
+    const vx = tris[o + 6] - tris[o],
+      vy = tris[o + 7] - tris[o + 1],
+      vz = tris[o + 8] - tris[o + 2];
     const nx = uy * vz - uz * vy;
     const ny = uz * vx - ux * vz;
     const nz = ux * vy - uy * vx;
@@ -85,7 +89,11 @@ function topTriangle(solid: import('manifold-3d').Manifold): { idx: number; poin
       best = {
         idx: t,
         nz: nz / len,
-        point: [(tris[o] + tris[o + 3] + tris[o + 6]) / 3, (tris[o + 1] + tris[o + 4] + tris[o + 7]) / 3, (tris[o + 2] + tris[o + 5] + tris[o + 8]) / 3],
+        point: [
+          (tris[o] + tris[o + 3] + tris[o + 6]) / 3,
+          (tris[o + 1] + tris[o + 4] + tris[o + 7]) / 3,
+          (tris[o + 2] + tris[o + 5] + tris[o + 8]) / 3,
+        ],
       };
     }
   }
@@ -145,7 +153,12 @@ describe('direct feature additions', () => {
     const obj = () => s().objects.find((o) => o.id === id)!;
 
     const top1 = topTriangle(obj().manifold);
-    s().pickDirect(id, top1.idx, [top1.point[0] + obj().position[0], top1.point[1] + obj().position[1], top1.point[2] + obj().position[2]], false);
+    s().pickDirect(
+      id,
+      top1.idx,
+      [top1.point[0] + obj().position[0], top1.point[1] + obj().position[1], top1.point[2] + obj().position[2]],
+      false,
+    );
     s().setFaceTiltX(10);
     s().applyDirectEdit('replaceFace', 5);
     expect(s().objects[0].features?.[0].kind).toBe('replaceFace');
@@ -153,7 +166,12 @@ describe('direct feature additions', () => {
     expect(replacedVol).not.toBeCloseTo(27000, 0);
 
     const top2 = topTriangle(obj().manifold);
-    s().pickDirect(id, top2.idx, [top2.point[0] + obj().position[0], top2.point[1] + obj().position[1], top2.point[2] + obj().position[2]], false);
+    s().pickDirect(
+      id,
+      top2.idx,
+      [top2.point[0] + obj().position[0], top2.point[1] + obj().position[1], top2.point[2] + obj().position[2]],
+      false,
+    );
     s().setHoleThrough(true);
     s().applyDirectEdit('hole', 6);
     expect(s().objects[0].features?.[1].kind).toBe('hole');
@@ -368,8 +386,22 @@ describe('STEP, drawing, joints, configurations, simulation and generative', () 
 
   test('configurations capture and apply transforms', () => {
     const objects = [
-      { id: 'a', position: [1, 2, 3] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number], visible: true, color: '#fff' },
-      { id: 'b', position: [5, 5, 0] as [number, number, number], rotation: [0, 0, 20] as [number, number, number], scale: [2, 1, 1] as [number, number, number], visible: true, color: '#000' },
+      {
+        id: 'a',
+        position: [1, 2, 3] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+        visible: true,
+        color: '#fff',
+      },
+      {
+        id: 'b',
+        position: [5, 5, 0] as [number, number, number],
+        rotation: [0, 0, 20] as [number, number, number],
+        scale: [2, 1, 1] as [number, number, number],
+        visible: true,
+        color: '#000',
+      },
     ];
     const cfg = captureConfiguration('c1', 'Open', objects);
     const changed = objects.map((o) => ({ ...o, position: [99, 99, 0] as [number, number, number], visible: false }));
@@ -427,12 +459,22 @@ describe('STEP, drawing, joints, configurations, simulation and generative', () 
       featureOrigin: [0, 0, 15] as [number, number, number],
       cad: { sketch: rectangleSketch(20, 10), op: { kind: 'extrude', height: 10, twistDegrees: 0, draftAngle: 0 } },
     };
-    const text = serializeProject([obj], { ...DEFAULT_SETTINGS }, {
-      sketch: rectangleSketch(30, 30),
-      cadOp: { kind: 'revolve', angle: 180 },
-      joints: [{ id: 'j1', kind: 'distance', a: 'o1', b: 'o1', value: 5 }],
-      configurations: [{ id: 'c1', name: 'One', objects: [{ id: 'o1', position: [0, 0, 15], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, color: '#6ea8fe' }] }],
-    });
+    const text = serializeProject(
+      [obj],
+      { ...DEFAULT_SETTINGS },
+      {
+        sketch: rectangleSketch(30, 30),
+        cadOp: { kind: 'revolve', angle: 180 },
+        joints: [{ id: 'j1', kind: 'distance', a: 'o1', b: 'o1', value: 5 }],
+        configurations: [
+          {
+            id: 'c1',
+            name: 'One',
+            objects: [{ id: 'o1', position: [0, 0, 15], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, color: '#6ea8fe' }],
+          },
+        ],
+      },
+    );
     const loaded = deserializeProject(text);
     const o = loaded.objects[0];
     expect(o.uv).toBe('box');

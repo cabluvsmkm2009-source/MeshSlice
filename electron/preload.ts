@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { ExternalSliceRequest, MenuAction, MeshSliceApi, PrinterPushEvent, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
+import type {
+  ExternalSliceRequest,
+  MenuAction,
+  MeshSliceApi,
+  PrinterPushEvent,
+  SlicerDownloadProgress,
+  UpdateProgress,
+} from '../src/shared/api';
 
 // Menu picks can arrive before the page has mounted (for example right after a new window opens).
 let menuActionCb: ((action: MenuAction) => void) | null = null;
@@ -71,8 +78,7 @@ const api: MeshSliceApi = {
       ipcRenderer.removeListener('printer:push', listener);
     };
   },
-  librarySave: (name, gcode, grams, cost, protectIds) =>
-    ipcRenderer.invoke('library:save', name, gcode, grams, cost, protectIds),
+  librarySave: (name, gcode, grams, cost, protectIds) => ipcRenderer.invoke('library:save', name, gcode, grams, cost, protectIds),
   libraryList: () => ipcRenderer.invoke('library:list'),
   libraryRead: (id) => ipcRenderer.invoke('library:read', id),
   libraryDelete: (id) => ipcRenderer.invoke('library:delete', id),

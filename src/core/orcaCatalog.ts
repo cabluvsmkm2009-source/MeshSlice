@@ -39,7 +39,10 @@ export function pickablePrinters(vendor: string, index: unknown): OrcaPrinterEnt
 
 /** Search words in any order. A number must match a whole number: "ender 3" does not find Ender-5. */
 export function searchPrinters(list: OrcaPrinterEntry[], query: string, limit = 60): OrcaPrinterEntry[] {
-  const words = query.toLowerCase().split(/[\s\-_/]+/).filter(Boolean);
+  const words = query
+    .toLowerCase()
+    .split(/[\s\-_/]+/)
+    .filter(Boolean);
   if (words.length === 0) return [];
   const hits = list.filter((p) => {
     const text = `${p.vendor} ${p.name}`.toLowerCase();
@@ -90,7 +93,8 @@ export function bedOrigin(machine: OrcaProfile): [number, number] {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Limits and names that stay as the printer maker set them. */
-const PROFILE_OWNED = /^(name|from|type|instantiation|printer_model|printer_settings_id|emit_machine_limits_to_gcode|min_layer_height|max_layer_height|machine_max_.*)$/;
+const PROFILE_OWNED =
+  /^(name|from|type|instantiation|printer_model|printer_settings_id|emit_machine_limits_to_gcode|min_layer_height|max_layer_height|machine_max_.*)$/;
 
 /** A value with as many entries as the official one (one entry for each nozzle or filament). */
 function fitLength(value: unknown, official: unknown, key: string): unknown {

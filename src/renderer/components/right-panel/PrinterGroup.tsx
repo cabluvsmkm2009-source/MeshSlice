@@ -129,10 +129,16 @@ export function PrinterGroup({ active }: { active: boolean }) {
       <Num label="Bed Y" value={s.bedY} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedY: v })} />
       <Num label="Bed Z" value={s.bedZ} min={50} max={2000} step={5} unit="mm" onChange={(v) => set({ bedZ: v })} />
       <Num label="Nozzle" value={s.nozzle} min={0.1} max={2} step={0.05} unit="mm" onChange={(v) => set({ nozzle: v })} />
-      <Num label="Filament" value={s.filamentDiameter} min={1} max={3} step={0.05} unit="mm" onChange={(v) => set({ filamentDiameter: v })} />
-      <p className="muted small">
-        A preset fills in the printer and material fields. Saved presets and settings are kept between starts.
-      </p>
+      <Num
+        label="Filament"
+        value={s.filamentDiameter}
+        min={1}
+        max={3}
+        step={0.05}
+        unit="mm"
+        onChange={(v) => set({ filamentDiameter: v })}
+      />
+      <p className="muted small">A preset fills in the printer and material fields. Saved presets and settings are kept between starts.</p>
       <div className="btn-row">
         <button
           className="btn small"

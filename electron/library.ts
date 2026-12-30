@@ -4,12 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { writeErrorText, writeFileSafe } from './safe-write';
-import type {
-  LibraryFile,
-  LibraryListResult,
-  LibraryReadResult,
-  LibrarySaveResult,
-} from '../src/shared/api';
+import type { LibraryFile, LibraryListResult, LibraryReadResult, LibrarySaveResult } from '../src/shared/api';
 
 export const MAX_LIBRARY_FILES = 200;
 /** Largest G-code file kept in the library, in characters. */

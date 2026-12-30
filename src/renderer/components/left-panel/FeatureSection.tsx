@@ -51,12 +51,7 @@ export function FeatureSection() {
               </>
             ) : f.kind === 'replaceFace' ? (
               <>
-                <NumField
-                  value={f.amount}
-                  step={0.5}
-                  title="Offset in mm"
-                  onChange={(v) => updateDirectFeature(selected.id, f.id, v)}
-                />
+                <NumField value={f.amount} step={0.5} title="Offset in mm" onChange={(v) => updateDirectFeature(selected.id, f.id, v)} />
                 <NumField
                   value={f.tiltX}
                   step={1}
@@ -119,7 +114,8 @@ export function FeatureSection() {
         );
       })}
       <p className="muted small">
-        Change a value to rebuild the model from its base shape. Two or more steps replay in order. A change that would split the model apart is refused. Move, turn, size and pattern tools keep this list. Other shape edits clear it.
+        Change a value to rebuild the model from its base shape. Two or more steps replay in order. A change that would split the model
+        apart is refused. Move, turn, size and pattern tools keep this list. Other shape edits clear it.
       </p>
     </section>
   );

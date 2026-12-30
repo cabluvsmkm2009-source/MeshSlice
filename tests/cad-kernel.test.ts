@@ -24,7 +24,15 @@ const build = (features: CadFeature[]) => meshPart(buildPart(features));
 const valid = (features: CadFeature[]) => new (rc.getOC().BRepCheck_Analyzer)(buildPart(features).shape.wrapped).IsValid();
 
 function solid(id: string, sketch: Sketch, patch: Partial<FeatureOf<'solid'>> = {}): FeatureOf<'solid'> {
-  return { id, kind: 'solid', sketch, op: { ...defaultCadOperation('extrude'), height: 10 } as never, plane: { base: 'XY', offset: 0 }, mode: 'add', ...patch };
+  return {
+    id,
+    kind: 'solid',
+    sketch,
+    op: { ...defaultCadOperation('extrude'), height: 10 } as never,
+    plane: { base: 'XY', offset: 0 },
+    mode: 'add',
+    ...patch,
+  };
 }
 
 function box(m: PartMesh): [Vec3, Vec3] {
@@ -133,7 +141,7 @@ describe('CAD engine', () => {
     const op = (o: object) => solid('f1', rect, { op: o as never });
     const draft = build([op({ kind: 'extrude', height: 10, twistDegrees: 0, draftAngle: 45 })]);
     // A truncated pyramid from 40x30 to 20x10.
-    expect(draft.volume).toBeCloseTo((10 / 3) * (1200 + 200 + Math.sqrt(1200 * 200)) , -3);
+    expect(draft.volume).toBeCloseTo((10 / 3) * (1200 + 200 + Math.sqrt(1200 * 200)), -3);
     expect(box(draft)[1][0]).toBeCloseTo(20, 3);
     expect(build([op({ kind: 'extrude', height: 10, twistDegrees: 45, draftAngle: 0 })]).volume / 12000).toBeCloseTo(1, 2);
     const ring = circleSketch(5);
@@ -144,7 +152,9 @@ describe('CAD engine', () => {
     const bend = build([solid('f1', ring, { op: { ...defaultCadOperation('sweep'), path: 'arc', radius: 20, angle: 90 } as never })]);
     expect(bend.volume).toBeCloseTo((2 * Math.PI ** 2 * 20 * 25) / 4, 2);
     const small = circleSketch(2);
-    const spring = build([solid('f1', small, { op: { ...defaultCadOperation('sweep'), path: 'helix', radius: 15, length: 30, turns: 3 } as never })]);
+    const spring = build([
+      solid('f1', small, { op: { ...defaultCadOperation('sweep'), path: 'helix', radius: 15, length: 30, turns: 3 } as never }),
+    ]);
     const wire = 3 * Math.hypot(2 * Math.PI * 15, 10);
     expect(spring.volume / (Math.PI * 4 * wire)).toBeCloseTo(1, 1);
     const loft = build([op({ kind: 'loft', height: 20, midScale: 1, topScale: 0.5, twistDegrees: 0, sections: 2 })]);
@@ -164,7 +174,11 @@ describe('CAD engine', () => {
   test('cuts into a face, cuts through, and keeps the overlap', () => {
     const base = solid('f1', rectangleSketch(40, 30));
     const face = faceRef(topFace(build([base]), 10));
-    const pocket = solid('f2', rectangleSketch(10, 10), { plane: { on: face }, mode: 'cut', op: { ...defaultCadOperation('extrude'), height: 3 } as never });
+    const pocket = solid('f2', rectangleSketch(10, 10), {
+      plane: { on: face },
+      mode: 'cut',
+      op: { ...defaultCadOperation('extrude'), height: 3 } as never,
+    });
     expect(build([base, pocket]).volume).toBeCloseTo(12000 - 300, 3);
     expect(build([base, { ...pocket, through: true }]).volume).toBeCloseTo(12000 - 1000, 3);
     expect(build([base, { ...pocket, mode: 'add' }]).volume).toBeCloseTo(12300, 3);
@@ -192,7 +206,11 @@ describe('CAD engine', () => {
     expect(valid(changed)).toBe(true);
     expect(box(before)[1][0]).toBeCloseTo(50, 4);
     expect(box(after)[1][0]).toBeCloseTo(70, 4);
-    const kinds = (m: PartMesh) => m.faces.map((f) => f.type).sort().join();
+    const kinds = (m: PartMesh) =>
+      m.faces
+        .map((f) => f.type)
+        .sort()
+        .join();
     expect(kinds(after)).toBe(kinds(before));
     // The holes start on the higher face now, and the rounded corners moved with the longer leg.
     const spots = after.faces.filter((f) => f.type === 'CYLINDRE').map((f) => f.at);

@@ -106,7 +106,8 @@ export async function ftpsUpload(opts: FtpsOptions, remotePath: string, data: Bu
     // A cut-off file could still print half a part, so compare the size when the printer can tell it.
     ctrl.write(`SIZE ${remotePath}\r\n`);
     const size = await reply();
-    if (size.code === 213 && Number(size.text.slice(4)) !== data.length) throw new Error('The printer stored only part of the file. Try again.');
+    if (size.code === 213 && Number(size.text.slice(4)) !== data.length)
+      throw new Error('The printer stored only part of the file. Try again.');
     ctrl.write('QUIT\r\n');
   } finally {
     ctrl.on('error', () => undefined);

@@ -43,7 +43,7 @@ const GLYPH_SRC: Record<string, string> = {
   '.': '2,0.3 2,0.9',
   ',': '2,0.6 1.6,-0.6',
   '-': '0.8,3 3.2,3',
-  '_': '0,-0.6 4,-0.6',
+  _: '0,-0.6 4,-0.6',
   '!': '2,6 2,2|2,0.3 2,0.9',
   '?': '0,5 1,6 3,6 4,5 4,4 2,3 2,2|2,0.3 2,0.9',
   ':': '2,1.4 2,2|2,4 2,4.6',
@@ -93,7 +93,9 @@ export function textToManifold(text: string, opts: TextOptions): Manifold {
   const { height, depth } = opts;
   if (!Number.isFinite(height) || height <= 0) throw new Error('Text height must be greater than zero.');
   if (!Number.isFinite(depth) || depth <= 0) throw new Error('Text depth must be greater than zero.');
-  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const lines = String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n');
   const joined = lines.join('').trim();
   if (!joined) throw new Error('Enter some text first.');
   if (joined.length > 300) throw new Error('The text is too long. Use 300 characters or fewer.');
@@ -115,8 +117,8 @@ export function textToManifold(text: string, opts: TextOptions): Manifold {
   const advance = 5.2; // 4 units glyph width + 1.2 units gap
   const lineStep = 8; // 6 units glyph height + 2 units gap
 
-  const lineWidths = lines.map((line) =>
-    [...line.toUpperCase()].reduce((w, ch) => w + (ch === ' ' ? 3.4 : advance), 0) - (line.trim() ? 1.2 : 0),
+  const lineWidths = lines.map(
+    (line) => [...line.toUpperCase()].reduce((w, ch) => w + (ch === ' ' ? 3.4 : advance), 0) - (line.trim() ? 1.2 : 0),
   );
   const totalWidth = Math.max(0, ...lineWidths);
   const boxes: Manifold[] = [];

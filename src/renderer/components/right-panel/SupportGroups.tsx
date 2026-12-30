@@ -56,13 +56,16 @@ export function SupportGroup({ active }: { active: boolean }) {
           }
         }}
       />
-      <Select<SupportStyle>
-        label="Style"
-        value={s.supportStyle}
-        options={SUPPORT_STYLES}
-        onChange={(v) => set({ supportStyle: v })}
+      <Select<SupportStyle> label="Style" value={s.supportStyle} options={SUPPORT_STYLES} onChange={(v) => set({ supportStyle: v })} />
+      <Num
+        label="Overhang angle"
+        value={s.supportOverhangAngle}
+        min={5}
+        max={85}
+        step={5}
+        unit="°"
+        onChange={(v) => set({ supportOverhangAngle: v })}
       />
-      <Num label="Overhang angle" value={s.supportOverhangAngle} min={5} max={85} step={5} unit="°" onChange={(v) => set({ supportOverhangAngle: v })} />
       <Select<SupportPlacement>
         label="Placement"
         value={s.supportPlacement}
@@ -71,7 +74,14 @@ export function SupportGroup({ active }: { active: boolean }) {
       />
       <Num label="Density" value={s.supportDensity} min={5} max={100} step={5} unit="%" onChange={(v) => set({ supportDensity: v })} />
       <Num label="Wall gap" value={s.supportGap} min={0} max={5} step={0.1} unit="mm" onChange={(v) => set({ supportGap: v })} />
-      <Num label="Top layers" value={s.supportInterfaceLayers} min={0} max={10} step={1} onChange={(v) => set({ supportInterfaceLayers: v })} />
+      <Num
+        label="Top layers"
+        value={s.supportInterfaceLayers}
+        min={0}
+        max={10}
+        step={1}
+        onChange={(v) => set({ supportInterfaceLayers: v })}
+      />
       <Select<SupportInterfacePattern>
         label="Interface pattern"
         value={s.supportInterfacePattern}
@@ -83,17 +93,24 @@ export function SupportGroup({ active }: { active: boolean }) {
       {s.raft && (
         <>
           <Num label="Raft layers" value={s.raftLayers} min={2} max={10} step={1} onChange={(v) => set({ raftLayers: v })} />
-          <Num label="Raft expansion" value={s.raftExpansion} min={0} max={20} step={0.5} unit="mm" onChange={(v) => set({ raftExpansion: v })} />
+          <Num
+            label="Raft expansion"
+            value={s.raftExpansion}
+            min={0}
+            max={20}
+            step={0.5}
+            unit="mm"
+            onChange={(v) => set({ raftExpansion: v })}
+          />
         </>
       )}
       <p className="muted small">
-        Support grows up to overhangs that are flatter than the overhang angle. <strong>Normal</strong> prints one
-        direction per layer; <strong>Grid</strong> prints two crossing directions; <strong>Snug</strong> adds a wall
-        around the support region; <strong>Organic</strong> prints thin round tree branches that merge into trunks;{' '}
-        <strong>Tree</strong> adds one outline with a coarse branch lattice; <strong>Hybrid</strong> combines tree walls
-        with grid fill. Placement <strong>Build plate only</strong> stops support columns standing on the model.
-        Paint the support brushes to enforce or block support on a model. Top layers print with the interface pattern
-        (rectilinear, concentric or grid) and sit one layer below the overhang. Raft prints dense base layers under the
+        Support grows up to overhangs that are flatter than the overhang angle. <strong>Normal</strong> prints one direction per layer;{' '}
+        <strong>Grid</strong> prints two crossing directions; <strong>Snug</strong> adds a wall around the support region;{' '}
+        <strong>Organic</strong> prints thin round tree branches that merge into trunks; <strong>Tree</strong> adds one outline with a
+        coarse branch lattice; <strong>Hybrid</strong> combines tree walls with grid fill. Placement <strong>Build plate only</strong> stops
+        support columns standing on the model. Paint the support brushes to enforce or block support on a model. Top layers print with the
+        interface pattern (rectilinear, concentric or grid) and sit one layer below the overhang. Raft prints dense base layers under the
         whole plate; it replaces skirt and brim.
       </p>
     </Group>
@@ -107,11 +124,7 @@ export function AdhesionGroup({ active }: { active: boolean }) {
     <Group title="Adhesion" active={active}>
       <div className="seg">
         {ADHESION.map((a) => (
-          <button
-            key={a.id}
-            className={`seg-btn ${s.adhesion === a.id ? 'active' : ''}`}
-            onClick={() => set({ adhesion: a.id })}
-          >
+          <button key={a.id} className={`seg-btn ${s.adhesion === a.id ? 'active' : ''}`} onClick={() => set({ adhesion: a.id })}>
             {a.label}
           </button>
         ))}
@@ -119,7 +132,15 @@ export function AdhesionGroup({ active }: { active: boolean }) {
       {s.adhesion === 'skirt' && (
         <>
           <Num label="Skirt loops" value={s.skirtLoops} min={0} max={10} step={1} onChange={(v) => set({ skirtLoops: v })} />
-          <Num label="Skirt gap" value={s.skirtDistance} min={0.5} max={40} step={0.5} unit="mm" onChange={(v) => set({ skirtDistance: v })} />
+          <Num
+            label="Skirt gap"
+            value={s.skirtDistance}
+            min={0.5}
+            max={40}
+            step={0.5}
+            unit="mm"
+            onChange={(v) => set({ skirtDistance: v })}
+          />
         </>
       )}
       {s.adhesion === 'brim' && (

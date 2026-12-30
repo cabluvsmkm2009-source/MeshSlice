@@ -4,9 +4,7 @@ import type { CadBuildResult, CadExportItem, CadExportResult, CadImportResult } 
 import type { CadFeature, PartMesh } from '../src/core/cadPart';
 
 export type CadJob =
-  | { op: 'build'; features: CadFeature[] }
-  | { op: 'import'; data: Uint8Array }
-  | { op: 'export'; items: CadExportItem[] };
+  { op: 'build'; features: CadFeature[] } | { op: 'import'; data: Uint8Array } | { op: 'export'; items: CadExportItem[] };
 
 interface Answer {
   value?: unknown;

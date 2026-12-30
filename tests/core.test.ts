@@ -21,8 +21,15 @@ function cube(size: [number, number, number], at: [number, number, number]) {
 }
 
 function extrusionBounds(gcode: string) {
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  let x = 0, y = 0, z = 0;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
+  let x = 0,
+    y = 0,
+    z = 0;
   let inLayers = false;
   for (const line of gcode.split('\n')) {
     // Start G-code (the prime line) comes before the first layer marker and is not part of the model.
@@ -37,9 +44,12 @@ function extrusionBounds(gcode: string) {
       if (p[0] === 'E') eVal = v;
     }
     if (!line.startsWith('G1 ') || eVal <= 0) continue;
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
   }
   return { minX, maxX, minY, maxY, minZ, maxZ };
 }
@@ -59,15 +69,30 @@ describe('layer plan', () => {
 
 describe('scanline infill', () => {
   test('fills a square with even-odd spacing', () => {
-    const square: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    const square: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ];
     const segs = scanlineSegments([square], 9, 0);
     expect(segs.length).toBe(1);
     expect(segs[0][0][0]).toBeCloseTo(0, 3);
     expect(segs[0][1][0]).toBeCloseTo(10, 3);
   });
   test('respects holes', () => {
-    const outer: [number, number][] = [[0, 0], [20, 0], [20, 20], [0, 20]];
-    const hole: [number, number][] = [[6, 0], [6, 20], [14, 20], [14, 0]];
+    const outer: [number, number][] = [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+      [0, 20],
+    ];
+    const hole: [number, number][] = [
+      [6, 0],
+      [6, 20],
+      [14, 20],
+      [14, 0],
+    ];
     const segs = scanlineSegments([outer, hole], 10, 0);
     expect(segs.length).toBeGreaterThan(0);
     for (const [[x0], [x1]] of segs) {
@@ -120,7 +145,18 @@ describe('built-in slicer', () => {
   });
 
   test('all infill patterns run', () => {
-    for (const pattern of ['grid', 'lines', 'triangles', 'trihexagon', 'honeycomb', 'gyroid', 'cubic', 'adaptivecubic', 'concentric', 'lightning'] as const) {
+    for (const pattern of [
+      'grid',
+      'lines',
+      'triangles',
+      'trihexagon',
+      'honeycomb',
+      'gyroid',
+      'cubic',
+      'adaptivecubic',
+      'concentric',
+      'lightning',
+    ] as const) {
       const res = slice([makeObj()], { ...settings, infillPattern: pattern });
       expect(res.gcode).toContain(';TYPE:Infill');
       expect(res.gcode.includes('NaN')).toBe(false);
@@ -327,7 +363,14 @@ describe('STL round trip', () => {
 describe('cross-section polygon export', () => {
   test('returns polygons and frees the wasm side vectors', () => {
     const { CrossSection } = getKernel();
-    const cs = new CrossSection([[[0, 0], [10, 0], [10, 10], [0, 10]]]);
+    const cs = new CrossSection([
+      [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 10],
+      ],
+    ]);
     const proto = Object.getPrototypeOf(cs);
     const orig = proto._ToPolygons;
     const seen: { isDeleted(): boolean }[] = [];

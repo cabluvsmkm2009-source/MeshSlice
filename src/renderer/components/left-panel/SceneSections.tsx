@@ -145,15 +145,14 @@ export function SelectionSection({ active }: { active: boolean }) {
       </div>
       {!multi && (
         <p className="muted small">
-          Select two or more objects on the plate to duplicate, delete, align or space them. Use the Move, Rotate and Scale buttons in the top left corner of the view to move, turn or resize a model.
+          Select two or more objects on the plate to duplicate, delete, align or space them. Use the Move, Rotate and Scale buttons in the
+          top left corner of the view to move, turn or resize a model.
         </p>
       )}
       {multi && (
         <>
           <div className="row-label">Selection ({selectedIds.length})</div>
-          <p className="muted small">
-            Drag the gizmo to move all selected objects. In Rotate mode they turn around the first one.
-          </p>
+          <p className="muted small">Drag the gizmo to move all selected objects. In Rotate mode they turn around the first one.</p>
           <div className="btn-row">
             <button className="btn" disabled={toolActive} onClick={() => duplicateMany(selectedIds)}>
               Duplicate

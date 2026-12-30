@@ -177,7 +177,10 @@ export function rasterizeToMask(polys: Pt[][], grid: MaskGrid, bits: Uint8Array)
 }
 
 function safeFileName(name: string): string {
-  const base = name.trim().replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '');
+  const base = name
+    .trim()
+    .replace(/[^\w.-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
   return base || 'plate';
 }
 
@@ -191,19 +194,21 @@ export function sliceResin(objects: SliceObject[], settings: PrintSettings, bloc
   const bases = objects.filter((o) => !o.negative && !o.modifier && o.manifold && !o.manifold.isEmpty());
   if (bases.length === 0) throw new Error('Nothing to slice: the plate is empty.');
   const negatives = objects.filter((o) => o.negative && o.manifold && !o.manifold.isEmpty());
-  const work = bases.map((base) => {
-    let shape = base.manifold;
-    let owned = false;
-    for (const neg of negatives) {
-      if (neg.hostId && neg.hostId !== base.id) continue;
-      if (shape.isEmpty()) break;
-      const cut = shape.subtract(neg.manifold);
-      if (owned) shape.delete();
-      shape = cut;
-      owned = true;
-    }
-    return { id: base.id, shape, owned };
-  }).filter((w) => !w.shape.isEmpty());
+  const work = bases
+    .map((base) => {
+      let shape = base.manifold;
+      let owned = false;
+      for (const neg of negatives) {
+        if (neg.hostId && neg.hostId !== base.id) continue;
+        if (shape.isEmpty()) break;
+        const cut = shape.subtract(neg.manifold);
+        if (owned) shape.delete();
+        shape = cut;
+        owned = true;
+      }
+      return { id: base.id, shape, owned };
+    })
+    .filter((w) => !w.shape.isEmpty());
   if (work.length === 0) throw new Error('Nothing to slice: the negative parts removed all models.');
   try {
     const maxZ = Math.max(...work.map((w) => w.shape.boundingBox().max[2]));

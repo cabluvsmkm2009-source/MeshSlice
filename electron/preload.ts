@@ -68,6 +68,17 @@ const api: MeshSliceApi = {
       ipcRenderer.removeListener('failure:progress', listener);
     };
   },
+  pictureModel: () => ipcRenderer.invoke('picture:model'),
+  pictureModelDownload: () => ipcRenderer.invoke('picture:download'),
+  pictureModelDelete: () => ipcRenderer.invoke('picture:delete'),
+  onPictureModelProgress: (cb) => {
+    const listener = (_e: unknown, part: number) => cb(part);
+    ipcRenderer.on('picture:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('picture:progress', listener);
+    };
+  },
+  pictureRead: (dataUrl) => ipcRenderer.invoke('picture:read', dataUrl),
   alertsInfo: () => ipcRenderer.invoke('alerts:info'),
   alertsSet: (patch) => ipcRenderer.invoke('alerts:set', patch),
   alertsTest: () => ipcRenderer.invoke('alerts:test'),

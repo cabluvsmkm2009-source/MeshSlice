@@ -39,6 +39,8 @@ MeshSlice Studio is MIT licensed; see [LICENSE](LICENSE). It is built with Elect
 - [Manifold](https://github.com/elalish/manifold): solid geometry
 - [OpenCascade](https://github.com/Open-Cascade-SAS/OCCT) 8 (LGPL-2.1) through [replicad](https://github.com/sgenoud/replicad) (MIT): CAD parts
 - [occt-import-js](https://github.com/kovacsv/occt-import-js) 0.0.23 with OpenCascade (LGPL-2.1): STEP import
-- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT): the camera check for failed prints
+- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT): the camera check for failed prints, and reading the picture in Fix this print
 
 Their license files are in the `dist` folder next to the `.wasm` files. OrcaSlicer, PrusaSlicer and the [Obico](https://github.com/TheSpaghettiDetective/obico-server) detection model are AGPL-3.0. They are not part of MeshSlice Studio and are downloaded unchanged from their own projects when you ask for them.
+
+The numbers in `src/core/pictureModel.ts` were learned from the [pictures of failed prints](https://huggingface.co/datasets/DasKunststoffZentrumSKZ/Errors_Additive_Manufacturing_Plattform_Cam) by Das Kunststoff-Zentrum SKZ. That one file is licensed CC BY-SA 4.0, like the pictures. The image model it works with is [CLIP](https://github.com/openai/CLIP) by OpenAI, downloaded when you ask for it.

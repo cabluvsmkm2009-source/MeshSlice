@@ -216,6 +216,8 @@ Keys are kept in the keychain of your system, not in the project.
 
 **Fix this print** keeps the settings and a camera picture of a failed print, suggests one or two changes, and slices again with them.
 
+Say what the picture shows, or download the image model once (89 MB) and click **Read the picture**. The picture stays on your computer. The app knows two problems: loose filament (spaghetti), and gaps or thin lines from too little filament. In pictures of failed prints that it had not seen before, it named the right one of the two in about 9 of 10. All of those pictures came from the camera of one printer, so it can be wrong more often on yours. Change the answer if you see something else.
+
 ## Print farm and queue
 
 **Farm…** has a section for the printers, the queue, the saved G-code files, the spools, the history, statistics and the phone.

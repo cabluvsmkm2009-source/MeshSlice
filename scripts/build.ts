@@ -39,6 +39,13 @@ async function buildElectron(): Promise<void> {
     // The runtime reads import.meta.url only to find files it gets from wasmPaths here.
     logOverride: { 'empty-import-meta': 'silent' },
   });
+  await esbuild({
+    ...common,
+    entryPoints: [path.join(root, 'electron/picture-worker.ts')],
+    outfile: path.join(root, 'dist-electron/picture-worker.cjs'),
+    // The runtime reads import.meta.url only to find files it gets from wasmPaths here.
+    logOverride: { 'empty-import-meta': 'silent' },
+  });
   await buildCadWorker(root, path.join(root, 'dist-electron/cad-worker.cjs'));
   // App icon: the main process and the Linux window use this PNG.
   await fsp.copyFile(path.join(root, 'build/icon.png'), path.join(root, 'dist-electron/icon.png'));

@@ -582,6 +582,43 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     JSON.stringify(plates),
   );
 
+  const picture = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    canvas.getContext('2d').fillRect(0, 0, 320, 180);
+    const saved = await st().savePrintOutcome({ printerName: 'Shop', fileName: 'thin.gcode', state: 'failed', failureHeight: 12, failureLayer: 60,
+      totalLayers: 150, gcode: 'G28', settings: st().settings, spoolId: '', webcamFrame: canvas.toDataURL('image/jpeg'), obicoAlert: false, notes: '' });
+    window.__t.click('Checks', document.querySelector('.topbar'));
+    await wait();
+    [...document.querySelectorAll('.review-panel .modal-tab')].pop().click();
+    await wait(400);
+    const box = document.querySelector('.picture-problem');
+    const buttons = [...box.querySelectorAll('button')].map((b) => b.textContent);
+    const pick = box.querySelector('select');
+    pick.value = 'thin';
+    pick.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait();
+    const fixes = [...document.querySelectorAll('.outcome-card .preflight-head strong')].map((e) => e.textContent);
+    box.scrollIntoView({ block: 'center' });
+    const r = box.getBoundingClientRect(), panel = document.querySelector('.review-panel').getBoundingClientRect();
+    const fits = r.left >= panel.left && r.right <= panel.right + 1 && box.scrollWidth <= box.clientWidth + 1;
+    return { id: saved.id, buttons, fixes, fits };
+  })()`);
+  await shot('05-picture-problem.png');
+  await evaluate(`(async () => {
+    await window.__store.getState().deletePrintOutcome('${picture.id}');
+    [...document.querySelectorAll('.review-panel .modal-tab')][0].click();
+    await new Promise((r) => setTimeout(r, 100));
+    window.__t.click('Checks', document.querySelector('.topbar'));
+  })()`);
+  check(
+    picture.buttons.join() === 'Download the image model (89 MB)' && picture.fixes[0] === 'Print hotter and slower' && picture.fits,
+    'Fix this print follows what the picture shows',
+    JSON.stringify(picture),
+  );
   await evaluate(`window.__t.click('Preferences')`);
   const layout = await evaluate<any>(`(async () => {
     const st = () => window.__store.getState();

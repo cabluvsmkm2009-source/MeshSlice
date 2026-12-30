@@ -1,5 +1,5 @@
 // Fix this print: turn a saved print outcome into one or two concrete settings fixes.
-import type { PrintOutcome } from '../shared/api';
+import type { PictureProblem, PrintOutcome } from '../shared/api';
 import type { PrintSettings } from './types';
 
 export interface PrintFix {
@@ -10,6 +10,9 @@ export interface PrintFix {
   patch: Partial<PrintSettings>;
 }
 
+/** Raise the nozzle temperature for more flow up to here, in °C. Hotter can damage a nozzle with a PTFE liner. */
+const HOTTEST = 240;
+
 function firstLayerZone(outcome: PrintOutcome, s: PrintSettings): boolean {
   if (outcome.failureHeight === null) return false;
   const first = Math.max(0.02, Math.min(s.firstLayerHeight, 2));
@@ -18,9 +21,9 @@ function firstLayerZone(outcome: PrintOutcome, s: PrintSettings): boolean {
 
 /**
  * Suggest up to two concrete fixes for a failed print. The rules use the failure height,
- * the saved settings, the linked spool and Obico alerts.
+ * the saved settings, the linked spool and Obico alerts. A problem seen in the camera picture comes first.
  */
-export function suggestPrintFixes(outcome: PrintOutcome): PrintFix[] {
+export function suggestPrintFixes(outcome: PrintOutcome, seen: PictureProblem | null = null): PrintFix[] {
   const s = outcome.settings;
   if (!s) {
     return [
@@ -38,6 +41,36 @@ export function suggestPrintFixes(outcome: PrintOutcome): PrintFix[] {
   };
   const low = firstLayerZone(outcome, s);
   const height = outcome.failureHeight;
+
+  if (seen === 'thin') {
+    add({
+      id: 'more-filament',
+      title: 'Print hotter and slower',
+      detail:
+        'Gaps and thin lines mean that too little filament comes out. A hotter nozzle and slower lines let more through. Also check for a clogged nozzle and a spool that does not turn freely.',
+      patch: {
+        nozzleTemp: Math.min(Math.max(s.nozzleTemp, HOTTEST), s.nozzleTemp + 10),
+        wallSpeed: Math.max(15, Math.round(s.wallSpeed * 0.75)),
+        infillSpeed: Math.max(20, Math.round(s.infillSpeed * 0.75)),
+        solidSpeed: Math.max(15, Math.round(s.solidSpeed * 0.75)),
+      },
+    });
+    add({
+      id: 'flow',
+      title: 'Raise the flow by 5%',
+      detail: `The flow is ${s.flow}%. Try this when the nozzle is clean and the gaps stay.`,
+      patch: { flow: Math.min(Math.max(s.flow, 120), s.flow + 5) },
+    });
+  }
+
+  if (seen === 'spaghetti') {
+    add({
+      id: 'first-layer',
+      title: 'Add a brim and slow the first layer',
+      detail: 'Loose filament mostly means that the part came off the bed. A wider brim and a slower first layer hold it down.',
+      patch: { adhesion: 'brim', brimWidth: Math.max(5, s.brimWidth), firstLayerSpeed: Math.min(s.firstLayerSpeed, 15) },
+    });
+  }
 
   if (low || (height === null && s.adhesion !== 'brim')) {
     add({

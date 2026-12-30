@@ -3,6 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { deleteOutcome, listOutcomes, saveOutcome } from '../electron/outcomes';
+import { PictureReader } from '../electron/picture-reader';
+import { PICTURE_WEIGHTS } from '../src/core/pictureModel';
+import { judgePicture } from '../src/core/pictureProblem';
 import { suggestPrintFixes } from '../src/core/printOutcome';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 import { useStore } from '../src/renderer/store';
@@ -37,6 +40,48 @@ function outcome(over: Partial<PrintOutcome> = {}): PrintOutcome {
     ...over,
   };
 }
+
+describe('the problem in the camera picture', () => {
+  test('loose filament asks for a brim first, too little filament for heat and flow', () => {
+    const o = outcome({ settings: { ...DEFAULT_SETTINGS, nozzleTemp: 235, flow: 100, wallSpeed: 60 } });
+    expect(suggestPrintFixes(o, 'spaghetti')[0].id).toBe('first-layer');
+    const thin = suggestPrintFixes(o, 'thin');
+    expect(thin.map((f) => f.id)).toEqual(['more-filament', 'flow']);
+    expect(thin[0].patch).toMatchObject({ nozzleTemp: 240, wallSpeed: 45 });
+    expect(thin[1].patch).toEqual({ flow: 105 });
+  });
+
+  test('a nozzle that is already hot is never set cooler or hotter by the fix', () => {
+    const o = outcome({ settings: { ...DEFAULT_SETTINGS, nozzleTemp: 260 } });
+    expect(suggestPrintFixes(o, 'thin')[0].patch.nozzleTemp).toBe(260);
+  });
+
+  test('the answer follows the strongest piece and does not depend on its length', () => {
+    const toward = PICTURE_WEIGHTS.map((w) => w);
+    const away = PICTURE_WEIGHTS.map((w) => -w);
+    expect(judgePicture([toward, toward])).toEqual({ problem: 'spaghetti', sure: true });
+    expect(judgePicture([away])).toEqual({ problem: 'thin', sure: true });
+    expect(judgePicture([toward.map((v) => v * 9)])).toEqual(judgePicture([toward]));
+    expect(judgePicture([])).toBeNull();
+    expect(judgePicture([[1, 2, 3]])).toBeNull();
+    expect(judgePicture([PICTURE_WEIGHTS.map(() => 0)])).toBeNull();
+  });
+
+  test('reading needs the model and a picture, and a wrong download is thrown away', async () => {
+    const dir = await tempDir();
+    const reader = new PictureReader(
+      { folder: dir, worker: '', wasmDir: '', pieces: () => null },
+      { url: 'https://example.com/m', file: 'm.onnx', size: 3, sha256: '00' },
+      (async () => new Response('abc')) as unknown as typeof fetch,
+    );
+    expect(await reader.read(null)).toEqual({ ok: false, error: 'There is no picture to read.' });
+    expect((await reader.read('data:image/png;base64,AAAA')).error).toBe('Download the image model first.');
+    const res = await reader.download(() => undefined);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('The image model was not installed.');
+    expect(await fs.readdir(dir)).toEqual([]);
+  });
+});
 
 describe('saved print outcomes', () => {
   test('an outcome keeps exact G-code, settings, layer, spool, frame and notes', async () => {

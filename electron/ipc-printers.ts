@@ -13,6 +13,7 @@ import type {
   PhoneSync,
   FailureCheckResult,
   FailureModelInfo,
+  PictureReadResult,
   PrinterSecrets,
   PrinterStatus,
   PrinterTestResult,
@@ -31,6 +32,7 @@ import {
 } from './printer';
 import { setBambuHost, syncBambuPrinters } from './bambu';
 import { FailureDetector } from './failure-detect';
+import { PictureReader } from './picture-reader';
 import { PhoneAlerts } from './alerts';
 import { PhoneServer } from './phone';
 import { PrinterPushHub } from './printer-push';
@@ -122,6 +124,35 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
   );
   ipcMain.handle('failure:delete', async (): Promise<void> => failures.remove());
   app.on('before-quit', () => failures.stop());
+
+  // ---- Fix this print: the problem in a saved camera picture ----
+
+  const pictures = new PictureReader({
+    folder: path.join(app.getPath('userData'), 'models'),
+    worker: path.join(__dirname, 'picture-worker.cjs'),
+    wasmDir: path.join(__dirname, '..', 'dist'),
+    pieces: (image, columns, rows, size) => {
+      const img = nativeImage.createFromBuffer(image);
+      const width = Math.floor(img.getSize().width / columns);
+      const height = Math.floor(img.getSize().height / rows);
+      if (width < 1 || height < 1) return null;
+      return Array.from({ length: columns * rows }, (_, i) => {
+        const piece = img.crop({ x: (i % columns) * width, y: Math.floor(i / columns) * height, width, height });
+        return new Uint8Array(piece.resize({ width: size, height: size, quality: 'good' }).toBitmap());
+      });
+    },
+  });
+  ipcMain.handle('picture:model', async (): Promise<FailureModelInfo> => pictures.info());
+  ipcMain.handle(
+    'picture:download',
+    async (e): Promise<PrinterActionResult> =>
+      pictures.download((part) => {
+        if (!e.sender.isDestroyed()) e.sender.send('picture:progress', part);
+      }),
+  );
+  ipcMain.handle('picture:delete', async (): Promise<void> => pictures.remove());
+  ipcMain.handle('picture:read', async (_e, dataUrl: unknown): Promise<PictureReadResult> => pictures.read(dataUrl));
+  app.on('before-quit', () => pictures.stop());
 
   // ---- Phone view on the local network ----
 

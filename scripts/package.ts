@@ -3,7 +3,7 @@
 // Uses the official Electron archive for each target. Also makes a Windows installer (NSIS)
 // and a Linux installer (.run). Options: --only <id,id> makes only those targets, --out <folder> writes
 // them somewhere other than release/, --no-build packages the files that are already built. Developer signing is optional: see sign-mac.ts and sign-windows.ts.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -13,6 +13,7 @@ import './build';
 import { macSigning, notarizeApp, signAndNotarizeDmg, signMacApp } from './sign-mac';
 import { signWindowsFile, signingEnabled } from './sign-windows';
 import { buildReleaseManifest } from './release-manifest';
+import { checkedDownload, ChecksumError } from './checked-download';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(await fsp.readFile(path.join(root, 'package.json'), 'utf8')) as {
@@ -23,6 +24,10 @@ const electronPkg = JSON.parse(
   await fsp.readFile(path.join(root, 'node_modules/electron/package.json'), 'utf8'),
 ) as { version: string };
 const electronVersion = electronPkg.version;
+// Electron's own list. It comes with the npm package, which bun.lock pins by its hash.
+const electronChecksums = JSON.parse(
+  await fsp.readFile(path.join(root, 'node_modules/electron/checksums.json'), 'utf8'),
+) as Record<string, string>;
 const option = (flag: string): string => {
   const at = process.argv.indexOf(flag);
   return at >= 0 ? (process.argv[at + 1] ?? '') : '';
@@ -97,21 +102,9 @@ function hasCommand(name: string): boolean {
   return spawnSync('which', [name], { stdio: 'ignore' }).status === 0;
 }
 
-async function download(zipName: string): Promise<string> {
-  const dest = path.join(cacheDir, zipName);
-  if (fs.existsSync(dest)) return dest;
+function download(zipName: string): Promise<string> {
   const url = `https://github.com/electron/electron/releases/download/v${electronVersion}/${zipName}`;
-  console.log(`Downloading ${url}`);
-  await fsp.mkdir(cacheDir, { recursive: true });
-  const tmp = `${dest}.part`;
-  // curl retries the transfer, which is more stable than one fetch on a weak link.
-  const args = ['-L', '--fail', '--silent', '--show-error', '--retry', '5', '--retry-all-errors', '-C', '-', '-o', tmp, url];
-  const code = await new Promise<number | null>((resolve, reject) => {
-    spawn('curl', args, { stdio: 'inherit' }).once('error', reject).once('close', resolve);
-  });
-  if (code !== 0) throw new Error(`Download of ${zipName} failed (exit ${code ?? '?'})`);
-  await fsp.rename(tmp, dest);
-  return dest;
+  return checkedDownload(url, path.join(cacheDir, zipName), electronChecksums[zipName]);
 }
 
 function archiveBase(id: string): string {
@@ -175,6 +168,8 @@ async function makeLinuxInstaller(tarPath: string, outRun: string): Promise<void
 }
 
 const NSIS_VERSION = '3.0.4.2';
+/** SHA-256 of that release's nsis archive. Change it together with the version. */
+const NSIS_SHA256 = 'a2ec86beacc2f3141be3906e1eee288476916f70f1f2df8900b487365a578199';
 
 /** Find or fetch makensis (NSIS). The prebuilt archive is cached next to the Electron zips. */
 async function findNsis(): Promise<{ exe: string; env?: NodeJS.ProcessEnv } | null> {
@@ -182,32 +177,28 @@ async function findNsis(): Promise<{ exe: string; env?: NodeJS.ProcessEnv } | nu
   if (process.platform !== 'darwin' && process.platform !== 'linux') return null;
   const dir = path.join(cacheDir, `nsis-${NSIS_VERSION}`);
   const exe = path.join(dir, process.platform === 'darwin' ? 'mac/makensis' : 'linux/makensis');
-  if (!fs.existsSync(exe)) {
-    const extractor: ((archive: string) => [string, string[]]) | null = hasCommand('bsdtar')
-      ? (archive) => ['bsdtar', ['-xf', archive, '-C', dir]]
-      : hasCommand('7z')
-        ? (archive) => ['7z', ['x', '-y', `-o${dir}`, archive]]
-        : hasCommand('7za')
-          ? (archive) => ['7za', ['x', '-y', `-o${dir}`, archive]]
-          : null;
-    if (!extractor) {
-      console.log('Skipped Windows installer: no 7z extractor (bsdtar or 7z) found.');
-      return null;
-    }
-    const archive = path.join(cacheDir, `nsis-${NSIS_VERSION}.7z`);
-    if (!fs.existsSync(archive)) {
-      const url = `https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-${NSIS_VERSION}/nsis-${NSIS_VERSION}.7z`;
-      console.log(`Downloading ${url}`);
-      await fsp.mkdir(cacheDir, { recursive: true });
-      await fsp.rm(archive, { force: true });
-      run('curl', ['-L', '--fail', '--silent', '--show-error', '--retry', '5', '--retry-all-errors', '-o', archive, url], cacheDir);
-    }
-    await fsp.rm(dir, { recursive: true, force: true });
-    await fsp.mkdir(dir, { recursive: true });
-    const [cmd, args] = extractor(archive);
-    run(cmd, args, cacheDir);
-    await fsp.chmod(exe, 0o755).catch(() => undefined);
+  // Unpack on every run, so only files from the checked archive are used.
+  const extractor: ((archive: string) => [string, string[]]) | null = hasCommand('bsdtar')
+    ? (archive) => ['bsdtar', ['-xf', archive, '-C', dir]]
+    : hasCommand('7z')
+      ? (archive) => ['7z', ['x', '-y', `-o${dir}`, archive]]
+      : hasCommand('7za')
+        ? (archive) => ['7za', ['x', '-y', `-o${dir}`, archive]]
+        : null;
+  if (!extractor) {
+    console.log('Skipped Windows installer: no 7z extractor (bsdtar or 7z) found.');
+    return null;
   }
+  const archive = await checkedDownload(
+    `https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-${NSIS_VERSION}/nsis-${NSIS_VERSION}.7z`,
+    path.join(cacheDir, `nsis-${NSIS_VERSION}.7z`),
+    NSIS_SHA256,
+  );
+  await fsp.rm(dir, { recursive: true, force: true });
+  await fsp.mkdir(dir, { recursive: true });
+  const [cmd, args] = extractor(archive);
+  run(cmd, args, cacheDir);
+  await fsp.chmod(exe, 0o755).catch(() => undefined);
   if (!fs.existsSync(exe)) return null;
   return { exe, env: { ...process.env, NSISDIR: dir } };
 }
@@ -219,6 +210,7 @@ async function makeWinInstaller(t: Target): Promise<void> {
   try {
     nsis = await findNsis();
   } catch (err) {
+    if (err instanceof ChecksumError) throw err;
     console.log(`Skipped Windows installer: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }

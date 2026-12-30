@@ -5,6 +5,7 @@ import type { FontFile, PrinterConfig } from '../shared/api';
 import { isFontExt, isFontId, MAX_FONT_NAME } from '../shared/fonts';
 import type { PrintJob, QueueJob } from '../shared/print';
 import { cleanSpools, type Spool } from '../core/spools';
+import { isTheme, type Theme } from './theme';
 
 /** Settings, presets, printers and recent projects kept between app starts. */
 export interface StoredState {
@@ -39,6 +40,8 @@ export interface StoredState {
   updateAutoCheck: boolean;
   /** The slicer setup window was answered once. */
   setupSeen: boolean;
+  /** Dark or light window colors. */
+  theme: Theme;
 }
 
 const KEY = 'meshslice:state:v1';
@@ -251,6 +254,7 @@ export function loadStoredState(): Partial<StoredState> {
     if (typeof raw.updateFeedUrl === 'string') out.updateFeedUrl = raw.updateFeedUrl.trim();
     if (typeof raw.updateAutoCheck === 'boolean') out.updateAutoCheck = raw.updateAutoCheck;
     if (raw.setupSeen === true) out.setupSeen = true;
+    if (isTheme(raw.theme)) out.theme = raw.theme;
     return out;
   } catch {
     return {};

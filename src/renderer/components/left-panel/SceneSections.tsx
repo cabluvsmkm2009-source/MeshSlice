@@ -97,18 +97,18 @@ export function ObjectsSection({ active }: { active: boolean }) {
             onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
           >
             <span className="dot" style={{ background: o.color }} />
-            <div className="object-meta">
-              <div className="object-name" title={o.name}>
+            <button type="button" className="object-meta" aria-pressed={selectedIds.includes(o.id)}>
+              <span className="object-name" title={o.name}>
                 {o.name}
-              </div>
-              <div className="object-dims">
+              </span>
+              <span className="object-dims">
                 {formatDims(o.manifold)}
                 {o.negative ? ' · negative' : o.modifier ? ' · modifier' : o.blocker ? ' · support blocker' : ''}
                 {o.paint && o.paint.length > 0 ? ` · ${o.paint.length + 1} colors` : ''}
                 {o.seamPaint?.length ? ' · seam paint' : ''}
                 {o.fuzzyPaint?.length ? ' · fuzzy paint' : ''}
-              </div>
-            </div>
+              </span>
+            </button>
             <div className="object-actions" onClick={(e) => e.stopPropagation()}>
               <button className="icon-btn" title={o.visible ? 'Hide' : 'Show'} onClick={() => toggleVisible(o.id)}>
                 {o.visible ? '◉' : '○'}

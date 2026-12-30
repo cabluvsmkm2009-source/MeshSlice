@@ -368,5 +368,6 @@ const manifestPath = path.join(releaseDir, 'latest.json');
 await fsp.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Made ${path.relative(root, manifestPath)}`);
 if (!winSigned) console.log('Windows build is not signed (see Code signing in docs/developer-guide.md).');
-if (process.platform === 'darwin' && !macSign) console.log('macOS build is not signed or notarized (see Code signing in docs/developer-guide.md).');
+if (process.platform === 'darwin' && !macSign)
+  console.log('macOS build is not signed or notarized (see Code signing in docs/developer-guide.md).');
 console.log(`Packages are in ${path.relative(root, releaseDir)}/`);

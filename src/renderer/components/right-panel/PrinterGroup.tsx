@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { PRINTER_PRESETS, allMaterialPresets, allPrinterPresets, printerChoices } from '../../../core/presets';
-import { Group, Num, Select } from './controls';
+import { Findable, Group, Num, Select } from './controls';
 
 export function PrinterGroup({ active }: { active: boolean }) {
   const s = useStore((st) => st.settings);
@@ -49,16 +49,18 @@ export function PrinterGroup({ active }: { active: boolean }) {
         onChange={(e) => setPrinterQuery(e.target.value)}
       />
       {printerQueryText && printerMatchCount === 0 && <p className="muted small">No printer matches “{printerQueryText}”.</p>}
-      <label className="field col">
-        <span className="field-label">Printer name for external engines</span>
-        <input
-          type="text"
-          value={s.printerName}
-          maxLength={80}
-          placeholder="MeshSlice"
-          onChange={(e) => set({ printerName: e.target.value })}
-        />
-      </label>
+      <Findable name="Printer name for external engines">
+        <label className="field col">
+          <span className="field-label">Printer name for external engines</span>
+          <input
+            type="text"
+            value={s.printerName}
+            maxLength={80}
+            placeholder="MeshSlice"
+            onChange={(e) => set({ printerName: e.target.value })}
+          />
+        </label>
+      </Findable>
       <Select
         label="Printer"
         value={printerPreset}

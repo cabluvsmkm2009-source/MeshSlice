@@ -1,7 +1,7 @@
 import { useStore } from '../../store';
 import type { SliceEngine } from '../../../core/types';
 import { OrcaProfilePicker } from '../OrcaProfiles';
-import { Check, Group, SlicerDownload } from './controls';
+import { Findable, Check, Group, SlicerDownload } from './controls';
 
 const ENGINES: { id: SliceEngine; label: string }[] = [
   { id: 'orca', label: 'OrcaSlicer' },
@@ -19,13 +19,17 @@ export function EngineGroup({ active }: { active: boolean }) {
 
   return (
     <Group title="Slicing engine" active={active}>
-      <div className="seg">
-        {ENGINES.map((e) => (
-          <button key={e.id} className={`seg-btn ${s.engine === e.id ? 'active' : ''}`} onClick={() => selectEngine(e.id)}>
-            {e.label}
-          </button>
-        ))}
-      </div>
+      <Findable name="Slicing engine">
+        <div className="field">
+          <div className="seg">
+            {ENGINES.map((e) => (
+              <button key={e.id} className={`seg-btn ${s.engine === e.id ? 'active' : ''}`} onClick={() => selectEngine(e.id)}>
+                {e.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Findable>
       {s.engine === 'builtin' ? (
         <p className="muted small">
           <strong>Fast preview and simple prints.</strong> The built-in engine slices locally with no extra software. It is not a full

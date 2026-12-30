@@ -54,6 +54,12 @@ function shapeGeometry(kind: ShapeKind): THREE.BufferGeometry {
   }
 }
 
+/** The colors of the empty view and the print bed. */
+const VIEW_COLORS = {
+  dark: { background: '#101319', bed: '#1a2030', minor: '#2a3345', major: '#3c4c69', border: '#6b83ad' },
+  light: { background: '#dfe5ee', bed: '#f4f6fa', minor: '#d3dae5', major: '#aab7ca', border: '#5f7596' },
+};
+
 const OP_COLORS: Record<string, string> = {
   add: '#4ade80',
   subtract: '#f87171',
@@ -131,6 +137,7 @@ export class Viewport3D {
   } | null = null;
   private marqueeEl: HTMLDivElement;
   private resizeObs: ResizeObserver;
+  private colors = VIEW_COLORS.dark;
   private animId = 0;
   private disposed = false;
   private needsDraw = true;
@@ -141,7 +148,7 @@ export class Viewport3D {
     this.container = container;
     this.callbacks = callbacks;
 
-    this.scene.background = new THREE.Color('#101319');
+    this.scene.background = new THREE.Color(this.colors.background);
     this.camera = new THREE.PerspectiveCamera(42, 1, 1, 10000);
     this.camera.up.set(0, 0, 1);
 
@@ -721,6 +728,14 @@ export class Viewport3D {
     cam.updateProjectionMatrix();
   }
 
+  /** Use the light or dark colors for the empty view and the print bed. */
+  setTheme(theme: 'dark' | 'light'): void {
+    this.colors = VIEW_COLORS[theme];
+    this.scene.background = new THREE.Color(this.colors.background);
+    this.buildPlate(this.bedX, this.bedY);
+    this.needsDraw = true;
+  }
+
   private buildPlate(bedX: number, bedY: number): void {
     this.bedX = bedX;
     this.bedY = bedY;
@@ -728,7 +743,7 @@ export class Viewport3D {
 
     const bedMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(bedX, bedY),
-      new THREE.MeshStandardMaterial({ color: '#1a2030', roughness: 0.95, metalness: 0.05 }),
+      new THREE.MeshStandardMaterial({ color: this.colors.bed, roughness: 0.95, metalness: 0.05 }),
     );
     bedMesh.position.set(bedX / 2, bedY / 2, -0.25);
     bedMesh.receiveShadow = true;
@@ -748,13 +763,13 @@ export class Viewport3D {
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
       return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
     };
-    this.plateGroup.add(mk(minor, '#2a3345', 1));
-    this.plateGroup.add(mk(major, '#3c4c69', 1));
+    this.plateGroup.add(mk(minor, this.colors.minor, 1));
+    this.plateGroup.add(mk(major, this.colors.major, 1));
 
     const border = [0, 0, 0.03, bedX, 0, 0.03, bedX, 0, 0.03, bedX, bedY, 0.03, bedX, bedY, 0.03, 0, bedY, 0.03, 0, bedY, 0.03, 0, 0, 0.03];
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(border, 3));
-    this.plateGroup.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: '#6b83ad' })));
+    this.plateGroup.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: this.colors.border })));
   }
 
   // -------------------------------------------------------------------------

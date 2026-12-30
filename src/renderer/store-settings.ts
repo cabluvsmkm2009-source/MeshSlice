@@ -26,6 +26,7 @@ export function createSettingsActions(
   | 'removeHeightRange'
   | 'setMode'
   | 'setGizmoMode'
+  | 'setTheme'
   | 'setGizmoSpeed'
   | 'select'
   | 'selectMany'
@@ -199,6 +200,7 @@ export function createSettingsActions(
     },
 
     setGizmoMode: (gizmoMode) => set({ gizmoMode }),
+    setTheme: (theme) => set({ theme }),
 
     // Custom drag speed: any number from 0.1 to 10; 1 is normal. A bad number resets to 1.
     setGizmoSpeed: (v) => set({ gizmoSpeed: Number.isFinite(v) ? Math.min(10, Math.max(0.1, v)) : 1 }),

@@ -10,7 +10,7 @@ import {
   type Vec3,
 } from '../../../core/types';
 import { defaultSupportDensity } from '../../../shared/support';
-import { Check, Group, Num, Select } from './controls';
+import { Findable, Check, Group, Num, Select } from './controls';
 
 const ADHESION: { id: AdhesionType; label: string }[] = [
   { id: 'skirt', label: 'Skirt' },
@@ -122,13 +122,17 @@ export function AdhesionGroup({ active }: { active: boolean }) {
   const set = useStore((st) => st.setSettings);
   return (
     <Group title="Adhesion" active={active}>
-      <div className="seg">
-        {ADHESION.map((a) => (
-          <button key={a.id} className={`seg-btn ${s.adhesion === a.id ? 'active' : ''}`} onClick={() => set({ adhesion: a.id })}>
-            {a.label}
-          </button>
-        ))}
-      </div>
+      <Findable name="Skirt or brim">
+        <div className="field">
+          <div className="seg">
+            {ADHESION.map((a) => (
+              <button key={a.id} className={`seg-btn ${s.adhesion === a.id ? 'active' : ''}`} onClick={() => set({ adhesion: a.id })}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Findable>
       {s.adhesion === 'skirt' && (
         <>
           <Num label="Skirt loops" value={s.skirtLoops} min={0} max={10} step={1} onChange={(v) => set({ skirtLoops: v })} />

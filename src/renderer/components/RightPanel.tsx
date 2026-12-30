@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { withMod } from '../shortcut-list';
 import { useStore } from '../store';
+import { SettingsQuery } from './right-panel/controls';
 import { PrinterGroup } from './right-panel/PrinterGroup';
 import { EngineGroup } from './right-panel/EngineGroup';
 import { InfillGroup, QualityGroup, TempGroup, WallsGroup } from './right-panel/PrintGroups';
@@ -139,6 +141,8 @@ function GroupIcon({ id }: { id: SettingsGroupId }) {
 export function RightPanel({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const loadSlicerDownloads = useStore((st) => st.loadSlicerDownloads);
   const [openGroup, setOpenGroup] = useState<SettingsGroupId | null>(null);
+  const [query, setQuery] = useState('');
+  const searching = query.trim() !== '';
 
   useEffect(() => {
     void loadSlicerDownloads();
@@ -168,40 +172,57 @@ export function RightPanel({ collapsed, onToggle }: { collapsed: boolean; onTogg
       <div className="menu-head">
         <h2>Slicer settings</h2>
       </div>
-      <div className="menu-body">
-        <div className="tool-grid right-group-grid" role="group" aria-label="Settings groups">
-          {SETTINGS_GROUPS.map((g) => (
-            <button
-              key={g.id}
-              type="button"
-              className={`tool-tile ${openGroup === g.id ? 'active' : ''}`}
-              aria-pressed={openGroup === g.id}
-              title={`${g.title}: open or close these settings`}
-              onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)}
-            >
-              <span className="tool-tile-icon">
-                <GroupIcon id={g.id} />
-              </span>
-              <span className="tool-tile-label">{g.tile}</span>
-            </button>
-          ))}
-        </div>
-        {openGroup === null && (
+      <div className={`menu-body ${searching ? 'settings-found' : ''}`}>
+        <input
+          type="search"
+          className="printer-search settings-search"
+          placeholder="Search settings…"
+          aria-label="Search the slicer settings"
+          title={`Find a setting by its name (${withMod('F')})`}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setQuery('');
+          }}
+        />
+        {!searching && (
+          <div className="tool-grid right-group-grid" role="group" aria-label="Settings groups">
+            {SETTINGS_GROUPS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className={`tool-tile ${openGroup === g.id ? 'active' : ''}`}
+                aria-pressed={openGroup === g.id}
+                title={`${g.title}: open or close these settings`}
+                onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)}
+              >
+                <span className="tool-tile-icon">
+                  <GroupIcon id={g.id} />
+                </span>
+                <span className="tool-tile-label">{g.tile}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {searching && <p className="muted small settings-none">No setting has this name. Try another word.</p>}
+        {openGroup === null && !searching && (
           <p className="muted small right-group-hint">Click a tile to open its settings. Click the same tile again to close them.</p>
         )}
-        <PrinterGroup active={openGroup === 'printer'} />
-        <ResinGroup active={openGroup === 'resin'} />
-        <EngineGroup active={openGroup === 'engine'} />
-        <TempGroup active={openGroup === 'temp'} />
-        <QualityGroup active={openGroup === 'quality'} />
-        <WallsGroup active={openGroup === 'walls'} />
-        <InfillGroup active={openGroup === 'infill'} />
-        <SupportGroup active={openGroup === 'support'} />
-        <AdhesionGroup active={openGroup === 'adhesion'} />
-        <SpeedGroup active={openGroup === 'speed'} />
-        <RetractionGroup active={openGroup === 'retraction'} />
-        <GcodeGroup active={openGroup === 'gcode'} />
-        <PostGroup active={openGroup === 'post'} />
+        <SettingsQuery.Provider value={query}>
+          <PrinterGroup active={openGroup === 'printer'} />
+          <ResinGroup active={openGroup === 'resin'} />
+          <EngineGroup active={openGroup === 'engine'} />
+          <TempGroup active={openGroup === 'temp'} />
+          <QualityGroup active={openGroup === 'quality'} />
+          <WallsGroup active={openGroup === 'walls'} />
+          <InfillGroup active={openGroup === 'infill'} />
+          <SupportGroup active={openGroup === 'support'} />
+          <AdhesionGroup active={openGroup === 'adhesion'} />
+          <SpeedGroup active={openGroup === 'speed'} />
+          <RetractionGroup active={openGroup === 'retraction'} />
+          <GcodeGroup active={openGroup === 'gcode'} />
+          <PostGroup active={openGroup === 'post'} />
+        </SettingsQuery.Provider>
       </div>
     </aside>
   );

@@ -39,3 +39,16 @@ export function printStatusDetail(printer: PrinterConfig | undefined, status: Pr
   if (watching) parts.push('watched in the background');
   return parts.join(' · ');
 }
+
+/** The printers that print, are paused or do something else now. */
+export function busyPrinters(printers: PrinterConfig[], statuses: Record<string, PrinterStatus>): PrinterConfig[] {
+  return printers.filter((p) => {
+    const st = statuses[p.id];
+    return !!st && (st.state === 'printing' || st.state === 'paused' || (st.state !== 'offline' && !!st.busy));
+  });
+}
+
+/** PrusaLink and Bambu Lab printers take no emergency stop over the network, only Cancel. */
+export function hasEmergencyStop(printer: PrinterConfig): boolean {
+  return printer.kind === 'octoprint' || printer.kind === 'moonraker';
+}

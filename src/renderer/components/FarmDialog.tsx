@@ -1,55 +1,50 @@
+import { Modal, ModalTabs } from './Modal';
 import { FarmPrinters } from './farm/FarmPrinters';
 import { FarmQueue } from './farm/FarmQueue';
 import { FarmLibrary } from './farm/FarmLibrary';
 import { FarmStats } from './farm/FarmStats';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { PhonePanel } from './PhonePanel';
+
+type FarmTab = 'printers' | 'queue' | 'library' | 'stats' | 'phone';
 
 /** Print farm view: every printer, the shared queue, the G-code library and built-in checks. */
 export function FarmDialog({ onClose }: { onClose: () => void }) {
   const refreshPrinterStatus = useStore((s) => s.refreshPrinterStatus);
   const loadLibrary = useStore((s) => s.loadLibrary);
+  const printers = useStore((s) => s.printers.length);
+  const queued = useStore((s) => s.printQueue.length);
+  const files = useStore((s) => s.printLibrary.length);
+  const [tab, setTab] = useState<FarmTab>('printers');
 
   useEffect(() => {
     void loadLibrary();
     void refreshPrinterStatus();
   }, [loadLibrary, refreshPrinterStatus]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const tabs = (
+    <ModalTabs<FarmTab>
+      label="Sections of the Farm window"
+      value={tab}
+      onChange={setTab}
+      tabs={[
+        { id: 'printers', label: 'Printers', count: printers },
+        { id: 'queue', label: 'Queue', count: queued },
+        { id: 'library', label: 'G-code library', count: files },
+        { id: 'stats', label: 'Statistics' },
+        { id: 'phone', label: 'Phone' },
+      ]}
+    />
+  );
 
   return (
-    <div
-      className="modal-overlay"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal-card print-modal farm-modal" role="dialog" aria-label="Print farm">
-        <div className="modal-head">
-          <div className="modal-title">Print farm</div>
-          <button className="icon-btn" onClick={onClose} title="Close">
-            ✕
-          </button>
-        </div>
-        <div className="modal-body">
-          <FarmPrinters />
-
-          <FarmQueue />
-
-          <PhonePanel />
-
-          <FarmLibrary />
-
-          <FarmStats />
-        </div>
-      </div>
-    </div>
+    <Modal title="Print farm" label="Print farm" className="print-modal farm-modal" onClose={onClose} tabs={tabs}>
+      {tab === 'printers' && <FarmPrinters />}
+      {tab === 'queue' && <FarmQueue />}
+      {tab === 'library' && <FarmLibrary />}
+      {tab === 'stats' && <FarmStats />}
+      {tab === 'phone' && <PhonePanel />}
+    </Modal>
   );
 }

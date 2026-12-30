@@ -28,10 +28,10 @@ export function buildMenuTemplate(opts: {
   const fileMenu: MenuItemConstructorOptions = {
     label: 'File',
     submenu: [
-      { label: 'Import model…', click: () => onAction('import') },
-      { label: 'Open project…', click: () => onAction('open-project') },
+      { label: 'Import model…', accelerator: 'CmdOrCtrl+I', click: () => onAction('import') },
+      { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: () => onAction('open-project') },
       { label: 'Open G-code…', click: () => onAction('open-gcode') },
-      { label: 'Save project…', click: () => onAction('save-project') },
+      { label: 'Save project…', accelerator: 'CmdOrCtrl+S', click: () => onAction('save-project') },
       { type: 'separator' },
       {
         label: 'Export',
@@ -57,6 +57,7 @@ export function buildMenuTemplate(opts: {
     {
       label: 'Help',
       submenu: [
+        { label: 'Keyboard Shortcuts', click: () => onAction('shortcuts') },
         { label: 'About MeshSlice Studio', click: () => onAction('about') },
         { label: 'Check for Updates…', click: () => onAction('check-updates') },
       ],

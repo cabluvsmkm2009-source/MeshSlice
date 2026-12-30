@@ -1,7 +1,22 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from '../../store';
 import { SLICER_NAMES, slicerPercent } from '../../../shared/slicer';
+import { settingMatches } from '../../settings-search';
 import type { ExternalEngine } from '../../../core/types';
+
+/** The text in the settings search box ('' when it is empty). */
+export const SettingsQuery = createContext('');
+const GroupTitle = createContext('');
+
+/** Whether a setting shows: always, or while searching only when it matches. */
+function useShown(label: string): boolean {
+  return settingMatches(useContext(SettingsQuery), label, useContext(GroupTitle));
+}
+
+/** A setting without one of the controls below. The search finds it by this name. */
+export function Findable(props: { name: string; children: ReactNode }): ReactNode {
+  return useShown(props.name) ? props.children : null;
+}
 
 export function Num(props: {
   label: string;
@@ -13,6 +28,7 @@ export function Num(props: {
   unit?: string;
 }) {
   const { label, value, onChange, min, max, step, unit } = props;
+  if (!useShown(label)) return null;
   return (
     <label className="field">
       <span className="field-label">{label}</span>
@@ -44,6 +60,7 @@ export function Select<T extends string>(props: {
   options: { id: T; label: string; group?: string }[];
   onChange: (v: T) => void;
 }) {
+  if (!useShown(props.label)) return null;
   // Options with the same group name share one group in the list; options without a group stay at the top.
   const groups = new Map<string, { id: T; label: string }[]>();
   const option = (o: { id: T; label: string }) => (
@@ -78,6 +95,7 @@ export function Select<T extends string>(props: {
 }
 
 export function Check(props: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  if (!useShown(props.label)) return null;
   return (
     <label className="field check">
       <span className="field-label">{props.label}</span>
@@ -87,19 +105,22 @@ export function Check(props: { label: string; value: boolean; onChange: (v: bool
 }
 
 // One settings group: shown only while its tile is open.
-export function Group(props: { title: string; active: boolean; children: ReactNode }) {
-  if (!props.active) return null;
+export function Group(props: { title: string; active: boolean; children: ReactNode }): ReactNode {
+  const searching = useContext(SettingsQuery).trim() !== '';
+  if (!props.active && !searching) return null;
   return (
-    <div
-      className="tool-settings right-group"
-      role="region"
-      aria-label={props.title.endsWith('settings') ? props.title : `${props.title} settings`}
-    >
-      <div className="tool-settings-head">
-        <span className="tool-settings-title">{props.title}</span>
+    <GroupTitle.Provider value={props.title}>
+      <div
+        className="tool-settings right-group"
+        role="region"
+        aria-label={props.title.endsWith('settings') ? props.title : `${props.title} settings`}
+      >
+        <div className="tool-settings-head">
+          <span className="tool-settings-title">{props.title}</span>
+        </div>
+        {props.children}
       </div>
-      {props.children}
-    </div>
+    </GroupTitle.Provider>
   );
 }
 

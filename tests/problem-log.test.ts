@@ -23,6 +23,12 @@ test('keys, tokens and the name of the person stay out', () => {
   expect(text).toContain('host/x');
 });
 
+test('a very long problem does not hold up the app', () => {
+  const start = performance.now();
+  expect(cleanLogText(`${'x'.repeat(200_000)} apiKey=k1`)).toEndWith('apiKey=***');
+  expect(performance.now() - start).toBeLessThan(1000);
+});
+
 test('the log stays small and keeps one older part', () => {
   startProblemLog(dir, '1');
   for (let i = 0; i < 400; i++) logProblem('test', 'x'.repeat(5000));

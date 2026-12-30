@@ -26,7 +26,7 @@ export function cleanLogText(text: string): string {
     .join('~')
     .replace(/\bBearer\s+\S+/gi, 'Bearer ***')
     .replace(/(\/\/)[^\s/@]+@/g, '$1***@')
-    .replace(/([\w-]*(?:key|token|password|passwd|secret|code)["']?\s*[=:]\s*["']?)(?!\*{3})[^\s"'&,}]+/gi, '$1***')
+    .replace(/((?:key|token|password|passwd|secret|code)["']?\s*[=:]\s*["']?)(?!\*{3})[^\s"'&,}]+/gi, '$1***')
     .replace(/\s+/g, ' ')
     .trim();
 }

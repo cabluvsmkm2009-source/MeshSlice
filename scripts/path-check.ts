@@ -138,6 +138,31 @@ async function setUpOrca(): Promise<void> {
 
 // ---- Checks ----
 
+/** A ball of 499,000 triangles: far more than one call can take as arguments in Electron. */
+async function checkDetailedModel(): Promise<void> {
+  const r = await store<{ objects: number; gcode: string; notice: string }>(`
+    const n = 500, r = 20, count = 2 * n * (n - 1);
+    const stl = new DataView(new ArrayBuffer(84 + count * 50));
+    stl.setUint32(80, count, true);
+    let t = 0;
+    const at = (i, j) => {
+      const a = Math.PI * i / n, b = 2 * Math.PI * (j % n) / n, s = i === 0 || i === n ? 0 : Math.sin(a);
+      return [r * s * Math.cos(b), r * s * Math.sin(b), r - r * Math.cos(a)];
+    };
+    const add = (...p) => { p.flat().forEach((v, k) => stl.setFloat32(84 + t * 50 + 12 + k * 4, v, true)); t++; };
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i < n - 1) add(at(i, j), at(i + 1, j + 1), at(i + 1, j));
+      if (i > 0) add(at(i, j), at(i, j + 1), at(i + 1, j + 1));
+    }
+    await st.importFiles([{ name: 'detailed.stl', ext: 'stl', data: new Uint8Array(stl.buffer) }]);
+    await window.__store.getState().sliceNow();
+    const now = window.__store.getState();
+    const result = { objects: now.objects.length, gcode: (now.gcode ?? '').slice(0, 2000), notice: now.notice ? now.notice.text : '' };
+    st.removeMany(now.objects.map((o) => o.id));
+    return result;`);
+  check(r.objects === 1 && r.gcode.includes('OrcaSlicer'), 'a model of 499,000 triangles slices with OrcaSlicer', r);
+}
+
 async function checkPath(): Promise<void> {
   console.log('\nThe whole path');
   if (downloadOrca) await setUpOrca();
@@ -156,6 +181,8 @@ async function checkPath(): Promise<void> {
     const r = await importText(name, text);
     check(r.objects === 0 && r.notice.startsWith('error:') && r.notice.includes(name), `a bad file gives a clear message: ${name}`, r);
   }
+
+  if (slicer || downloadOrca) await checkDetailedModel();
 
   const fixed = await importText('cracked.stl', boxStl([20, 20, 5], [3]));
   check(fixed.objects === 1 && /repair|clos|fill/i.test(fixed.notice), 'a cracked model is imported and repaired', fixed);

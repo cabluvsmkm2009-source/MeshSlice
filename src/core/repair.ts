@@ -615,10 +615,11 @@ export function repairTriangleSoup(positions: Float32Array): RepairResult | null
       }
     }
     if (drop.size === 0) return null;
-    const kept = tris.filter((_, t) => !drop.has(t));
-    removedTriangles += tris.length - kept.length;
-    tris.length = 0;
-    tris.push(...kept);
+    // In place: a detailed model has too many triangles to pass to one push call.
+    let kept = 0;
+    for (let t = 0; t < tris.length; t++) if (!drop.has(t)) tris[kept++] = tris[t];
+    removedTriangles += tris.length - kept;
+    tris.length = kept;
     if (tris.length < 4) return null;
     edges = buildEdges();
   }

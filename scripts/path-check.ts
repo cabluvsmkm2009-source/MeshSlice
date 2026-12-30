@@ -476,6 +476,10 @@ async function checkFullDisk(tmp: string): Promise<void> {
     await store(`await st.sliceNow()`);
     const project = path.join(mount, 'work.meshslice');
     await fs.writeFile(project, 'the earlier project');
+    // The app gives the warning about the recovery copy once, and another message can replace it: keep them all.
+    await evaluate(
+      `window.__said = []; window.__store.subscribe((s, prev) => { if (s.notice && s.notice !== prev.notice) window.__said.push(s.notice.text); }); true`,
+    );
     // Fill the disk to the last byte.
     const filler = await fs.open(path.join(mount, 'filler'), 'w');
     let size = 1024 * 1024;
@@ -506,8 +510,9 @@ async function checkFullDisk(tmp: string): Promise<void> {
       refused,
     );
     await store(`st.addShape('cylinder')`);
-    const warned = await poll(async () => /recovery copy/i.test(await notice()), 15_000);
-    check(!!warned, 'the app says that the recovery copy cannot be written', await notice());
+    const texts = () => evaluate<string[]>(`window.__said`);
+    const warned = await poll(async () => (await texts()).some((t) => /recovery copy/i.test(t)), 15_000);
+    check(!!warned, 'the app says that the recovery copy cannot be written', await texts());
     check((await store<number>(`return st.objects.length`)) === 2, 'the plate is untouched and the app goes on');
   } finally {
     await killApp();

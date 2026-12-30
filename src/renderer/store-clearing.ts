@@ -16,11 +16,12 @@ export function beginClearing(c: StoreApi, printer: PrinterConfig, alert: string
   c.set((st) => ({ clearing: { ...st.clearing, [printer.id]: { phase: 'cooling', until: 0 } } }));
 }
 
-/** Move every clearing printer one step on. Runs after each status check. */
-export function runClearing(c: StoreApi, statuses: Record<string, PrinterStatus>, now = Date.now()): Promise<void>[] {
+/** Move the clearing printers, or only one of them, one step on. Runs after each status check. */
+export function runClearing(c: StoreApi, statuses: Record<string, PrinterStatus>, now = Date.now(), only?: string): Promise<void>[] {
   const { get, set } = c;
   const jobs: Promise<void>[] = [];
   for (const [id, state] of Object.entries(get().clearing)) {
+    if (only && id !== only) continue;
     const st = get();
     const printer = st.printers.find((p) => p.id === id);
     const step = printer && st.autoDispatch

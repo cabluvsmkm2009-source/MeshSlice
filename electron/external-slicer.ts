@@ -10,7 +10,8 @@ import path from 'node:path';
 import type { ExternalSlicer, ExternalSliceRequest, ExternalSliceResponse } from '../src/shared/api';
 import type { ExternalEngine, InfillPattern, PrintSettings } from '../src/core/types';
 import { endGcodeLines, startGcodeLines, toolTemplateValues } from '../src/core/gcode';
-import { buildPlate3mf, needsPlate3mf, plateColors } from './three-mf';
+import { writePlateFiles, type PlateWriter } from './plate-files';
+import { plateColors } from './three-mf';
 import { installedSlicerPath } from './slicer-download';
 import { engineForPath, SLICER_NAMES } from '../src/shared/slicer';
 
@@ -578,7 +579,11 @@ async function readLogs(dir: string): Promise<string> {
   return (await Promise.all(names.map((n) => fs.readFile(path.join(dir, n), 'utf8').catch(() => '')))).join('\n');
 }
 
-export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?: string): Promise<ExternalSliceResponse> {
+export async function runExternalSlicer(
+  req: ExternalSliceRequest,
+  userDataDir?: string,
+  writeFiles: PlateWriter = async (job) => writePlateFiles(job),
+): Promise<ExternalSliceResponse> {
   const { engine, path: exe, objects, settings } = req;
   const blockers = req.blockers ?? [];
   if (!exe || !existsSync(exe)) {
@@ -621,20 +626,7 @@ export async function runExternalSlicer(req: ExternalSliceRequest, userDataDir?:
   const origin: [number, number] = official ? bedOrigin(official.machine) : [0, 0];
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-'));
   try {
-    const inputs: string[] = [];
-    // OrcaSlicer always gets the plate file: its warnings then use the object names.
-    if (engine === 'orca' || needsPlate3mf(objects, blockers, settings)) {
-      // A 3MF plate file carries per-object settings, colors, paint and support blocker parts into the slicer.
-      const file = path.join(tmp, 'plate.3mf');
-      await fs.writeFile(file, buildPlate3mf({ engine, objects, blockers, settings, origin }));
-      inputs.push(file);
-    } else {
-      for (let i = 0; i < objects.length; i++) {
-        const file = path.join(tmp, `object_${i}.stl`);
-        await fs.writeFile(file, Buffer.from(objects[i].stl));
-        inputs.push(file);
-      }
-    }
+    const inputs = await writeFiles({ folder: tmp, plate: { engine, objects, blockers, settings, origin } });
     let args: string[];
     let outPath: string;
     if (engine === 'orca') {

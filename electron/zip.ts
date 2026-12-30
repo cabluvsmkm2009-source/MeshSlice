@@ -1,5 +1,5 @@
 // Small ZIP writer (deflate) for 3MF files. Uses only Node built-ins so it works on every OS.
-import { deflateRawSync } from 'node:zlib';
+import { crc32 as nativeCrc32, deflateRawSync } from 'node:zlib';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -12,6 +12,7 @@ const CRC_TABLE = (() => {
 })();
 
 export function crc32(data: Uint8Array): number {
+  if (nativeCrc32) return nativeCrc32(data);
   let c = 0xffffffff;
   for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
@@ -22,8 +23,8 @@ export interface ZipEntry {
   data: Uint8Array;
 }
 
-/** Build a ZIP archive with deflate compression. File dates are fixed so equal input gives equal output. */
-export function buildZip(entries: ZipEntry[]): Buffer {
+/** Build a ZIP archive with deflate compression. File dates are fixed so equal input gives equal output. `fast` packs less. */
+export function buildZip(entries: ZipEntry[], fast = false): Buffer {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
@@ -32,8 +33,8 @@ export function buildZip(entries: ZipEntry[]): Buffer {
   const dosDate = (40 << 9) | (1 << 5) | 1;
   for (const entry of entries) {
     const name = Buffer.from(entry.name, 'utf8');
-    const raw = Buffer.from(entry.data);
-    const packed = deflateRawSync(raw);
+    const raw = Buffer.from(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength);
+    const packed = deflateRawSync(raw, { level: fast ? 1 : 6 });
     const crc = crc32(raw);
     const local = Buffer.alloc(30 + name.length);
     local.writeUInt32LE(0x04034b50, 0);

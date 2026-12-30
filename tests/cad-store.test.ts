@@ -13,7 +13,7 @@ import { drawCircle, drawLine, setDimension, type Spot } from '../src/core/sketc
 import { DEFAULT_SETTINGS, type Vec3 } from '../src/core/types';
 import type { CadExportItem } from '../src/shared/api';
 import { cadIsCurrent } from '../src/renderer/cad-objects';
-import { serializeCurrentProject } from '../src/renderer/recovery';
+import { currentProjectBytes } from '../src/renderer/recovery';
 import { useStore, worldManifold, worldTrianglePositions } from '../src/renderer/store';
 
 let saved = '';
@@ -227,7 +227,7 @@ describe('CAD parts on the plate', () => {
 
   test('projects keep the history, and mesh edits mark it until it is restored', async () => {
     await makeBracket();
-    const text = serializeCurrentProject(s());
+    const text = (await currentProjectBytes(s())) as string;
     const [loaded] = deserializeProject(text).objects;
     expect(cadIsCurrent(loaded as never)).toBe(true);
     useStore.setState({ objects: [loaded as never], selectedId: loaded.id, selectedIds: [loaded.id] });

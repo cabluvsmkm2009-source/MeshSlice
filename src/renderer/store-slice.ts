@@ -1,18 +1,16 @@
 // Store actions for slicing and preview controls.
 import { orcaLayerProfile, planLayers, slice, type SliceStats } from '../core/slicer';
 import { compareSlices } from '../core/compare';
-import { externalStats, summarizeGcode } from '../core/gcodeFile';
 import { readOrcaBase } from '../core/orcaCatalog';
 import type { PrintSettings } from '../core/types';
-import { parseGcode, shiftPreview, type ParsedGcode } from '../core/parseGcode';
+import type { ParsedGcode } from '../core/parseGcode';
 import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
-import { manifoldPositions, manifoldsToBinarySTL } from '../core/stl';
-import { checkPlate, filamentColors, thinWallWarnings } from '../core/plate';
-import type { Manifold } from 'manifold-3d';
-import { trianglesOfManifold } from '../core/direct';
-import { analyzeMesh, meshIssueText, type MeshReport } from '../core/repair';
-import { postProcessGcode } from '../core/gcode-post';
+import { manifoldPositions } from '../core/stl';
+import { checkPlate, filamentColors } from '../core/plate';
+import { meshIssueText } from '../core/repair';
 import { resinJobFileName, resinSummary, sliceResin } from '../core/resin';
+import { readGcode } from './gcode-client';
+import { meshReports, thinWalls } from './mesh-client';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
 import {
   worldFuzzyPaint,
@@ -28,9 +26,6 @@ import type { StoreApi } from './store-core';
 function timelineOf(preview: ParsedGcode | null, stats: SliceStats | null) {
   return preview ? getPrintTimeline(preview, stats?.timeSec) : null;
 }
-
-/** Watertight reports per local solid, so external engines do not re-check the mesh on every slice. */
-const meshReportCache = new WeakMap<Manifold, MeshReport>();
 
 export function createSliceActions(c: StoreApi): Pick<
   AppState,
@@ -97,9 +92,8 @@ export function createSliceActions(c: StoreApi): Pick<
         const files = await window.api.openGcode();
         if (!files || files.length === 0) return;
         const file = files[0];
-        const text = new TextDecoder().decode(file.data);
         const settings = get().settings;
-        const sum = summarizeGcode(file.name, text, settings.filamentDiameter);
+        const { text, ...sum } = await readGcode({ kind: 'summary', name: file.name, data: file.data, filamentDiameter: settings.filamentDiameter });
         if (sum.segments === 0) throw new Error(`${file.name} has no extrusion moves to preview.`);
         const area = Math.PI * Math.pow(Math.max(0.5, settings.filamentDiameter) / 2, 2);
         set({
@@ -137,9 +131,12 @@ export function createSliceActions(c: StoreApi): Pick<
           return;
         }
         const settings = get().settings;
-        const dec = new TextDecoder();
-        const left = summarizeGcode(files[0].name, dec.decode(files[0].data), settings.filamentDiameter);
-        const right = summarizeGcode(files[1].name, dec.decode(files[1].data), settings.filamentDiameter);
+        const [left, right] = await Promise.all(
+          files.slice(0, 2).map(async (file) => {
+            const { text: _text, ...sum } = await readGcode({ kind: 'summary', name: file.name, data: file.data, filamentDiameter: settings.filamentDiameter });
+            return sum;
+          }),
+        );
         set({
           gcodeCompare: { left, right },
           notice: {
@@ -213,6 +210,8 @@ export function createSliceActions(c: StoreApi): Pick<
           return;
         }
 
+        // This check runs next to the slicer. A mesh that it cannot read has its own message.
+        const thin = thinWalls(objs, settings).catch(() => []);
         let gcode: string;
         let stats: SliceStats | null = null;
         let source = 'Built-in';
@@ -258,16 +257,9 @@ export function createSliceActions(c: StoreApi): Pick<
           stats = res.stats;
         } else {
           // The built-in engine checks watertight in slice() inside the worker. External
-          // engines need the check here, with a report cached per local solid.
-          const meshErrors: string[] = [];
-          for (const o of modelObjects) {
-            let report = meshReportCache.get(o.manifold);
-            if (!report) {
-              report = analyzeMesh(trianglesOfManifold(o.manifold));
-              meshReportCache.set(o.manifold, report);
-            }
-            meshErrors.push(...meshIssueText(o.name, report));
-          }
+          // engines need the check here.
+          const reports = await meshReports(modelObjects.map((o) => o.manifold));
+          const meshErrors = modelObjects.flatMap((o, i) => meshIssueText(o.name, reports[i]));
           if (meshErrors.length) throw new Error(meshErrors.join(' '));
           // Objects stay in plate coordinates (0..bed). The external profiles set a
           // bed that starts at 0,0, and the slicers are told not to rearrange them.
@@ -287,7 +279,7 @@ export function createSliceActions(c: StoreApi): Pick<
               .map((p) => ({
                 kind: p.negative ? ('negative' as const) : ('modifier' as const),
                 name: p.name,
-                stl: manifoldsToBinarySTL([p.manifold]),
+                stl: manifoldPositions(p.manifold),
                 settings: p.settings,
               }));
             return {
@@ -300,7 +292,7 @@ export function createSliceActions(c: StoreApi): Pick<
           };
           const objects = printable.map((o, i) => ({
             name: o.name,
-            stl: manifoldsToBinarySTL([o.manifold]),
+            stl: manifoldPositions(o.manifold),
             settings: o.settings,
             color: sentColors[i],
             paint: o.paint,
@@ -311,7 +303,7 @@ export function createSliceActions(c: StoreApi): Pick<
             engine: settings.engine,
             path: settings.externalPath,
             objects,
-            blockers: blockers.map((b) => manifoldsToBinarySTL([b])),
+            blockers: blockers.map((b) => manifoldPositions(b)),
             settings,
           });
           if (!resp.ok || !resp.gcode) throw new Error(resp.error ?? 'The slicer failed without a message.');
@@ -320,12 +312,10 @@ export function createSliceActions(c: StoreApi): Pick<
           origin = resp.origin ?? [0, 0];
           source = settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer';
         }
-        // Post-processing runs on every engine: layer change commands and the pause at Z.
-        gcode = postProcessGcode(gcode, settings);
-        const parsed = parseGcode(gcode);
-        if (parsed.segCount === 0) throw new Error('The slicer output has no extrusion moves.');
-        shiftPreview(parsed, -origin[0], -origin[1]);
-        if (!stats) stats = externalStats(gcode, parsed, settings.filamentDiameter);
+        const read = await readGcode({ kind: 'finish', gcode, settings, origin });
+        const parsed = read.preview;
+        gcode = read.gcode ?? gcode;
+        stats ??= read.stats;
         const notes: string[] = [...warnings];
         const plateColorSet = new Set<string>();
         const bedCorner = readOrcaBase(settings.orcaBase)?.origin ?? [0, 0];
@@ -380,7 +370,7 @@ export function createSliceActions(c: StoreApi): Pick<
           }
         }
         // Thin-wall warning: never blocks the slice.
-        notes.push(...thinWallWarnings(objs, settings));
+        notes.push(...(await thin));
         const externalNote = notes.length ? { kind: 'info' as const, text: notes.join(' ') } : null;
         set({
           gcode,
@@ -401,7 +391,7 @@ export function createSliceActions(c: StoreApi): Pick<
         let text = message;
         if (message === 'The slicer output has no extrusion moves.') {
           // A part made only of walls thinner than the line width gives no lines: tell the user why.
-          const thin = thinWallWarnings(
+          const thin = await thinWalls(
             get()
               .objects.filter((o) => o.visible && !o.blocker)
               .map((o) => ({ name: o.name, manifold: worldManifold(o) })),

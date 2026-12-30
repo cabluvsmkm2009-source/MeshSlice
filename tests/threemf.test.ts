@@ -576,9 +576,9 @@ describe('store 3MF import', () => {
     delete (globalThis as { window?: unknown }).window;
   });
 
-  test('plain 3MF adds its objects with colors and paint', () => {
+  test('plain 3MF adds its objects with colors and paint', async () => {
     const s = () => useStore.getState();
-    s().importFiles([{ name: 'plain.3mf', ext: '3mf', data: plain3mf() }]);
+    await s().importFiles([{ name: 'plain.3mf', ext: '3mf', data: plain3mf() }]);
     expect(s().objects.length).toBe(2);
     const block = s().objects[0];
     expect(block.name).toBe('Block');
@@ -595,7 +595,7 @@ describe('store 3MF import', () => {
     expect(s().notice?.text).toContain('paint color');
   });
 
-  test('an inside-out mesh is repaired and keeps its paint', () => {
+  test('an inside-out mesh is repaired and keeps its paint', async () => {
     const box = boxData();
     const rev = { v: box.v, t: box.t.map((tri) => [tri[0], tri[2], tri[1]] as [number, number, number]) };
     const vs = rev.v.map((p) => `<vertex x="${p[0]}" y="${p[1]}" z="${p[2]}"/>`).join('');
@@ -608,7 +608,7 @@ describe('store 3MF import', () => {
         <object id="1" name="InsideOut" type="model" pid="10" pindex="0"><mesh><vertices>${vs}</vertices><triangles>${ts}</triangles></mesh></object>
       </resources><build/></model>`;
     const s = () => useStore.getState();
-    s().importFiles([{ name: 'inside.3mf', ext: '3mf', data: zipOf({ '3D/3dmodel.model': model }) }]);
+    await s().importFiles([{ name: 'inside.3mf', ext: '3mf', data: zipOf({ '3D/3dmodel.model': model }) }]);
     expect(s().objects.length).toBe(1);
     expect(s().objects[0].paint?.length).toBe(1);
     expect(s().objects[0].paint![0].color).toBe('#0000ff');
@@ -618,12 +618,12 @@ describe('store 3MF import', () => {
     expect(s().notice?.text).toContain('paint color');
   });
 
-  test('a 3MF project added to a plate with models keeps the old work and adds its models', () => {
+  test('a 3MF project added to a plate with models keeps the old work and adds its models', async () => {
     const s = () => useStore.getState();
     s().addShape('box');
     const boxId = s().objects[0].id;
     const before = s().objects.length;
-    s().importFiles([
+    await s().importFiles([
       { name: 'job.3mf', ext: '3mf', data: orcaProject() },
       { name: 'plain.3mf', ext: '3mf', data: plain3mf() },
     ]);
@@ -743,9 +743,9 @@ describe('store 3MF import', () => {
     expect(s().objects[0].paint).toBeUndefined();
   });
 
-  test('a damaged 3MF file shows an error and adds nothing', () => {
+  test('a damaged 3MF file shows an error and adds nothing', async () => {
     const s = () => useStore.getState();
-    s().importFiles([{ name: 'bad.3mf', ext: '3mf', data: new Uint8Array([1, 2, 3, 4, 5]) }]);
+    await s().importFiles([{ name: 'bad.3mf', ext: '3mf', data: new Uint8Array([1, 2, 3, 4, 5]) }]);
     expect(s().objects.length).toBe(0);
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toContain('bad.3mf');

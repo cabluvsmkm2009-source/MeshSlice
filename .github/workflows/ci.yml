@@ -24,6 +24,10 @@ jobs:
         run: xvfb-run -a bun run ui-check -- --no-build --shots ui-check-shots
       - name: The whole path and its faults under Xvfb
         run: xvfb-run -a bun run path-check -- --no-build
+      - name: Speed and memory with detailed models under Xvfb
+        # The time limits are for a normal computer. This one is slower and has no graphics card, so the check
+        # judges how long our own code held the window, not how long the processor took to draw.
+        run: xvfb-run -a bun run speed-check -- --no-build --slack 3 --explain
       - name: Upload UI check screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v4

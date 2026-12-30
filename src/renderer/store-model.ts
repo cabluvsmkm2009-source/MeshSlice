@@ -6,8 +6,9 @@ import {
 } from '../core/types';
 import { changeMaskPaint, changePaint, changeSupportPaint, normalizeHex, type PaintFeature, type SupportPaintMode } from '../core/paint';
 import { trianglesOfManifold } from '../core/direct';
-import { analyzeMesh, meshProblemParts, solidFromTriangles } from '../core/repair';
-import { analysisMap, chooseOrientation, preflightMesh, type AnalysisMapKind, type PreflightIssue, type PreflightMap, type PreflightReport } from '../core/preflight';
+import { meshProblemParts } from '../core/repair';
+import { chooseOrientation, type AnalysisMapKind } from '../core/preflight';
+import { checkModels, closeMeshes, meshReports } from './mesh-client';
 import { cleanRotation, reflectFeature, repairSummary, replayFeatures, uniformScale } from './store-helpers';
 import { JOINT_STYLES, splitToFitBed, type BedSplitResult } from '../core/split';
 import {
@@ -717,11 +718,14 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       replaceWorld(id, res);
     },
 
-    repairMesh: (id) => {
+    repairMesh: async (id) => {
       const obj = selectedObject();
       if (!obj || obj.id !== id || obj.blocker) return;
-      const positions = trianglesOfManifold(worldManifold(obj));
-      const report = analyzeMesh(positions);
+      const world = worldManifold(obj);
+      const [report] = await meshReports([world]);
+      const solid = report.ok ? null : (await closeMeshes([trianglesOfManifold(world)]))[0];
+      // The model was changed or removed while its mesh was checked.
+      if (get().objects.find((o) => o.id === id) !== obj) return;
       if (report.ok) {
         const pieces = `${report.shells} ${report.shells === 1 ? 'piece' : 'pieces'}`;
         set({
@@ -732,7 +736,6 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         });
         return;
       }
-      const solid = solidFromTriangles(positions);
       if (!solid) {
         const parts = meshProblemParts(report);
         set({
@@ -748,83 +751,29 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       set({ notice: { kind: 'info', text: `${obj.name}: mesh repaired — ${summary}.` } });
     },
 
-    runPreflight: () => {
+    runPreflight: async () => {
       const st = get();
-      const issues: PreflightIssue[] = [];
-      let triangles = 0;
-      for (const obj of st.objects) {
-        if (!obj.visible || obj.blocker || obj.negative || obj.modifier) continue;
-        const report = preflightMesh(
-          worldTrianglePositions(obj),
-          {
-            lineWidth: st.settings.lineWidth,
-            layerHeight: st.settings.layerHeight,
-            supportOverhangAngle: st.settings.supportOverhangAngle,
-            support: st.settings.support,
-            gapFill: st.settings.gapFill,
-            adhesion: st.settings.adhesion,
-            brimWidth: st.settings.brimWidth,
-          },
-          obj.id,
-          obj.name,
-        );
-        triangles += report.triangles;
-        issues.push(...report.issues);
-      }
-      const preflight: PreflightReport = {
-        ok: issues.length === 0,
-        issueCount: issues.reduce((sum, issue) => sum + issue.count, 0),
-        issues,
-        triangles,
-      };
-      // Analysis map (overhang or thickness) over all printed models, when one is turned on.
-      let mapData: PreflightMap | null = null;
-      if (st.preflightMap !== 'none') {
-        const posParts: Float32Array[] = [];
-        const colParts: Float32Array[] = [];
-        let legend: PreflightMap['legend'] = [];
-        let min = 0;
-        let max = 0;
-        for (const obj of st.objects) {
-          if (!obj.visible || obj.blocker || obj.negative || obj.modifier) continue;
-          const map = analysisMap(worldTrianglePositions(obj), st.preflightMap, {
-            lineWidth: st.settings.lineWidth,
-            supportOverhangAngle: st.settings.supportOverhangAngle,
-          });
-          if (!map) continue;
-          posParts.push(map.positions);
-          colParts.push(map.colors);
-          if (!legend.length) {
-            legend = map.legend;
-            min = map.min;
-            max = map.max;
-          }
-        }
-        if (posParts.length) {
-          const total = posParts.reduce((n, a) => n + a.length, 0);
-          const positions = new Float32Array(total);
-          const colors = new Float32Array(total);
-          let at = 0;
-          for (let i = 0; i < posParts.length; i++) {
-            positions.set(posParts[i], at);
-            colors.set(colParts[i], at);
-            at += posParts[i].length;
-          }
-          mapData = { kind: st.preflightMap, positions, colors, min, max, legend };
-        }
-      }
+      const models = st.objects
+        .filter((o) => o.visible && !o.blocker && !o.negative && !o.modifier)
+        .map((o) => ({ id: o.id, name: o.name, positions: worldTrianglePositions(o) }));
+      const { lineWidth, layerHeight, supportOverhangAngle, support, gapFill, adhesion, brimWidth } = st.settings;
+      const settings = { lineWidth, layerHeight, supportOverhangAngle, support, gapFill, adhesion, brimWidth };
+      const { preflight, map } = await checkModels(models, settings, st.preflightMap);
+      // Something changed during the check, so this result is old. The panel checks again after a change.
+      const now = get();
+      if (now.objects !== st.objects || now.settings !== st.settings || now.preflightMap !== st.preflightMap) return;
       set({
         preflight,
-        preflightMarkers: issues.flatMap((issue) =>
+        preflightMarkers: preflight.issues.flatMap((issue) =>
           issue.points.map((point) => ({ kind: issue.kind, point: [point[0], point[1], point[2]] as Vec3 })),
         ),
-        preflightMapData: mapData,
+        preflightMapData: map,
       });
     },
 
     setPreflightMap: (kind) => {
       set({ preflightMap: kind, preflightMapData: null });
-      if (kind !== 'none') get().runPreflight();
+      if (kind !== 'none') void get().runPreflight();
     },
 
     autoSplitConnect: (id) => {

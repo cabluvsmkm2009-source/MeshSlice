@@ -24,14 +24,14 @@ export function recoveryPath(userDataDir: string): string {
   return path.join(userDataDir, FILE_NAME);
 }
 
-async function writeRecovery(userDataDir: string, content: string): Promise<boolean> {
-  if (typeof content !== 'string' || content.length === 0) return false;
-  if (Buffer.byteLength(content, 'utf8') > MAX_BYTES) return false;
+async function writeRecovery(userDataDir: string, content: string | Uint8Array): Promise<boolean> {
+  if ((typeof content !== 'string' && !(content instanceof Uint8Array)) || content.length === 0) return false;
+  if (Buffer.byteLength(content) > MAX_BYTES) return false;
   try {
     await fs.mkdir(userDataDir, { recursive: true });
     const file = recoveryPath(userDataDir);
     const tmp = `${file}.tmp`;
-    await fs.writeFile(tmp, content, 'utf8');
+    await fs.writeFile(tmp, content);
     await fs.rename(tmp, file);
     return true;
   } catch {
@@ -57,7 +57,7 @@ async function removeRecovery(userDataDir: string): Promise<void> {
 }
 
 /** Write the recovery copy. Replaces the old copy in one step (write temp, then rename). */
-export function saveRecovery(userDataDir: string, content: string): Promise<boolean> {
+export function saveRecovery(userDataDir: string, content: string | Uint8Array): Promise<boolean> {
   return enqueue(() => writeRecovery(userDataDir, content));
 }
 

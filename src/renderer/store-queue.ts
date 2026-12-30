@@ -69,9 +69,9 @@ export function createQueueActions(
   /**
    * Start one queued job now, or pick the next job that fits an idle printer.
    * No job starts on a printer whose bed is not confirmed clear. bedClearOn is the
-   * printer whose bed the person confirmed for this one start.
+   * printer whose bed the person confirmed for this one start. onlyOn picks a job for just that printer.
    */
-  async function startQueuedJob(jobId?: string, bedClearOn?: string): Promise<void> {
+  async function startQueuedJob(jobId?: string, bedClearOn?: string, onlyOn?: string): Promise<void> {
     if (dispatching) return;
     const st = get();
     if (st.printQueue.length === 0) return;
@@ -95,7 +95,7 @@ export function createQueueActions(
     } else {
       pick = pickNextQueueJob(
         st.printQueue,
-        st.printers,
+        onlyOn ? st.printers.filter((p) => p.id === onlyOn) : st.printers,
         st.printerStatuses,
         busyPrinterIds(st.printHistory, st.printers),
         confirmedBedIds(st.bedClear, Date.now()),
@@ -221,8 +221,8 @@ export function createQueueActions(
 
     clearQueue: () => set({ printQueue: [] }),
 
-    dispatchQueueJob: async (jobId?: string, bedClearOn?: string) => {
-      await startQueuedJob(jobId, bedClearOn);
+    dispatchQueueJob: async (jobId?: string, bedClearOn?: string, onlyOn?: string) => {
+      await startQueuedJob(jobId, bedClearOn, onlyOn);
     },
 
     setBedClear: (printerId, clear) => {

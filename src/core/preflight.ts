@@ -632,3 +632,42 @@ export function analysisMap(
     ],
   };
 }
+
+export interface PlateModel {
+  id: string;
+  name: string;
+  /** Triangles at their place on the plate, 9 numbers each. */
+  positions: Float32Array;
+}
+
+export interface PlateCheck {
+  preflight: PreflightReport;
+  /** Analysis map over all models, when one is turned on. */
+  map: PreflightMap | null;
+}
+
+/** Check every model of a plate. */
+export function checkPlateModels(models: PlateModel[], settings: PreflightSettings, map: AnalysisMapKind | 'none'): PlateCheck {
+  const reports = models.map((m) => preflightMesh(m.positions, settings, m.id, m.name));
+  const issues = reports.flatMap((r) => r.issues);
+  const maps = map === 'none' ? [] : models.map((m) => analysisMap(m.positions, map, settings)).filter((m) => m !== null);
+  return {
+    preflight: {
+      ok: issues.length === 0,
+      issueCount: issues.reduce((sum, issue) => sum + issue.count, 0),
+      issues,
+      triangles: reports.reduce((sum, r) => sum + r.triangles, 0),
+    },
+    map: maps.length ? { ...maps[0], positions: joined(maps.map((m) => m.positions)), colors: joined(maps.map((m) => m.colors)) } : null,
+  };
+}
+
+function joined(parts: Float32Array[]): Float32Array {
+  const out = new Float32Array(parts.reduce((n, a) => n + a.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}

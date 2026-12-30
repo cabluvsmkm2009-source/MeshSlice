@@ -28,6 +28,7 @@ bun run start      # open the built app
 bun run smoke      # build, start the app, add a box, slice, check the result, clean up
 bun run ui-check   # build, start with mock printers and cameras, check Farm and Print UI
 bun run path-check # build, run the whole path on simulated printers, then break things on purpose
+bun run speed-check # import and slice models of 500,000 and 1 million triangles, and measure time, freezes and memory
 bun run batch -- --help   # headless batch slicer (built-in engine, no window)
 bun run dev        # Vite dev server + Electron with hot reload
 bun test           # tests: geometry, slicing, project files and store
@@ -43,6 +44,8 @@ bun run typecheck
 `bun run ui-check` runs the Farm and Print UI checks against a local mock server for OctoPrint, Moonraker, PrusaLink, snapshot images and MJPEG live streams. It uses a temporary data folder and checks printer setup, Farm and Print layout, queue actions and auto-dispatch, history Retry, locked controls, live-stream errors/timeout/Refresh, row fit, library delete protection and local token storage. It exits with code 1 if a check fails. Add `-- --keep-shots` to keep the screenshots in a temporary folder, or `-- --shots <dir>` to keep them in a folder you choose. CI runs the check under Xvfb and uploads the screenshots if it fails. It uses mock printers and cameras, not real hardware.
 
 `bun run path-check` goes the whole path with three simulated printers of different brands: import (bad files too) and repair, slice, queue, send, watch, pause and stop. Then it breaks things on purpose: a lost connection, an upload cut in the middle, the app killed during a print and while it sends a file, and a full disk (macOS only). Add `-- --slicer <program>` to slice with your own OrcaSlicer, or `-- --download-orca` to get OrcaSlicer through the setup window first, as a new user does (about 400 MB, into a temporary folder). No real printer is used.
+
+`bun run speed-check` fails when an import of 500,000 triangles takes over 5 s, the window stops for over 0.2 s, or the app needs over 2.5 GB. Add `-- --slicer <program>` to also measure the time MeshSlice adds to OrcaSlicer (limit 5 s), `-- --slack 3` on a slow computer, or `-- --size 500k` for only the smaller model.
 
 All three live checks can test a packaged or installed app: set `MESHSLICE_APP` to its program file. Add `-- --no-build` to use the files that are already built.
 

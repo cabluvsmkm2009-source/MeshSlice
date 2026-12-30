@@ -1,6 +1,5 @@
 // Printer status polling timers and desktop notifications, kept out of the store actions.
 let printTimer: ReturnType<typeof setInterval> | null = null;
-let printRefresh: Promise<void> | null = null;
 let refreshStatus: (() => void) | null = null;
 
 /** Set the callback that the polling timer calls every 4 seconds. */
@@ -18,19 +17,6 @@ export function startPrintTimer(): void {
 export function stopPrintTimer(): void {
   if (printTimer) clearInterval(printTimer);
   printTimer = null;
-}
-
-/** Run one status read at a time, so a slow printer cannot finish the same job twice. */
-export function printRefreshOnce(run: () => Promise<void>): Promise<void> {
-  if (printRefresh) return printRefresh;
-  printRefresh = (async () => {
-    try {
-      await run();
-    } finally {
-      printRefresh = null;
-    }
-  })();
-  return printRefresh;
 }
 
 export function notifyUser(title: string, body: string): void {

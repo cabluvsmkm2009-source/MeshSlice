@@ -1,5 +1,6 @@
-import type { Manifold } from 'manifold-3d';
+import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { getKernel } from './kernel';
+import { joinEqualCorners } from './meshIndex';
 
 /** Read triangle positions from a Manifold. */
 export function manifoldPositions(m: Manifold): { positions: Float32Array; indices: Uint32Array } {
@@ -21,7 +22,7 @@ export function manifoldPositions(m: Manifold): { positions: Float32Array; indic
  * Returns null if the mesh is not a closed solid.
  */
 export function manifoldFromTriangles(positions: Float32Array | number[], indices?: Uint32Array): Manifold | null {
-  const { Manifold, Mesh } = getKernel();
+  const { Mesh } = getKernel();
   let vp: Float32Array;
   let tv: Uint32Array;
   if (indices) {
@@ -42,8 +43,18 @@ export function manifoldFromTriangles(positions: Float32Array | number[], indice
     for (let i = 0; i < tv.length; i++) tv[i] = i;
   }
   if (tv.length < 3) return null;
-  const mesh = new Mesh({ numProp: 3, vertProperties: vp, triVerts: tv });
-  mesh.merge();
+  // Most files repeat each corner with exactly the same numbers. Joining those here is much faster than the
+  // kernel's own search, which is only needed when corners almost meet.
+  const { ids, verts } = joinEqualCorners(vp);
+  return (
+    closedManifold(new Mesh({ numProp: 3, vertProperties: verts, triVerts: ids })) ??
+    closedManifold(new Mesh({ numProp: 3, vertProperties: vp, triVerts: tv }), true)
+  );
+}
+
+function closedManifold(mesh: InstanceType<ManifoldToplevel['Mesh']>, merge = false): Manifold | null {
+  const { Manifold } = getKernel();
+  if (merge) mesh.merge();
   let m: Manifold;
   try {
     m = new Manifold(mesh);
@@ -151,12 +162,16 @@ export function trianglesToBinarySTL(positions: Float32Array): Uint8Array {
   return new Uint8Array(buf);
 }
 
+/** True when the size matches the triangle count that a binary STL has in its header. */
+export function isBinaryStl(data: Uint8Array): boolean {
+  if (data.byteLength < 84) return false;
+  return 84 + new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(80, true) * 50 === data.byteLength;
+}
+
 /** Read a binary or ASCII STL into triangle soup positions (3 floats per vertex). */
 export function stlToPositions(data: Uint8Array): Float32Array {
   const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const isBinary =
-    data.byteLength >= 84 && 84 + dv.getUint32(80, true) * 50 === data.byteLength;
-  if (isBinary) {
+  if (isBinaryStl(data)) {
     const n = dv.getUint32(80, true);
     const out = new Float32Array(n * 9);
     let off = 84;

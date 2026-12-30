@@ -1,18 +1,18 @@
 // Store actions for saving, opening and recovery.
-import { deserializeProject } from '../core/project';
 import type { OpenedProject } from '../shared/api';
 import { parseRecoveryText, recoveryTimeText } from '../shared/recovery';
 import { addRecent } from './persist';
 import { type AppState } from './store-types';
-import { clearRecoveryCopy, serializeCurrentProject } from './recovery';
+import { readProject } from './mesh-client';
+import { clearRecoveryCopy, currentProjectBytes } from './recovery';
 import type { StoreApi } from './store-core';
 import { ipcMessage } from './store-helpers';
 
 export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
   const { set, get, applyLoaded } = c;
   /** Open project text as the current project and drop the old recovery copy. */
-  const loadProject = (res: OpenedProject): void => {
-    const loaded = deserializeProject(res.content);
+  const loadProject = async (res: OpenedProject): Promise<void> => {
+    const loaded = await readProject(res.content);
     applyLoaded(loaded, {
       projectName: res.name.replace(/\.(meshslice|json)$/i, ''),
       dirty: false,
@@ -26,7 +26,7 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
     saveProject: async () => {
       const st = get();
       try {
-        const text = serializeCurrentProject(st);
+        const text = await currentProjectBytes(st);
         const saved = await window.api.saveProject(st.projectName, text);
         if (!saved) return;
         const base = saved.replace(/^.*[\\/]/, '').replace(/\.(meshslice|json)$/i, '');
@@ -48,7 +48,7 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
         if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
         const res = await window.api.openProject();
         if (!res) return;
-        loadProject(res);
+        await loadProject(res);
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
       }
@@ -59,7 +59,7 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
         const st = get();
         if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
         const res = await window.api.openProjectPath(filePath);
-        loadProject(res);
+        await loadProject(res);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         set({
@@ -91,7 +91,7 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
       const info = get().recovery;
       if (!info) return;
       try {
-        const loaded = deserializeProject(info.content);
+        const loaded = await readProject(info.content);
         const when = recoveryTimeText(info.savedAt);
         applyLoaded(loaded, {
           projectName: info.projectName,

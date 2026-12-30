@@ -1,4 +1,5 @@
 import type { Manifold } from 'manifold-3d';
+import { edgeTable, indexTriangles, overlappingBoxes } from './meshIndex';
 import { rebuildSolid } from './rebuild';
 import { manifoldFromTriangles } from './stl';
 
@@ -11,6 +12,8 @@ export interface RepairInfo {
   selfIntersections: number;
   /** Set when the surface had to be built again: details smaller than this many mm are lost. */
   rebuiltDetail?: number;
+  /** Check of the mesh, when nothing had to be changed. */
+  report?: MeshReport;
 }
 
 interface RepairResult {
@@ -19,8 +22,6 @@ interface RepairResult {
   flippedTriangles: number;
   removedTriangles: number;
 }
-
-const GRID = 1000; // 0.001 mm position grid for merging vertices
 
 export interface MeshReport {
   /** Valid triangles after bad ones are left out. */
@@ -42,7 +43,7 @@ export interface MeshReport {
   shells: number;
   /** The whole surface faces inward (negative volume). */
   insideOut: boolean;
-  /** Closed surface: no open, non-manifold or bad triangles. */
+  /** Closed surface: no open or non-manifold edges and no repeated triangles. */
   watertight: boolean;
   /** No inside-out surface and no triangles with the wrong direction. */
   normalsOk: boolean;
@@ -59,7 +60,7 @@ export function meshProblemParts(r: MeshReport): string[] {
   if (r.nonManifoldEdges > 0) parts.push(n(r.nonManifoldEdges, 'non-manifold edge'));
   if (r.selfIntersections > 0) parts.push(n(r.selfIntersections, 'self-intersection'));
   if (r.duplicateTriangles > 0) parts.push(n(r.duplicateTriangles, 'duplicate triangle'));
-  if (r.degenerateTriangles > 0) parts.push(n(r.degenerateTriangles, 'flat triangle'));
+  if (r.degenerateTriangles > 0 && !r.watertight) parts.push(n(r.degenerateTriangles, 'flat triangle'));
   if (r.inconsistentEdges > 0) parts.push('some triangles have the wrong direction');
   if (r.insideOut) parts.push('the surface is inside out');
   return parts;
@@ -79,7 +80,7 @@ function dot3(a: V3, b: V3): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-function vertAt(verts: number[], id: number): V3 {
+function vertAt(verts: ArrayLike<number>, id: number): V3 {
   return [verts[id * 3], verts[id * 3 + 1], verts[id * 3 + 2]];
 }
 
@@ -170,67 +171,48 @@ function triTriIntersect(A: V3[], B: V3[]): boolean {
   return false;
 }
 
-/** Count intersecting triangle pairs with a sweep along X, and keep up to 2000 pairs for cleanup. */
-function findSelfIntersections(verts: number[], tris: number[]): { count: number; pairs: [number, number][] } {
-  const triCount = tris.length / 3;
-  const boxes = new Float64Array(triCount * 6);
-  for (let t = 0; t < triCount; t++) {
-    let minX = Infinity, minY = Infinity, minZ = Infinity;
-    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (let k = 0; k < 3; k++) {
-      const id = tris[t * 3 + k];
-      const x = verts[id * 3], y = verts[id * 3 + 1], z = verts[id * 3 + 2];
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
-    boxes[t * 6] = minX;
-    boxes[t * 6 + 1] = minY;
-    boxes[t * 6 + 2] = minZ;
-    boxes[t * 6 + 3] = maxX;
-    boxes[t * 6 + 4] = maxY;
-    boxes[t * 6 + 5] = maxZ;
+/** Pairs kept for the cleanup of a mesh that passes through itself. */
+const MAX_PAIRS = 2000;
+
+/** True when all of triangle b lies on one side of the plane of triangle a. Most neighbors do, so this comes first. */
+function apart(verts: ArrayLike<number>, tris: ArrayLike<number>, a: number, b: number): boolean {
+  const p = tris[a * 3] * 3, q = tris[a * 3 + 1] * 3, r = tris[a * 3 + 2] * 3;
+  const px = verts[p], py = verts[p + 1], pz = verts[p + 2];
+  const ux = verts[q] - px, uy = verts[q + 1] - py, uz = verts[q + 2] - pz;
+  const vx = verts[r] - px, vy = verts[r + 1] - py, vz = verts[r + 2] - pz;
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const eps = 1e-9 * Math.sqrt(nx * nx + ny * ny + nz * nz);
+  let above = 0;
+  let under = 0;
+  for (let k = 0; k < 3; k++) {
+    const o = tris[b * 3 + k] * 3;
+    const d = nx * (verts[o] - px) + ny * (verts[o + 1] - py) + nz * (verts[o + 2] - pz);
+    if (d > eps) above++;
+    else if (d < -eps) under++;
   }
-  const order = Array.from({ length: triCount }, (_, i) => i).sort((a, b) => boxes[a * 6] - boxes[b * 6]);
-  const active: number[] = [];
+  return above === 3 || under === 3;
+}
+
+/** Count intersecting triangle pairs, and keep up to 2000 pairs for cleanup, in order along X. */
+function findSelfIntersections(verts: ArrayLike<number>, tris: ArrayLike<number>): { count: number; pairs: [number, number][] } {
   let count = 0;
-  const pairs: [number, number][] = [];
-  for (const i of order) {
-    const iminX = boxes[i * 6];
-    const iminY = boxes[i * 6 + 1], imaxY = boxes[i * 6 + 4];
-    const iminZ = boxes[i * 6 + 2], imaxZ = boxes[i * 6 + 5];
-    let write = 0;
-    for (let k = 0; k < active.length; k++) {
-      const j = active[k];
-      if (boxes[j * 6 + 3] < iminX) continue;
-      active[write++] = j;
-      if (boxes[j * 6 + 1] > imaxY || iminY > boxes[j * 6 + 4]) continue;
-      if (boxes[j * 6 + 2] > imaxZ || iminZ > boxes[j * 6 + 5]) continue;
-      const i0 = tris[i * 3], i1 = tris[i * 3 + 1], i2 = tris[i * 3 + 2];
-      const j0 = tris[j * 3], j1 = tris[j * 3 + 1], j2 = tris[j * 3 + 2];
-      if (
-        i0 === j0 || i0 === j1 || i0 === j2 ||
-        i1 === j0 || i1 === j1 || i1 === j2 ||
-        i2 === j0 || i2 === j1 || i2 === j2
-      )
-        continue;
-      if (
-        triTriIntersect(
-          [vertAt(verts, i0), vertAt(verts, i1), vertAt(verts, i2)],
-          [vertAt(verts, j0), vertAt(verts, j1), vertAt(verts, j2)],
-        )
-      ) {
-        count++;
-        if (pairs.length < 2000) pairs.push([i, j]);
-      }
-    }
-    active.length = write;
-    active.push(i);
-  }
-  return { count, pairs };
+  let pairs: [number, number][] = [];
+  const low = (t: number) => Math.min(verts[tris[t * 3] * 3], verts[tris[t * 3 + 1] * 3], verts[tris[t * 3 + 2] * 3]);
+  const byX = (a: number, b: number) => low(a) - low(b) || a - b;
+  const firstPairs = () => pairs.sort((a, b) => byX(a[0], b[0]) || byX(a[1], b[1])).slice(0, MAX_PAIRS);
+  overlappingBoxes(verts, tris, (a, b) => {
+    const a0 = tris[a * 3], a1 = tris[a * 3 + 1], a2 = tris[a * 3 + 2];
+    const b0 = tris[b * 3], b1 = tris[b * 3 + 1], b2 = tris[b * 3 + 2];
+    if (a0 === b0 || a0 === b1 || a0 === b2 || a1 === b0 || a1 === b1 || a1 === b2 || a2 === b0 || a2 === b1 || a2 === b2) return;
+    if (apart(verts, tris, a, b) || apart(verts, tris, b, a)) return;
+    const [i, j] = byX(a, b) > 0 ? [a, b] : [b, a];
+    const corners = (t: number) => [vertAt(verts, tris[t * 3]), vertAt(verts, tris[t * 3 + 1]), vertAt(verts, tris[t * 3 + 2])];
+    if (!triTriIntersect(corners(i), corners(j))) return;
+    count++;
+    pairs.push([i, j]);
+    if (pairs.length >= 100 * MAX_PAIRS) pairs = firstPairs();
+  });
+  return { count, pairs: firstPairs() };
 }
 
 /**
@@ -244,71 +226,17 @@ export function analyzeMesh(positions: Float32Array): MeshReport {
     insideOut: false, watertight: false, normalsOk: false, ok: false,
   });
   if (positions.length < 9 || positions.length % 9 !== 0) return empty();
-  const verts: number[] = [];
-  const index = new Map<string, number>();
-  const vertexOf = (x: number, y: number, z: number): number => {
-    const k = `${Math.round(x * GRID)},${Math.round(y * GRID)},${Math.round(z * GRID)}`;
-    let id = index.get(k);
-    if (id === undefined) {
-      id = verts.length / 3;
-      verts.push(x, y, z);
-      index.set(k, id);
-    }
-    return id;
-  };
-
-  const tris: number[] = [];
-  const seenTri = new Set<string>();
-  let duplicateTriangles = 0;
-  let degenerateTriangles = 0;
-  let volume6 = 0;
-  for (let t = 0; t < positions.length / 9; t++) {
-    const o = t * 9;
-    const a = vertexOf(positions[o], positions[o + 1], positions[o + 2]);
-    const b = vertexOf(positions[o + 3], positions[o + 4], positions[o + 5]);
-    const c = vertexOf(positions[o + 6], positions[o + 7], positions[o + 8]);
-    if (a === b || b === c || c === a) {
-      degenerateTriangles++;
-      continue;
-    }
-    const ax = verts[a * 3], ay = verts[a * 3 + 1], az = verts[a * 3 + 2];
-    const bx = verts[b * 3], by = verts[b * 3 + 1], bz = verts[b * 3 + 2];
-    const cx = verts[c * 3], cy = verts[c * 3 + 1], cz = verts[c * 3 + 2];
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) {
-      degenerateTriangles++;
-      continue;
-    }
-    const key = [a, b, c].sort((x, y) => x - y).join('_');
-    if (seenTri.has(key)) {
-      duplicateTriangles++;
-      continue;
-    }
-    seenTri.add(key);
-    tris.push(a, b, c);
-    volume6 += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
-  }
+  const { verts, tris, duplicates: duplicateTriangles, degenerate: degenerateTriangles } = indexTriangles(positions);
   const triCount = tris.length / 3;
   if (triCount === 0) return empty();
-
-  const edges = new Map<number, { t: number[]; s: number[]; dir: [number, number] }>();
-  const boundary: [number, number][] = [];
+  let volume6 = 0;
   for (let t = 0; t < triCount; t++) {
-    const tri = [tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]];
-    for (let i = 0; i < 3; i++) {
-      const p = tri[i];
-      const q = tri[(i + 1) % 3];
-      const key = (p < q ? p : q) * 4294967296 + (p < q ? q : p);
-      let e = edges.get(key);
-      if (!e) {
-        e = { t: [], s: [], dir: [p, q] };
-        edges.set(key, e);
-      }
-      e.t.push(t);
-      e.s.push(p < q ? 1 : -1);
-    }
+    const a = tris[t * 3] * 3, b = tris[t * 3 + 1] * 3, c = tris[t * 3 + 2] * 3;
+    const bx = verts[b], by = verts[b + 1], bz = verts[b + 2];
+    const cx = verts[c], cy = verts[c + 1], cz = verts[c + 2];
+    volume6 += verts[a] * (by * cz - bz * cy) + verts[a + 1] * (bz * cx - bx * cz) + verts[a + 2] * (bx * cy - by * cx);
   }
+
   const parent = new Int32Array(triCount);
   for (let i = 0; i < triCount; i++) parent[i] = i;
   const find = (x: number): number => {
@@ -318,24 +246,25 @@ export function analyzeMesh(positions: Float32Array): MeshReport {
     }
     return x;
   };
-  const union = (a: number, b: number) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[ra] = rb;
-  };
-  let boundaryEdges = 0;
-  let nonManifoldEdges = 0;
+  const edges = edgeTable(tris);
+  const sideEnd = (side: number) => tris[side % 3 === 2 ? side - 2 : side + 1];
   let inconsistentEdges = 0;
-  for (const e of edges.values()) {
-    if (e.t.length === 1) {
-      boundaryEdges++;
-      boundary.push(e.dir);
-    } else {
-      if (e.t.length > 2) nonManifoldEdges++;
-      if (e.t.length === 2 && e.s[0] === e.s[1]) inconsistentEdges++;
-      for (let i = 1; i < e.t.length; i++) union(e.t[0], e.t[i]);
-    }
+  for (let side = 0; side < tris.length; side++) {
+    const e = edges.sides[side];
+    const first = edges.first[e];
+    if (first === side) continue;
+    if (edges.uses[e] === 2 && tris[first] === tris[side]) inconsistentEdges++;
+    const ra = find(Math.floor(first / 3));
+    const rb = find(Math.floor(side / 3));
+    if (ra !== rb) parent[ra] = rb;
   }
+  const boundary: [number, number][] = [];
+  let nonManifoldEdges = 0;
+  for (let e = 0; e < edges.count; e++) {
+    if (edges.uses[e] === 1) boundary.push([tris[edges.first[e]], sideEnd(edges.first[e])]);
+    else if (edges.uses[e] > 2) nonManifoldEdges++;
+  }
+  const boundaryEdges = boundary.length;
 
   // Boundary edges chained into loops: one loop per hole. A broken chain still counts as one hole.
   const out = new Map<number, number[]>();
@@ -366,8 +295,9 @@ export function analyzeMesh(positions: Float32Array): MeshReport {
 
   const selfIntersections = findSelfIntersections(verts, tris).count;
   const insideOut = volume6 < -1e-9;
-  const watertight =
-    boundaryEdges === 0 && nonManifoldEdges === 0 && duplicateTriangles === 0 && degenerateTriangles === 0;
+  // A flat triangle in a closed surface has no area, so nothing is missing without it. Very detailed models have
+  // some where corners are closer than the grid.
+  const watertight = boundaryEdges === 0 && nonManifoldEdges === 0 && duplicateTriangles === 0;
   const normalsOk = !insideOut && inconsistentEdges === 0;
   return {
     triangles: triCount,
@@ -504,51 +434,12 @@ function triangulateHole(loop: [number, number][], verts: number[]): [number, nu
  */
 export function repairTriangleSoup(positions: Float32Array): RepairResult | null {
   if (positions.length < 9 || positions.length % 9 !== 0) return null;
-  const verts: number[] = [];
-  const index = new Map<string, number>();
-  const vertexOf = (x: number, y: number, z: number): number => {
-    const k = `${Math.round(x * GRID)},${Math.round(y * GRID)},${Math.round(z * GRID)}`;
-    let id = index.get(k);
-    if (id === undefined) {
-      id = verts.length / 3;
-      verts.push(x, y, z);
-      index.set(k, id);
-    }
-    return id;
-  };
-
-  // Triangles with merged vertices; drop flat triangles and duplicate copies.
+  // Triangles with merged vertices, without flat triangles and copies.
+  const soup = indexTriangles(positions);
+  const verts = Array.from(soup.verts);
   const tris: [number, number, number][] = [];
-  const seenTri = new Set<string>();
-  let removedTriangles = 0;
-  const triCount = positions.length / 9;
-  for (let t = 0; t < triCount; t++) {
-    const o = t * 9;
-    const a = vertexOf(positions[o], positions[o + 1], positions[o + 2]);
-    const b = vertexOf(positions[o + 3], positions[o + 4], positions[o + 5]);
-    const c = vertexOf(positions[o + 6], positions[o + 7], positions[o + 8]);
-    if (a === b || b === c || c === a) {
-      removedTriangles++;
-      continue;
-    }
-    const ax = verts[a * 3], ay = verts[a * 3 + 1], az = verts[a * 3 + 2];
-    const ux = verts[b * 3] - ax, uy = verts[b * 3 + 1] - ay, uz = verts[b * 3 + 2] - az;
-    const vx = verts[c * 3] - ax, vy = verts[c * 3 + 1] - ay, vz = verts[c * 3 + 2] - az;
-    const nx = uy * vz - uz * vy;
-    const ny = uz * vx - ux * vz;
-    const nz = ux * vy - uy * vx;
-    if (Math.hypot(nx, ny, nz) < 1e-12) {
-      removedTriangles++;
-      continue;
-    }
-    const triKey = [a, b, c].sort((x, y) => x - y).join('_');
-    if (seenTri.has(triKey)) {
-      removedTriangles++;
-      continue;
-    }
-    seenTri.add(triKey);
-    tris.push([a, b, c]);
-  }
+  for (let t = 0; t < soup.tris.length; t += 3) tris.push([soup.tris[t], soup.tris[t + 1], soup.tris[t + 2]]);
+  let removedTriangles = soup.duplicates + soup.degenerate;
   if (tris.length < 4) return null;
 
   interface EdgeUse {
@@ -557,9 +448,9 @@ export function repairTriangleSoup(positions: Float32Array): RepairResult | null
     tri: number;
     sign: number; // +1 when the base triangle goes u -> v, -1 for v -> u
   }
-  const edgeKey = (u: number, v: number) => (u < v ? `${u}_${v}` : `${v}_${u}`);
+  const edgeKey = (u: number, v: number) => (u < v ? u * 4294967296 + v : v * 4294967296 + u);
   const buildEdges = () => {
-    const map = new Map<string, EdgeUse[]>();
+    const map = new Map<number, EdgeUse[]>();
     for (let t = 0; t < tris.length; t++) {
       const [a, b, c] = tris[t];
       for (const [p, q] of [
@@ -779,46 +670,12 @@ interface CleanupResult {
  * Returns null when a clean closed solid cannot be made.
  */
 function cleanupSelfIntersections(positions: Float32Array): CleanupResult | null {
-  const verts: number[] = [];
-  const index = new Map<string, number>();
-  const vertexOf = (x: number, y: number, z: number): number => {
-    const k = `${Math.round(x * GRID)},${Math.round(y * GRID)},${Math.round(z * GRID)}`;
-    let id = index.get(k);
-    if (id === undefined) {
-      id = verts.length / 3;
-      verts.push(x, y, z);
-      index.set(k, id);
-    }
-    return id;
-  };
+  const { verts, tris: corners, duplicates, degenerate } = indexTriangles(positions);
   const tris: [number, number, number][] = [];
-  const seen = new Set<string>();
-  let removedTriangles = 0;
+  for (let t = 0; t < corners.length; t += 3) tris.push([corners[t], corners[t + 1], corners[t + 2]]);
+  let removedTriangles = duplicates + degenerate;
   let holesFilled = 0;
   let flippedTriangles = 0;
-  for (let o = 0; o < positions.length; o += 9) {
-    const a = vertexOf(positions[o], positions[o + 1], positions[o + 2]);
-    const b = vertexOf(positions[o + 3], positions[o + 4], positions[o + 5]);
-    const c = vertexOf(positions[o + 6], positions[o + 7], positions[o + 8]);
-    if (a === b || b === c || c === a) {
-      removedTriangles++;
-      continue;
-    }
-    const ax = verts[a * 3], ay = verts[a * 3 + 1], az = verts[a * 3 + 2];
-    const ux = verts[b * 3] - ax, uy = verts[b * 3 + 1] - ay, uz = verts[b * 3 + 2] - az;
-    const vx = verts[c * 3] - ax, vy = verts[c * 3 + 1] - ay, vz = verts[c * 3 + 2] - az;
-    if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-12) {
-      removedTriangles++;
-      continue;
-    }
-    const key = [a, b, c].sort((x, y) => x - y).join('_');
-    if (seen.has(key)) {
-      removedTriangles++;
-      continue;
-    }
-    seen.add(key);
-    tris.push([a, b, c]);
-  }
   if (tris.length < 4) return null;
 
   // Connected shells (triangles joined through shared edges).
@@ -836,19 +693,8 @@ function cleanupSelfIntersections(positions: Float32Array): CleanupResult | null
     const rb = find(b);
     if (ra !== rb) parent[ra] = rb;
   };
-  const edgeFirst = new Map<string, number>();
-  for (let t = 0; t < tris.length; t++) {
-    for (const [p, q] of [
-      [tris[t][0], tris[t][1]],
-      [tris[t][1], tris[t][2]],
-      [tris[t][2], tris[t][0]],
-    ] as const) {
-      const k = p < q ? `${p}_${q}` : `${q}_${p}`;
-      const other = edgeFirst.get(k);
-      if (other === undefined) edgeFirst.set(k, t);
-      else union(t, other);
-    }
-  }
+  const edges = edgeTable(corners);
+  for (let side = 0; side < corners.length; side++) union(Math.floor(side / 3), Math.floor(edges.first[edges.sides[side]] / 3));
   const comps = new Map<number, number[]>();
   for (let t = 0; t < tris.length; t++) {
     const r = find(t);
@@ -1073,7 +919,7 @@ function closeSolid(positions: Float32Array): RepairInfo | null {
   const direct = manifoldFromTriangles(positions);
   if (direct) {
     if (direct.volume() >= 0) {
-      return { manifold: direct, repaired: false, holesFilled: 0, flippedTriangles: 0, removedTriangles: 0, selfIntersections: 0 };
+      return { manifold: direct, repaired: false, holesFilled: 0, flippedTriangles: 0, removedTriangles: 0, selfIntersections: 0, report };
     }
     // Inside-out mesh: turn all triangles around.
     direct.delete();

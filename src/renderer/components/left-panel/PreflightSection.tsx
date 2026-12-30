@@ -31,7 +31,7 @@ export function PreflightSection({ active }: { active: boolean }) {
       case 'repair':
         if (targetId) {
           if (targetId !== selectedId) select(targetId);
-          repairMesh(targetId);
+          void repairMesh(targetId);
         }
         break;
       case 'supports':
@@ -48,13 +48,13 @@ export function PreflightSection({ active }: { active: boolean }) {
         break;
     }
     // Check again after the state change lands.
-    setTimeout(() => runPreflight(), 100);
+    setTimeout(() => void runPreflight(), 100);
   };
 
   return (
     <div className="menu-section preflight-section">
       <div className="row-actions">
-        <button type="button" className="btn small" onClick={() => runPreflight()} disabled={visible.length === 0}>
+        <button type="button" className="btn small" onClick={() => void runPreflight()} disabled={visible.length === 0}>
           Run checks
         </button>
         {selected && (

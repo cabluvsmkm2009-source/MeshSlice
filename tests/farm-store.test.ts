@@ -147,6 +147,58 @@ describe('print farm store actions', () => {
     expect(useStore.getState().printStatus?.state).toBe('printing');
   });
 
+  /** Let printer p1 answer only when the returned function is called. */
+  const holdFirstPrinter = () => {
+    const ask = window.api.printerStatus;
+    let answer = () => {};
+    const wait = new Promise<void>((resolve) => (answer = resolve));
+    window.api.printerStatus = async (cfg: PrinterConfig) => {
+      if (cfg.id === 'p1') await wait;
+      return ask(cfg);
+    };
+    return answer;
+  };
+  const moment = () => new Promise((r) => setTimeout(r, 5));
+
+  test('a printer that does not answer holds up only itself', async () => {
+    const answer = holdFirstPrinter();
+    statuses = { p1: status('idle'), p2: status('printing', 10) };
+    const first = useStore.getState().refreshPrinterStatus();
+    await moment();
+    expect(useStore.getState().printerStatuses.p2.progress).toBe(10);
+    expect(useStore.getState().printerStatuses.p1).toBeUndefined();
+    // The next round asks the other printer again, and leaves the slow one to its first question.
+    statuses.p2 = status('printing', 11);
+    const second = useStore.getState().refreshPrinterStatus();
+    await moment();
+    expect(useStore.getState().printerStatuses.p2.progress).toBe(11);
+    expect(calls.filter((x) => x === 'status:p1').length).toBe(0);
+    answer();
+    await Promise.all([first, second]);
+    expect(calls.filter((x) => x === 'status:p1').length).toBe(1);
+    expect(useStore.getState().printerStatuses.p1.state).toBe('idle');
+  });
+
+  test('an answer of one printer does not start a job on another one that has not answered', async () => {
+    statuses = { p1: status('idle'), p2: status('printing', 10) };
+    await useStore.getState().refreshPrinterStatus();
+    await useStore.getState().enqueueCurrent('');
+    const answer = holdFirstPrinter();
+    // A person starts a print on p1, but MeshSlice only knows that it was idle.
+    statuses.p1 = status('printing', 1);
+    useStore.setState({ autoDispatch: true, bedClear: { p1: Date.now() } });
+    const round = useStore.getState().refreshPrinterStatus();
+    await moment();
+    expect(calls.some((x) => x.startsWith('print:'))).toBe(false);
+    answer();
+    await round;
+    await moment();
+    expect(calls.some((x) => x.startsWith('print:'))).toBe(false);
+    expect(useStore.getState().bedClear.p1).toBeUndefined();
+    expect(useStore.getState().printQueue.length).toBe(1);
+    useStore.setState({ autoDispatch: false });
+  });
+
   test('a non-active printer error raises a built-in watchdog alert', async () => {
     statuses = { p1: status('idle'), p2: { ...status('error'), error: 'Heater failure' } };
     await useStore.getState().refreshPrinterStatus();

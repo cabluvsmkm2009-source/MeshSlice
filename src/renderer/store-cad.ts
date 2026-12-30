@@ -2,7 +2,8 @@
 import { defaultCadOperation, shellManifold, threadedPart, type CadOperation } from '../core/cad';
 import { faceRef, featureLabel, resolvePick, toFrame, type CadFeature, type CadPart, type FaceRef, type FeatureOf } from '../core/cadPart';
 import { emptySketch, nextId, rectangleSketch, type Pt2 } from '../core/sketch';
-import { cadIsCurrent, faceOutline, partMeshOf, pickedEdges, pickedFace, solidFromPart, withPart } from './cad-objects';
+import { cadIsCurrent, faceOutline, partMeshOf, pickedEdges, pickedFace, placeInPart, solidFromPart, withPart } from './cad-objects';
+import type { Vec3 } from '../core/types';
 import { staleSlice } from './store-helpers';
 import { PALETTE, uid, type AppState, type SceneObject } from './store-types';
 import type { StoreApi } from './store-core';
@@ -37,7 +38,14 @@ function partBuilder(c: StoreApi) {
   const latest = (o: SceneObject): CadFeature[] =>
     pending?.objectId === o.id && pending.from === o.cad ? pending.features : o.cad!.features;
   /** Build a changed history and put the new shape in place. The model stays as it is when the build fails. */
-  const rebuild = async (obj: SceneObject, features: CadFeature[], done: string | null, key = ''): Promise<boolean> => {
+  const rebuild = async (
+    obj: SceneObject,
+    features: CadFeature[],
+    done: string | null,
+    key = '',
+    /** Another model that is now a part of this one. */
+    usedId = '',
+  ): Promise<boolean> => {
     const run = ++runs;
     const from = obj.cad!;
     pending = { objectId: obj.id, from, features, run };
@@ -58,7 +66,7 @@ function partBuilder(c: StoreApi) {
         ...hist(cur, key),
         ...staleSlice(cur),
         directSelection: null,
-        objects: cur.objects.map((o) => (o.id === obj.id ? withPart(o, { features, origin }, manifold) : o)),
+        objects: cur.objects.filter((o) => o.id !== usedId).map((o) => (o.id === obj.id ? withPart(o, { features, origin }, manifold) : o)),
         notice: done ? { kind: 'info', text: done } : null,
       }));
       return true;
@@ -231,6 +239,26 @@ export function createCadActions(
           const edges = pickedEdges(obj, mesh, sel);
           if (!edges.length) throw new Error('Pick one or more edges of the CAD part first, with the Face & edge tool.');
           step = { id, kind: req.kind, edges, size: req.size };
+        } else if (req.kind === 'thread') {
+          if (sel?.kind !== 'round' || sel.objectId !== obj.id)
+            throw new Error('Pick the round side of a rod or a hole first, with the Face & edge tool.');
+          step = { id, ...req, face: sel.face };
+        } else if (req.kind === 'pattern') {
+          // The middle of the part is the usual place to turn around.
+          step = { id, ...req, center: obj.cad!.origin.map((v) => Math.round(v * 1000) / 1000) as Vec3 };
+        } else if (req.kind === 'combine') {
+          const other = get().objects.find((o) => o.id === req.otherId);
+          if (!other || other.id === obj.id || !cadIsCurrent(other)) throw new Error('Pick another CAD part on the plate.');
+          step = {
+            id,
+            kind: 'combine',
+            mode: req.mode,
+            name: other.name,
+            features: cloneData(other.cad!.features),
+            matrix: placeInPart(obj, other),
+          };
+          await rebuild(obj, [...obj.cad!.features, step], `${featureLabel(step)}: done.`, '', req.keep ? '' : other.id);
+          return;
         } else {
           const picked = pickedFace(obj, mesh, sel);
           const needsFace = req.kind === 'hole' || req.open;

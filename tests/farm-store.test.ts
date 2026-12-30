@@ -297,6 +297,26 @@ describe('print farm store actions', () => {
     expect(useStore.getState().printQueue.length).toBe(0);
   });
 
+  test('a print that ends alerts the phone, counts its hours, and says when maintenance is due', async () => {
+    const sent: { kind: string; title: string; body: string }[] = [];
+    (window.api as any).alertsSend = (alert: (typeof sent)[number]) => void sent.push(alert);
+    useStore.setState({ care: { p1: { hours: 24, tasks: [{ id: 'a', name: 'Clean the bed', every: 25, doneAt: 0 }] } } });
+    statuses.p1 = { ...status('printing', 50), fileName: 'cube.gcode', timeElapsed: 3600 };
+    await useStore.getState().refreshPrinterStatus();
+    expect(sent).toEqual([]);
+    // Many printers forget the time once the print has ended.
+    statuses.p1 = { ...status('idle', 100), fileName: 'cube.gcode' };
+    await useStore.getState().refreshPrinterStatus();
+    await useStore.getState().refreshPrinterStatus();
+    expect(sent).toEqual([
+      { kind: 'done', title: 'Print finished on One', body: 'cube.gcode' },
+      { kind: 'trouble', title: 'Maintenance is due on One', body: 'Clean the bed' },
+    ]);
+    expect(useStore.getState().care.p1.hours).toBe(25);
+    expect(useStore.getState().care.p2).toBeUndefined();
+    useStore.setState({ care: {} });
+  });
+
   test('a print started outside the app or by hand drops the bed confirmation', async () => {
     await useStore.getState().refreshPrinterStatus();
     useStore.getState().setBedClear('p1', true);

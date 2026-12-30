@@ -42,7 +42,7 @@ export function OrcaProfilePicker() {
       <input
         type="search"
         className="printer-search"
-        placeholder={machine ? 'Change printer…' : 'Find your printer, for example ender 3 v2'}
+        placeholder={machine ? 'Change printer…' : 'Find your printer, like ender 3'}
         aria-label="Find OrcaSlicer printer"
         value={query}
         onFocus={() => void loadPrinters()}

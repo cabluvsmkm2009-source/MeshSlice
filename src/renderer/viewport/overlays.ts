@@ -89,9 +89,9 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
     polyline(pts, '#ffd166', false);
     for (const p of pts) marker(p, '#ffd166', 1.0);
   }
-  if (direct?.kind === 'face') {
-    // Yellow sheets just in front of each selected flat face.
-    const faces = direct.faces ?? [{ faceTriangles: direct.faceTriangles, normal: direct.normal, area: direct.area }];
+  if (direct?.kind === 'face' || direct?.kind === 'round') {
+    // Yellow sheets just in front of each selected face.
+    const faces = (direct.kind === 'face' ? direct.faces : undefined) ?? [direct];
     for (const face of faces) {
       if (face.faceTriangles.length < 9) continue;
       const g = new THREE.BufferGeometry();

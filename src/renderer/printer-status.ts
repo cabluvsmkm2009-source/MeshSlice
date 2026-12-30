@@ -7,6 +7,7 @@ import { isOtherFile } from '../core/machineMatch';
 import { evaluateWatchdog, newWatchdogState, type WatchdogState } from '../core/printWatchdog';
 import { gramsUsed, takeFromSpool } from '../core/spools';
 import { beginClearing, runClearing } from './store-clearing';
+import { countPrintTime } from './store-care';
 import type { StoreApi } from './store-core';
 import { pauseFailedPrint, runFailureChecks } from './store-failure';
 import { notifyUser } from './store-print-runtime';
@@ -113,7 +114,10 @@ async function handleStatus(
   if (c.get().printWatching) noteLostLink(look);
   noteObico(look);
   look.ended = howItEnded(look);
-  if (look.ended) noteEnd(c.get(), look, look.ended);
+  if (look.ended) {
+    noteEnd(c.get(), look, look.ended);
+    countPrintTime(c, printer, printedMs(look));
+  }
   await takeFrame(c, look);
 
   let failed: JobContext | null = null;
@@ -237,6 +241,12 @@ function howItEnded({ status, job, now, tooOld, isActive, wasActive }: Look): En
   return null;
 }
 
+/** How long the print ran. The printer's own count is best; it can be gone once the print has ended. */
+function printedMs({ status, prev, job, now }: Look): number {
+  const sec = Math.max(status.timeElapsed ?? 0, prev?.timeElapsed ?? 0);
+  return sec > 0 ? sec * 1000 : job && !job.restored ? now - job.startedAt : 0;
+}
+
 function noteEnd(st: AppState, look: Look, ended: Ended): void {
   const { printer, status, job } = look;
   if (job) look.changed = { ...job, state: ended, endedAt: look.now };
@@ -250,7 +260,7 @@ function noteEnd(st: AppState, look: Look, ended: Ended): void {
     kind: ended === 'completed' ? 'info' : 'error',
     text: `${label}: ${name} on ${printer.name}.${st.autoDispatch && st.printQueue.length > 0 ? next : ''}`,
   };
-  notifyUser(`${label} on ${printer.name}`, name);
+  notifyUser(`${label} on ${printer.name}`, name, ended === 'completed' ? 'done' : 'trouble');
 }
 
 /** A camera picture: a fresh one while the shown printer prints, and one at the end of a failed or cancelled job. */

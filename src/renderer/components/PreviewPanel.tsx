@@ -1,8 +1,9 @@
 import { SimulationControls } from './preview/SimulationControls';
 import { PreviewLegend } from './preview/PreviewLegend';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPrintTimeline } from '../../core/simulate';
 import { clampLayerIndex, layerStartPoint, parseLayerJump } from '../../core/layers';
+import { filamentGrams } from '../../core/printInfo';
 import { useStore } from '../store';
 
 function fmtTime(sec: number): string {
@@ -65,6 +66,9 @@ export function PreviewPanel() {
   const setLayer = useStore((s) => s.setPreviewLayer);
   const stats = useStore((s) => s.sliceStats);
   const source = useStore((s) => s.sliceSource);
+  const gcode = useStore((s) => s.gcode);
+  const diameter = useStore((s) => s.settings.filamentDiameter);
+  const grams = useMemo(() => (gcode ? filamentGrams(gcode, stats, diameter) : null), [gcode, stats, diameter]);
   const warnings = useStore((s) => s.sliceWarnings);
   const simulating = useStore((s) => s.simulating);
   const simPlaying = useStore((s) => s.simPlaying);
@@ -120,7 +124,26 @@ export function PreviewPanel() {
 
   return (
     <div className="preview-panel">
-      <div className="panel-title">Preview</div>
+      <div className="section-head">
+        <h3>Preview</h3>
+      </div>
+      <div className="stats stats-top">
+        {stats && (
+          <>
+            <div className="stat">
+              <span>Print time</span>
+              <b>{fmtTime(stats.timeSec)}</b>
+            </div>
+            <div className="stat">
+              <span>Filament</span>
+              <b>
+                {grams !== null ? `${grams.toFixed(1)} g · ` : ''}
+                {stats.filamentMm >= 1000 ? `${(stats.filamentMm / 1000).toFixed(2)} m` : `${Math.round(stats.filamentMm)} mm`}
+              </b>
+            </div>
+          </>
+        )}
+      </div>
       {warnings.length > 0 && (
         <ul className="slice-warnings" aria-label="Slicer warnings">
           {warnings.map((w) => (
@@ -207,21 +230,6 @@ export function PreviewPanel() {
       <PreviewLegend />
 
       <div className="stats">
-        {stats && (
-          <>
-            <div className="stat">
-              <span>Time</span>
-              <b>{fmtTime(stats.timeSec)}</b>
-            </div>
-            <div className="stat">
-              <span>Filament</span>
-              <b>
-                {stats.filamentMm >= 1000 ? `${(stats.filamentMm / 1000).toFixed(2)} m` : `${Math.round(stats.filamentMm)} mm`} ·{' '}
-                {stats.filamentCm3.toFixed(1)} cm³
-              </b>
-            </div>
-          </>
-        )}
         <div className="stat">
           <span>Segments</span>
           <b>{preview.segCount.toLocaleString()}</b>

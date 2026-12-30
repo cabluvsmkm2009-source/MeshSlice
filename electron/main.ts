@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, Menu, nativeImage, safeStorage, shell, Tray } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MenuAction, TrayStatus } from '../src/shared/api';
@@ -120,6 +120,44 @@ function updateTray(status: TrayStatus): void {
   appTray.setContextMenu(trayMenu());
 }
 
+/** Stops waiting for the last answer about closing the window. */
+let endAsk: (() => void) | null = null;
+
+/** Ask in the window whether to close with unsaved work. A page that does not react gets a system question instead. */
+function askClose(win: BrowserWindow, done: (close: boolean) => void): void {
+  endAsk?.();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  const finish = (close: boolean) => {
+    endAsk?.();
+    done(close);
+  };
+  const timer = setTimeout(() => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Cancel', 'Close without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'MeshSlice Studio',
+      message: 'You have unsaved changes.',
+      detail: 'Close the window and lose your changes?',
+    });
+    finish(choice === 1);
+  }, 2000);
+  const onAnswer = (e: IpcMainEvent, answer: unknown) => {
+    if (e.sender !== win.webContents) return;
+    clearTimeout(timer);
+    if (answer !== 'asking') finish(answer === 'close');
+  };
+  endAsk = () => {
+    clearTimeout(timer);
+    ipcMain.removeListener('app:answer-close', onAnswer);
+    endAsk = null;
+  };
+  ipcMain.on('app:answer-close', onAnswer);
+  win.webContents.send('app:ask-close');
+}
+
 function createWindow(): BrowserWindow {
   // A new window starts with a clean editor; flags from an earlier window do not carry over.
   dirty = false;
@@ -179,24 +217,17 @@ function createWindow(): BrowserWindow {
     }
     if (forceClose || !dirty) return;
     e.preventDefault();
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning',
-      buttons: ['Cancel', 'Close without saving'],
-      defaultId: 0,
-      cancelId: 0,
-      title: 'MeshSlice Studio',
-      message: 'You have unsaved changes.',
-      detail: 'Close the window and lose your changes?',
+    askClose(win, (close) => {
+      if (close) {
+        forceClose = true;
+        // The user chose to drop the changes, so the recovery copy goes too.
+        void clearRecovery(app.getPath('userData')).finally(() => {
+          if (!win.isDestroyed()) win.close();
+        });
+      } else if (quitting) {
+        quitting = false;
+      }
     });
-    if (choice === 1) {
-      forceClose = true;
-      // The user chose to drop the changes, so the recovery copy goes too.
-      void clearRecovery(app.getPath('userData')).finally(() => {
-        if (!win.isDestroyed()) win.close();
-      });
-    } else if (quitting) {
-      quitting = false;
-    }
   });
 
   return win;

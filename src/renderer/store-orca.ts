@@ -8,7 +8,7 @@ import { ipcMessage, staleSlice, withLayerClamp } from './store-helpers';
 import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 
-export const NO_ORCA_PROFILE = { orcaVendor: '', orcaMachine: '', orcaProcess: '', orcaFilament: '', orcaBase: '' };
+export const NO_ORCA_PROFILE = { orcaVendor: '', orcaMachine: '', orcaProcess: '', orcaFilament: '', orcaBase: '', orcaExtra: {} };
 
 type Part = 'all' | 'process' | 'filament';
 
@@ -24,6 +24,9 @@ export function createOrcaActions(
   | 'pickOrcaProcess'
   | 'pickOrcaFilament'
   | 'clearOrcaProfile'
+  | 'setOrcaExtra'
+  | 'setShowAllSettings'
+  | 'loadOrcaSettings'
 > {
   const { set, get, hist } = c;
 
@@ -75,6 +78,7 @@ export function createOrcaActions(
         orcaProcess: names.process,
         orcaFilament: names.filament,
         orcaBase: JSON.stringify({ settings: base, origin: bedOrigin(set3.machine) }),
+        orcaExtra: part === 'all' ? {} : cur.orcaExtra,
       },
     });
   };
@@ -88,7 +92,36 @@ export function createOrcaActions(
       if (fresh()) apply(data, s.orcaVendor, names, part);
     });
 
+  let asked = '';
+
   return {
+    setOrcaExtra: (key, value) => {
+      const { [key]: _old, ...rest } = get().settings.orcaExtra;
+      get().setSettings({ orcaExtra: value === null ? rest : { ...rest, [key]: value } });
+    },
+    setShowAllSettings: (on) => set({ showAllSettings: on }),
+
+    loadOrcaSettings: async () => {
+      const s = get().settings;
+      if (s.engine !== 'orca' || s.printerType === 'resin' || typeof window.api?.orcaSettings !== 'function') return;
+      if (!s.externalPath) {
+        set({ orcaSettingsError: 'OrcaSlicer is not set up yet. Open Printer and engine to download it or find it.' });
+        return;
+      }
+      const settings = { ...s, orcaExtra: {} };
+      const key = JSON.stringify(settings);
+      if (key === asked) return;
+      asked = key;
+      try {
+        const data = need(await window.api.orcaSettings(settings));
+        if (asked === key) set({ orcaSettings: data, orcaSettingsError: '' });
+      } catch (err) {
+        if (asked !== key) return;
+        asked = '';
+        set({ orcaSettingsError: ipcMessage(err) });
+      }
+    },
+
     openSetup: () => set({ setupOpen: true }),
     finishSetup: (engine) => {
       if (engine) get().selectEngine(engine);

@@ -191,14 +191,14 @@ function FaceActions({ sel }: { sel: Extract<Pick, { kind: 'face' }> }) {
           <button
             className="btn"
             onClick={() => applyDirectEdit('replaceFace', directDist)}
-            title={`Move this face to a new flat face (${directDist} mm, tilt ${faceTiltX}° / ${faceTiltY}°). Set the tilt in the Left menu.`}
+            title={`Move this face to a new flat face (${directDist} mm, tilt ${faceTiltX}° / ${faceTiltY}°). Set the tilt in Edit > Tools, in the Model panel.`}
           >
             Replace face
           </button>
           <button
             className="btn"
             onClick={() => applyDirectEdit('hole', holeDiameter)}
-            title={`Cut a ${holeThrough ? 'through' : `${holeDepth} mm deep`} hole of ${holeDiameter} mm at the picked point. Set size and depth in the Left menu.`}
+            title={`Cut a ${holeThrough ? 'through' : `${holeDepth} mm deep`} hole of ${holeDiameter} mm at the picked point. Set size and depth in Edit > Tools, in the Model panel.`}
           >
             Hole
           </button>
@@ -280,7 +280,7 @@ function EdgeActions({ sel }: { sel: Extract<Pick, { kind: 'edge' }> }) {
           <button
             className="btn"
             onClick={() => applyDirectEdit('vround', varRadiusEnd)}
-            title={`Variable fillet from ${varRadiusStart} mm to ${varRadiusEnd} mm along the picked edge chain. Set both radii in the Left menu.`}
+            title={`Variable fillet from ${varRadiusStart} mm to ${varRadiusEnd} mm along the picked edge chain. Set both radii in Edit > Tools, in the Model panel.`}
           >
             Variable fillet
           </button>
@@ -312,6 +312,11 @@ function PickBar({ mode }: { mode: 'direct' | 'objects' | 'faces' | 'edges' }) {
       {(mode !== 'direct' || !sel) && <span className="toolbar-hint">{hint}</span>}
       {mode === 'objects' && selectedCount > 0 && <span className="toolbar-hint">{selectedCount} selected.</span>}
       {sel?.kind === 'face' && mode !== 'edges' && <FaceActions sel={sel} />}
+      {sel?.kind === 'round' && (
+        <span className="toolbar-hint">
+          Round face, {Math.round(sel.radius * 200) / 100} mm across. Cut a thread in it in the CAD panel.
+        </span>
+      )}
       {sel?.kind === 'edge' && mode !== 'faces' && <EdgeActions sel={sel} />}
       {sel && (
         <button className="btn" onClick={clearDirectSelection} title="Clear the face or edge pick">

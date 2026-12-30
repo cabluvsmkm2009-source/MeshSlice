@@ -42,6 +42,7 @@ import { createFarmControlActions } from './store-farm-controls';
 import { createOutcomeActions } from './store-outcomes';
 import { createSpoolActions } from './store-spools';
 import { createFailureActions } from './store-failure';
+import { createCareActions } from './store-care';
 import { createPhoneActions, sendPhoneState } from './store-phone';
 import { createCadActions } from './store-cad';
 import { createEngineeringActions } from './store-engineering';
@@ -100,7 +101,7 @@ export const useStore = create<AppState>((set, get) => {
     tool: null,
     pending: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
     gizmoMode: 'translate',
-    gizmoSpeed: 1,
+    gizmoSpeed: stored.gizmoSpeed ?? 1,
     preview: null,
     previewLayer: 0,
     hiddenFeatures: [],
@@ -108,6 +109,11 @@ export const useStore = create<AppState>((set, get) => {
     ...SIM_OFF,
     simSpeed: 60,
     gcode: null,
+    plateSlices: {},
+    question: null,
+    orcaSettings: null,
+    orcaSettingsError: '',
+    showAllSettings: false,
     resinJob: null,
     sliceStats: null,
     sliceSource: null,
@@ -156,6 +162,8 @@ export const useStore = create<AppState>((set, get) => {
     failureModel: null,
     failureModelPart: null,
     phone: null,
+    phoneAlerts: null,
+    care: stored.care ?? {},
     printLibrary: [],
     printAlerts: {},
     printStatus: null,
@@ -255,6 +263,7 @@ export const useStore = create<AppState>((set, get) => {
     ...createSpoolActions(core),
     ...createFailureActions(core),
     ...createPhoneActions(core),
+    ...createCareActions(core),
     ...createCadActions(core),
     ...createEngineeringActions(core),
   };

@@ -1,3 +1,4 @@
+import { ask } from '../ask';
 import { useState } from 'react';
 import { useStore } from '../store';
 import type { PrinterConfig } from '../../shared/api';
@@ -128,8 +129,16 @@ export function SpoolPanel({ printer }: { printer: PrinterConfig | null }) {
               </button>
               <button
                 className="btn small"
-                onClick={() => {
-                  if (window.confirm(`Delete the spool "${s.name}"?`)) deleteSpool(s.id);
+                onClick={async () => {
+                  if (
+                    await ask({
+                      title: 'Delete the spool?',
+                      text: `"${s.name}" is removed from the list.`,
+                      action: 'Delete spool',
+                      danger: true,
+                    })
+                  )
+                    deleteSpool(s.id);
                 }}
               >
                 Delete

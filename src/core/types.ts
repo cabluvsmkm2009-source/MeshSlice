@@ -473,6 +473,8 @@ export interface PrintSettings {
   orcaFilament: string;
   /** Settings as they were when the profiles were picked (JSON), so only later changes replace profile values. */
   orcaBase: string;
+  /** OrcaSlicer settings without a control of their own that the user changed, by OrcaSlicer's name for them. */
+  orcaExtra: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: PrintSettings = {
@@ -586,4 +588,5 @@ export const DEFAULT_SETTINGS: PrintSettings = {
   orcaProcess: '',
   orcaFilament: '',
   orcaBase: '',
+  orcaExtra: {},
 };

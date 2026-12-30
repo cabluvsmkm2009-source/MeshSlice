@@ -49,6 +49,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
       [withMod('Z'), 'Undo'],
       [withMod('Shift+Z'), 'Redo'],
       [withMod('F'), 'Search the slicer settings'],
+      [withMod(','), 'Open the preferences'],
       ['?', 'Show this list'],
     ],
   },

@@ -9,6 +9,7 @@ export interface WindowActions {
   about: () => void;
   updates: () => void;
   shortcuts: () => void;
+  preferences: () => void;
   print: () => void;
   farm: () => void;
   findSetting: () => void;
@@ -28,6 +29,8 @@ export function useMenuActions(open: WindowActions): void {
         actions.current.about();
       } else if (action === 'shortcuts') {
         actions.current.shortcuts();
+      } else if (action === 'preferences') {
+        actions.current.preferences();
       } else if (action === 'check-updates') {
         actions.current.updates();
         // Keep a verified download, a running download or a running check when the window reopens.
@@ -50,6 +53,8 @@ export function useMenuActions(open: WindowActions): void {
         void st.exportModelObj();
       } else if (action === 'export-selected') {
         void st.exportSelectedFiles();
+      } else if (action === 'export-all-plates') {
+        void st.exportAllPlates();
       } else if (action === 'export-gcode') {
         void st.exportGcode();
       }

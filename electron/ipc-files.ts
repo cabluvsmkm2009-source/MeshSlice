@@ -184,14 +184,15 @@ function registerDialogs(): void {
           .basename(String(f.name || 'model.stl'))
           .replace(/[\\/:*?"<>|]+/g, '_')
           .trim() || 'model.stl';
-      const name = raw.toLowerCase().endsWith('.stl') ? raw : `${raw}.stl`;
-      const stem = name.replace(/\.stl$/i, '');
+      const ext = /\.(stl|gcode|zip)$/i.exec(raw)?.[0] ?? '';
+      const name = ext ? raw : `${raw}.stl`;
+      const stem = name.slice(0, name.length - (ext || '.stl').length);
       let target = path.join(folder, name);
       let n = 2;
       for (;;) {
         try {
           await fs.access(target);
-          target = path.join(folder, `${stem}-${n}.stl`);
+          target = path.join(folder, `${stem}-${n}${ext || '.stl'}`);
           n++;
         } catch {
           break;
@@ -289,20 +290,6 @@ export function registerFileIpc(unsaved: UnsavedWork): void {
     unsaved.setDirty(Boolean(value));
     // Saved work or a newly opened project: no recovery copy is needed.
     if (!value) void clearRecovery(app.getPath('userData'));
-  });
-
-  ipcMain.handle('dialog:confirmDiscard', async (e, message: string): Promise<boolean> => {
-    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-    const res = await dialog.showMessageBox(win ?? undefined!, {
-      type: 'warning',
-      buttons: ['Cancel', 'Discard changes'],
-      defaultId: 0,
-      cancelId: 0,
-      title: 'MeshSlice Studio',
-      message: String(message || 'Discard the unsaved changes?'),
-      detail: 'The unsaved changes cannot be restored.',
-    });
-    return res.response === 1;
   });
 
   // The page keeps the queue, history and settings in its storage, and Chromium writes that to disk

@@ -8,12 +8,12 @@ import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 describe('settings search', () => {
   test('finds a setting by its name, its group and other words for it', () => {
     expect(settingMatches('layer h', 'Layer height', 'Quality')).toBe(true);
-    expect(settingMatches('perimeters', 'Wall loops', 'Walls and solid layers')).toBe(true);
-    expect(settingMatches('support density', 'Density', 'Support')).toBe(true);
-    expect(settingMatches('infill density', 'Density', 'Support')).toBe(false);
+    expect(settingMatches('perimeters', 'Wall loops', 'Strength')).toBe(true);
+    expect(settingMatches('support density', 'Support density', 'Support and adhesion')).toBe(true);
+    expect(settingMatches('infill density', 'Support density', 'Support and adhesion')).toBe(false);
   });
   test('a switch answers to the settings it shows', () => {
-    expect(settingMatches('scarf length', 'Scarf seam', 'Walls and solid layers')).toBe(true);
+    expect(settingMatches('scarf length', 'Scarf seam', 'Strength')).toBe(true);
   });
   test('an empty search shows everything, and a strange word nothing', () => {
     expect(settingMatches('  ', 'Fan', 'Cooling')).toBe(true);

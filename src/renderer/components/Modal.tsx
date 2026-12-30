@@ -1,7 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Icon } from '../icons';
 import { EmergencyStop } from './EmergencyStop';
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]';
+
+/** Open windows, the top one last. Only the top one listens to the keys. */
+const open: object[] = [];
 
 /**
  * A window over the app. Escape closes it, Tab stays inside it, and the focus goes back where it was.
@@ -27,10 +31,12 @@ export function Modal(props: {
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
+    const me = {};
+    open.push(me);
     card.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       const el = card.current;
-      if (!el) return;
+      if (!el || open[open.length - 1] !== me) return;
       if (e.key === 'Escape') {
         close.current();
         return;
@@ -49,6 +55,7 @@ export function Modal(props: {
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
+      open.splice(open.indexOf(me), 1);
       before?.focus?.();
     };
   }, []);
@@ -67,7 +74,7 @@ export function Modal(props: {
           <div className="modal-title">{title}</div>
           <EmergencyStop />
           <button className="icon-btn" onClick={onClose} disabled={!closable} title="Close" aria-label="Close">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         {tabs}

@@ -1,3 +1,4 @@
+import { ask } from '../ask';
 import { useState } from 'react';
 import { useStore } from '../store';
 import type { PrinterConfig } from '../../shared/api';
@@ -153,8 +154,9 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
           className="btn small"
           disabled={jobActive}
           title={blockTitle}
-          onClick={() => {
-            if (!window.confirm(`Home all axes on ${printer.name}? Make sure the bed is clear.`)) return;
+          onClick={async () => {
+            if (!(await ask({ title: 'Home all axes?', text: `Make sure the bed of ${printer.name} is clear.`, action: 'Home axes' })))
+              return;
             void printerControl({ type: 'home' }, printer.id);
           }}
         >
@@ -164,8 +166,15 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
           className="btn small"
           disabled={jobActive}
           title={blockTitle}
-          onClick={() => {
-            if (!window.confirm(`Turn the motors off on ${printer.name}? The head or bed can move by hand.`)) return;
+          onClick={async () => {
+            if (
+              !(await ask({
+                title: 'Turn the motors off?',
+                text: `The head and bed of ${printer.name} can then be moved by hand.`,
+                action: 'Turn motors off',
+              }))
+            )
+              return;
             void printerControl({ type: 'motors-off' }, printer.id);
           }}
         >
@@ -182,8 +191,15 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
           className="btn small"
           disabled={jobActive}
           title={blockTitle}
-          onClick={() => {
-            if (!window.confirm(`Run "${calibrate}" on ${printer.name}? Keep the printer clear and watch it.`)) return;
+          onClick={async () => {
+            if (
+              !(await ask({
+                title: 'Run the calibration?',
+                text: `Keep ${printer.name} clear and watch it while it moves.`,
+                action: 'Run calibration',
+              }))
+            )
+              return;
             void printerControl({ type: 'calibrate', target: calibrate }, printer.id);
           }}
         >
@@ -193,19 +209,27 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
           className="btn small"
           disabled={jobActive}
           title={blockTitle}
-          onClick={() => {
-            if (!window.confirm(`Restart the firmware on ${printer.name}? The current job will stop.`)) return;
+          onClick={async () => {
+            if (
+              !(await ask({
+                title: 'Restart the firmware?',
+                text: `A running job on ${printer.name} stops.`,
+                action: 'Restart firmware',
+                danger: true,
+              }))
+            )
+              return;
             void printerControl({ type: 'firmware-restart' }, printer.id);
           }}
         >
           Firmware restart
         </button>
+      </div>
+      <div className="print-actions estop-row">
         <button
           className="btn small danger"
-          onClick={() => {
-            if (!window.confirm(`EMERGENCY STOP on ${printer.name}? This stops the printer now.`)) return;
-            void printerControl({ type: 'emergency-stop' }, printer.id);
-          }}
+          title="Stops the printer at once, without a question"
+          onClick={() => void printerControl({ type: 'emergency-stop' }, printer.id)}
         >
           Emergency stop
         </button>

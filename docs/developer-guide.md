@@ -57,9 +57,9 @@ GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request:
 
 The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the real app with a temporary data folder, so your own settings are not touched. They end with code 1 when something fails. Two options work with all of them: `-- --no-build` uses the files that are already built, and the variable `MESHSLICE_APP` points to the program file of a packaged or installed app.
 
-**`smoke`** slices a box, checks the G-code and preview, draws a CAD bracket with the mouse, changes its first sketch, exports STEP and reads that file back.
+**`smoke`** slices a box, checks the G-code and preview, draws a CAD bracket with the mouse, changes its first sketch, exports STEP and reads that file back. It also repeats a hole, cuts a thread and joins two parts.
 
-**`ui-check`** checks that every panel opens, typed settings, dropped files, settings search, keys, text size and contrast in both themes, printer setup, layout, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
+**`ui-check`** checks that every panel opens, typed settings, dropped files, settings search, keys, text size and contrast in both themes, printer setup, layout, slicing of all plates, phone alerts, maintenance, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
 
 **`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
 
@@ -156,6 +156,12 @@ No build has been signed with a real certificate yet, so the first signed releas
 - **PrusaLink:** `/api/v1/status`, `/api/v1/job` and `/api/v1/storage`; `PUT` to upload, `POST` to start, `PUT` to pause and resume, `DELETE` to cancel.
 - **Bambu Lab:** MQTT and FTPS on the local network, from community documentation. The maker does not publish the protocol.
 - **Spoolman:** `PUT /api/v1/spool/{id}/use` with `use_weight`.
+
+**CAD parts.** A part is a list of steps (`src/core/cadPart.ts`) that `electron/cad-kernel.ts` builds with OpenCascade in its own process. Faces have names that come from the step that made them, so later steps find them again. A pattern repeats the solid that its step added or cut. A combine step holds a copy of the other part's steps and its place. OpenCascade often fails on a long helix in one piece, so a thread uses one piece for each turn, and the result is checked against the expected volume.
+
+**Phone.** `electron/phone.ts` serves the phone view on the local addresses, Tailscale's too. `electron/alerts.ts` posts alerts to an ntfy topic with a random name, kept sealed.
+
+**OrcaSlicer's own settings.** `electron/orca-settings.ts` reads the list from the user's own OrcaSlicer: it slices a tiny block and reads the settings at the end of the G-code. `sanitizeExtra` in `src/core/orcaExtra.ts` drops settings that could run a program or reach a printer.
 
 **Private data.** Printer keys and Obico tokens are sealed with the system keychain (Electron safeStorage). On Linux the plain-text `basic_text` store is refused. A printer key goes only to the printer's own address, also when the printer redirects.
 

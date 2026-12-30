@@ -204,6 +204,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       previewLayer: 0,
       ...SIM_OFF,
       gcode: null,
+      plateSlices: {},
       sliceStats: null,
       sliceSource: null,
       sliceWarnings: [],

@@ -5,6 +5,7 @@ import type { FontFile, PrinterConfig } from '../shared/api';
 import { isFontExt, isFontId, MAX_FONT_NAME } from '../shared/fonts';
 import type { PrintJob, QueueJob } from '../shared/print';
 import { cleanSpools, type Spool } from '../core/spools';
+import { cleanCare, type PrinterCare } from '../core/maintenance';
 import { isTheme, type Theme } from './theme';
 
 /** Settings, presets, printers and recent projects kept between app starts. */
@@ -42,6 +43,8 @@ export interface StoredState {
   setupSeen: boolean;
   /** Dark or light window colors. */
   theme: Theme;
+  gizmoSpeed: number;
+  care: Record<string, PrinterCare>;
 }
 
 const KEY = 'meshslice:state:v1';
@@ -254,7 +257,9 @@ export function loadStoredState(): Partial<StoredState> {
     if (typeof raw.updateFeedUrl === 'string') out.updateFeedUrl = raw.updateFeedUrl.trim();
     if (typeof raw.updateAutoCheck === 'boolean') out.updateAutoCheck = raw.updateAutoCheck;
     if (raw.setupSeen === true) out.setupSeen = true;
+    out.care = cleanCare(raw.care);
     if (isTheme(raw.theme)) out.theme = raw.theme;
+    if (typeof raw.gizmoSpeed === 'number' && raw.gizmoSpeed >= 0.1 && raw.gizmoSpeed <= 10) out.gizmoSpeed = raw.gizmoSpeed;
     return out;
   } catch {
     return {};

@@ -37,6 +37,7 @@ const api: MeshSliceApi = {
   deleteFont: (font) => ipcRenderer.invoke('font:delete', font),
   detectSlicers: () => ipcRenderer.invoke('slicer:detect'),
   runSlicer: (req: ExternalSliceRequest) => ipcRenderer.invoke('slicer:run', req),
+  orcaSettings: (settings) => ipcRenderer.invoke('orca:settings', settings),
   orcaPrinters: () => ipcRenderer.invoke('orca:printers'),
   orcaOptions: (vendor, printer) => ipcRenderer.invoke('orca:options', vendor, printer),
   orcaProfileSet: (vendor, printer, process, filament) => ipcRenderer.invoke('orca:set', vendor, printer, process, filament),
@@ -67,6 +68,10 @@ const api: MeshSliceApi = {
       ipcRenderer.removeListener('failure:progress', listener);
     };
   },
+  alertsInfo: () => ipcRenderer.invoke('alerts:info'),
+  alertsSet: (patch) => ipcRenderer.invoke('alerts:set', patch),
+  alertsTest: () => ipcRenderer.invoke('alerts:test'),
+  alertsSend: (alert) => ipcRenderer.send('alerts:send', alert),
   phoneInfo: () => ipcRenderer.invoke('phone:info'),
   phoneSet: (on) => ipcRenderer.invoke('phone:set', on),
   phoneNewLink: () => ipcRenderer.invoke('phone:newLink'),
@@ -130,7 +135,14 @@ const api: MeshSliceApi = {
   openProject: () => ipcRenderer.invoke('project:open'),
   openProjectPath: (filePath) => ipcRenderer.invoke('project:openPath', filePath),
   setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
-  confirmDiscard: (message) => ipcRenderer.invoke('dialog:confirmDiscard', message),
+  onAskClose: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:ask-close', listener);
+    return () => {
+      ipcRenderer.removeListener('app:ask-close', listener);
+    };
+  },
+  answerClose: (answer) => ipcRenderer.send('app:answer-close', answer),
 };
 
 contextBridge.exposeInMainWorld('api', api);

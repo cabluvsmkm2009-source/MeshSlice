@@ -15,6 +15,7 @@ export function buildMenuTemplate(opts: {
           label: appName,
           submenu: [
             { label: 'About MeshSlice Studio', click: () => onAction('about') },
+            { label: 'Preferences…', accelerator: 'CmdOrCtrl+,', click: () => onAction('preferences') },
             { type: 'separator' },
             { role: 'hide' },
             { role: 'hideOthers' },
@@ -42,10 +43,17 @@ export function buildMenuTemplate(opts: {
           { label: 'STEP (B-rep)', click: () => onAction('export-step') },
           { label: 'Selected as files…', click: () => onAction('export-selected') },
           { label: 'G-code', click: () => onAction('export-gcode') },
+          { label: 'G-code of all plates…', click: () => onAction('export-all-plates') },
         ],
       },
       // Quit lives in the app menu on macOS; elsewhere it stays at the end of File.
-      ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const }]),
+      ...(isMac
+        ? []
+        : [
+            { type: 'separator' as const },
+            { label: 'Preferences…', accelerator: 'CmdOrCtrl+,', click: () => onAction('preferences') },
+            { role: 'quit' as const },
+          ]),
     ],
   };
   return [

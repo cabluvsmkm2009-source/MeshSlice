@@ -1,3 +1,5 @@
+import { ask } from '../../ask';
+import { CareList } from './CareList';
 import { useStore } from '../../store';
 import { PrinterControls } from '../PrinterControls';
 import { KIND_LABEL } from '../PrinterExtras';
@@ -111,8 +113,15 @@ export function FarmPrinters() {
                 {activeJob && (
                   <button
                     className="btn small danger"
-                    onClick={() => {
-                      if (window.confirm(`Stop the print on ${p.name}? This cannot be undone.`)) {
+                    onClick={async () => {
+                      if (
+                        await ask({
+                          title: 'Stop the print?',
+                          text: `The print on ${p.name} ends. This cannot be undone.`,
+                          action: 'Stop print',
+                          danger: true,
+                        })
+                      ) {
                         void printerAction('cancel', p.id);
                       }
                     }}
@@ -121,7 +130,8 @@ export function FarmPrinters() {
                   </button>
                 )}
               </div>
-              <details>
+              <CareList printer={p} />
+              <details className="controls">
                 <summary className="small">Controls</summary>
                 <PrinterControls printer={p} />
               </details>

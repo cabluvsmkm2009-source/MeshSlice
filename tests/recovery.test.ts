@@ -1,3 +1,4 @@
+import { answerQuestions } from './answer';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -142,6 +143,8 @@ describe('store recovery actions', () => {
   let savedProjectContent = '';
   let saveReturn: string | null;
   let confirmResult: boolean;
+  let stopAnswers = () => {};
+  afterAll(() => stopAnswers());
   let openedProject: { name: string; path: string; content: string } | null;
 
   const resetStore = (): void => {
@@ -180,6 +183,8 @@ describe('store recovery actions', () => {
     saveReturn = '/tmp/desk.meshslice';
     confirmResult = true;
     openedProject = null;
+    stopAnswers();
+    stopAnswers = answerQuestions(() => confirmResult);
     Object.defineProperty(globalThis, 'window', {
       value: {
         api: {
@@ -196,7 +201,6 @@ describe('store recovery actions', () => {
             savedProjectContent = content;
             return saveReturn;
           },
-          confirmDiscard: async () => confirmResult,
           openProject: async () => openedProject,
           openProjectPath: async () => openedProject,
         },

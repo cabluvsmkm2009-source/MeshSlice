@@ -1,7 +1,16 @@
+import { Icon } from '../../icons';
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { cadIsCurrent } from '../../cad-objects';
-import { featureLabel, type CadFeature, type HoleHead } from '../../../core/cadPart';
+import {
+  featureLabel,
+  MAX_COPIES,
+  type CadFeature,
+  type FeatureOf,
+  type HoleHead,
+  type PartAxis,
+  type SolidMode,
+} from '../../../core/cadPart';
 import { OperationFields } from '../SketchStepFields';
 import { NumField } from './controls';
 
@@ -12,6 +21,84 @@ const SCREWS = [
   { id: 'M5', diameter: 5.5, head: 9.5, depth: 5.4 },
   { id: 'M6', diameter: 6.6, head: 11, depth: 6.5 },
 ];
+
+/** Metric screw threads: size and pitch in mm. */
+const THREADS = [
+  { id: 'M4', pitch: 0.7 },
+  { id: 'M5', pitch: 0.8 },
+  { id: 'M6', pitch: 1 },
+  { id: 'M8', pitch: 1.25 },
+  { id: 'M10', pitch: 1.5 },
+];
+/** Depth of a metric thread for its pitch. */
+const threadDepth = (pitch: number) => Math.round(pitch * 0.61 * 100) / 100;
+
+const MODES: { id: SolidMode; label: string }[] = [
+  { id: 'add', label: 'Join' },
+  { id: 'cut', label: 'Cut out' },
+  { id: 'intersect', label: 'Overlap' },
+];
+
+function ModeButtons({ mode, onChange }: { mode: SolidMode; onChange: (mode: SolidMode) => void }) {
+  return (
+    <div className="seg compact">
+      {MODES.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className={`seg-btn ${mode === m.id ? 'active' : ''}`}
+          aria-pressed={mode === m.id}
+          onClick={() => onChange(m.id)}
+        >
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type PatternValues = Pick<FeatureOf<'pattern'>, 'how' | 'axis' | 'count' | 'spacing' | 'angle'>;
+
+function PatternFields({ value, onChange }: { value: PatternValues; onChange: (p: Partial<PatternValues>) => void }) {
+  return (
+    <>
+      <div className="seg compact">
+        {(['row', 'circle'] as const).map((how) => (
+          <button
+            key={how}
+            type="button"
+            className={`seg-btn ${value.how === how ? 'active' : ''}`}
+            aria-pressed={value.how === how}
+            onClick={() => onChange({ how })}
+          >
+            {how === 'row' ? 'In a row' : 'In a circle'}
+          </button>
+        ))}
+      </div>
+      <label className="field">
+        <span className="field-label">{value.how === 'row' ? 'Along' : 'Around'}</span>
+        <select value={value.axis} onChange={(e) => onChange({ axis: e.target.value as PartAxis })}>
+          <option value="X">X (across)</option>
+          <option value="Y">Y (back)</option>
+          <option value="Z">Z (up)</option>
+        </select>
+      </label>
+      <NumField
+        label="How many"
+        value={value.count}
+        min={2}
+        max={MAX_COPIES}
+        step={1}
+        onChange={(v) => onChange({ count: Math.round(v) })}
+      />
+      {value.how === 'row' ? (
+        <NumField label="Distance (mm)" value={value.spacing} step={1} onChange={(spacing) => onChange({ spacing })} />
+      ) : (
+        <NumField label="Angle (°)" value={value.angle} min={-360} max={360} step={15} onChange={(angle) => onChange({ angle })} />
+      )}
+    </>
+  );
+}
 
 function StepFields({ step }: { step: CadFeature }) {
   const change = useStore((s) => s.changeCadStep);
@@ -42,6 +129,50 @@ function StepFields({ step }: { step: CadFeature }) {
           Edit sketch
         </button>
         <OperationFields op={step.op} through={step.through} onChange={(op) => patch({ op })} />
+      </>
+    );
+  }
+  if (step.kind === 'thread') {
+    return (
+      <>
+        <NumField label="Pitch (mm)" value={step.pitch} min={0.2} step={0.1} onChange={(pitch) => patch({ pitch })} />
+        <NumField label="Depth (mm)" value={step.depth} min={0.05} step={0.05} onChange={(depth) => patch({ depth })} />
+        <label className="check-row">
+          <input type="checkbox" checked={step.left} onChange={(e) => patch({ left: e.target.checked })} />
+          <span>Left-hand thread</span>
+        </label>
+      </>
+    );
+  }
+  if (step.kind === 'pattern') {
+    const center = (k: 0 | 1 | 2) => (v: number) => patch({ center: step.center.map((c, j) => (j === k ? v : c)) });
+    return (
+      <>
+        <PatternFields value={step} onChange={patch} />
+        {step.how === 'circle' && (
+          <div className="inline-op">
+            <span className="row-label">Centre</span>
+            {([0, 1, 2] as const).map((k) => (
+              <NumField
+                key={k}
+                value={step.center[k]}
+                step={1}
+                title={`Centre ${'XYZ'[k]} from the zero point of the part`}
+                onChange={center(k)}
+              />
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+  if (step.kind === 'combine') {
+    return (
+      <>
+        <ModeButtons mode={step.mode} onChange={(mode) => patch({ mode })} />
+        <p className="muted small">
+          Holds the {step.features.length} steps of {step.name}. Deleting this step does not put that model back on the plate.
+        </p>
       </>
     );
   }
@@ -149,7 +280,7 @@ function History() {
                   aria-label={`Delete ${featureLabel(f)}`}
                   onClick={() => void remove(f.id)}
                 >
-                  ✕
+                  <Icon name="trash" />
                 </button>
               </div>
               {bad && <p className="small cad-step-error">{failed.text}</p>}
@@ -183,6 +314,8 @@ function AddStep() {
   const [headDepth, setHeadDepth] = useState(3);
   const [depth, setDepth] = useState(10);
   const [through, setThrough] = useState(true);
+  const [pitch, setPitch] = useState(1.25);
+  const [thread, setThread] = useState(threadDepth(1.25));
   const mine = sel?.objectId === selectedId ? sel : null;
   const picking = tool?.kind === 'direct';
   return (
@@ -199,8 +332,8 @@ function AddStep() {
       {!mine && (
         <p className="muted small">
           {picking
-            ? 'Click a flat face or an edge of the part. Shift-click adds more edges.'
-            : 'Pick a face to sketch, drill or open it. Pick edges to round or bevel them.'}
+            ? 'Click a flat or round face, or an edge of the part. Shift-click adds more edges.'
+            : 'Pick a flat face to sketch, drill or open it, a round face to cut a thread, or edges to round or bevel.'}
         </p>
       )}
       {mine?.kind === 'edge' && (
@@ -264,6 +397,42 @@ function AddStep() {
           </button>
         </>
       )}
+      {mine?.kind === 'round' && (
+        <>
+          <div className="field-label">Screw thread on this round face, {Math.round(mine.radius * 200) / 100} mm across</div>
+          <div className="row-actions">
+            {THREADS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="btn"
+                title={`${t.pitch} mm pitch`}
+                onClick={() => {
+                  setPitch(t.pitch);
+                  setThread(threadDepth(t.pitch));
+                }}
+              >
+                {t.id}
+              </button>
+            ))}
+          </div>
+          <NumField label="Pitch (mm)" value={pitch} min={0.2} step={0.1} onChange={setPitch} />
+          <NumField label="Depth (mm)" value={thread} min={0.05} step={0.05} onChange={setThread} />
+          <button
+            type="button"
+            className="btn wide"
+            title="Cut a thread into the outside of a rod or the inside of a hole"
+            onClick={() => void add({ kind: 'thread', pitch, depth: thread, left: false })}
+          >
+            Cut thread
+          </button>
+          <p className="muted small">
+            For a nut that fits, make the hole as wide as the rod, less two thread depths, plus about 0.4 mm of room.
+          </p>
+        </>
+      )}
+      <RepeatStep />
+      <CombineParts />
       <div className="field-label">Hollow the part</div>
       <NumField label="Wall (mm)" value={wall} min={0.2} step={0.5} onChange={setWall} />
       <div className="row-actions">
@@ -286,6 +455,87 @@ function AddStep() {
         </button>
       </div>
     </>
+  );
+}
+
+/** Steps that a pattern can do again. */
+const repeats = (f: CadFeature) =>
+  !f.off && (f.kind === 'hole' || f.kind === 'thread' || ((f.kind === 'solid' || f.kind === 'combine') && f.mode !== 'intersect'));
+
+function RepeatStep() {
+  const features = useStore((s) => s.objects.find((o) => o.id === s.selectedId)?.cad?.features);
+  const add = useStore((s) => s.addCadStep);
+  const [source, setSource] = useState('');
+  const [value, setValue] = useState<PatternValues>({ how: 'row', axis: 'X', count: 3, spacing: 10, angle: 360 });
+  const choices = (features ?? []).filter(repeats);
+  if (!choices.length) return null;
+  // The newest step is the likely one.
+  const chosen = choices.find((f) => f.id === source) ?? choices[choices.length - 1];
+  return (
+    <details className="cad-more">
+      <summary className="field-label">Repeat a step</summary>
+      <label className="field">
+        <span className="field-label">Step</span>
+        <select value={chosen.id} onChange={(e) => setSource(e.target.value)}>
+          {choices.map((f) => (
+            <option key={f.id} value={f.id}>
+              {features!.indexOf(f) + 1}. {featureLabel(f)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <PatternFields
+        value={value}
+        onChange={(p) => setValue({ ...value, ...(p.how && p.how !== value.how ? { axis: p.how === 'circle' ? 'Z' : 'X' } : {}), ...p })}
+      />
+      <button type="button" className="btn wide" onClick={() => void add({ kind: 'pattern', source: chosen.id, ...value })}>
+        Repeat step
+      </button>
+    </details>
+  );
+}
+
+function CombineParts() {
+  const objects = useStore((s) => s.objects);
+  const selectedId = useStore((s) => s.selectedId);
+  const add = useStore((s) => s.addCadStep);
+  const [other, setOther] = useState('');
+  const [mode, setMode] = useState<SolidMode>('add');
+  const [keep, setKeep] = useState(false);
+  const choices = objects.filter((o) => o.id !== selectedId && !o.blocker && o.visible && cadIsCurrent(o));
+  const chosen = choices.find((o) => o.id === other) ?? choices[0];
+  return (
+    <details className="cad-more">
+      <summary className="field-label">Join or cut with another part</summary>
+      {!chosen ? (
+        <p className="muted small">There is no other CAD part on the plate. Make or import one and move it to where it should go.</p>
+      ) : (
+        <>
+          <label className="field">
+            <span className="field-label">Other part</span>
+            <select value={chosen.id} onChange={(e) => setOther(e.target.value)}>
+              {choices.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ModeButtons mode={mode} onChange={setMode} />
+          <label className="check-row">
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            <span>Keep the other part on the plate too</span>
+          </label>
+          <button type="button" className="btn wide" onClick={() => void add({ kind: 'combine', mode, otherId: chosen.id, keep })}>
+            {mode === 'add'
+              ? `Join with ${chosen.name}`
+              : mode === 'cut'
+                ? `Cut ${chosen.name} out`
+                : `Keep the overlap with ${chosen.name}`}
+          </button>
+        </>
+      )}
+    </details>
   );
 }
 

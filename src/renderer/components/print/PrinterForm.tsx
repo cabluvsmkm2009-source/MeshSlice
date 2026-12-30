@@ -1,4 +1,5 @@
 // The form to add or change a printer.
+import { ask } from '../../ask';
 import { useState } from 'react';
 import type { PrinterConfig, PrinterKind } from '../../../shared/api';
 import { useStore } from '../../store';
@@ -93,9 +94,17 @@ export function PrinterForm({ editing, onDone }: { editing: PrinterConfig; onDon
     }
   };
 
-  const onDelete = () => {
+  const onDelete = async () => {
     if (!editing.id) return;
-    if (!window.confirm(`Remove the printer "${editing.name}"?`)) return;
+    if (
+      !(await ask({
+        title: 'Remove the printer?',
+        text: `"${editing.name}" and its connection are removed from MeshSlice Studio.`,
+        action: 'Remove printer',
+        danger: true,
+      }))
+    )
+      return;
     removePrinter(editing.id);
     onDone();
   };

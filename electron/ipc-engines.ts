@@ -11,7 +11,8 @@ import type {
   SlicerDownloadInfo,
   SlicerDownloadResult,
 } from '../src/shared/api';
-import type { ExternalEngine } from '../src/core/types';
+import type { ExternalEngine, PrintSettings } from '../src/core/types';
+import { readOrcaSettings } from './orca-settings';
 import { detectExternalSlicers, runExternalSlicer } from './external-slicer';
 import { orcaProfilesFor, type OrcaProfiles } from './orca-profiles';
 import { downloadSlicer, slicerDownloadInfo } from './slicer-download';
@@ -65,6 +66,9 @@ export function registerEngineIpc(): void {
     }
   };
   ipcMain.handle('orca:printers', async () => orcaReply((p) => p.printers()));
+  ipcMain.handle('orca:settings', async (_e, settings: PrintSettings) =>
+    orcaReply(() => readOrcaSettings(settings, app.getPath('userData'))),
+  );
   ipcMain.handle('orca:options', async (_e, vendor: unknown, printer: unknown) =>
     orcaReply((p) => p.options(String(vendor), String(printer))),
   );

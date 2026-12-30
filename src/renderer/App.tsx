@@ -1,3 +1,4 @@
+import { ask } from './ask';
 import { TopBar } from './components/TopBar';
 import { StatusBar } from './components/StatusBar';
 import { useEffect, useRef, useState } from 'react';
@@ -19,13 +20,18 @@ import { UpdateDialog } from './components/UpdateDialog';
 import { EmptyHint } from './components/EmptyHint';
 import { ToolBar } from './components/ToolBar';
 import { DropFiles } from './components/DropFiles';
+import { QuestionDialog } from './components/QuestionDialog';
+import { PreferencesDialog } from './components/PreferencesDialog';
+import { ReviewPanel, type ReviewTab } from './components/ReviewPanel';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { useMenuActions, useShortcuts, type WindowActions } from './shortcuts';
 import { applyTheme } from './theme';
 import { getViewport } from './viewport/instance';
 
-/** Below this width the menu, the preview panel and the settings leave too little room for the view. */
+/** Below this width the Model panel, the preview panel and the settings leave too little room for the view. */
 const NARROW = 1400;
+/** At this width and below, only one side panel is open at a time. */
+const ONE_PANEL = 1200;
 
 export default function App() {
   const objects = useStore((s) => s.objects);
@@ -41,6 +47,9 @@ export default function App() {
   const [farmOpen, setFarmOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewTab, setReviewTab] = useState<ReviewTab>('checks');
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const theme = useStore((s) => s.theme);
   const checkRecovery = useStore((s) => s.checkRecovery);
@@ -49,6 +58,20 @@ export default function App() {
   useEffect(() => {
     void checkRecovery();
   }, [checkRecovery]);
+
+  useEffect(() => {
+    if (typeof window.api.onAskClose !== 'function') return;
+    return window.api.onAskClose(async () => {
+      window.api.answerClose('asking');
+      const close = await ask({
+        title: 'Close without saving?',
+        text: 'The changes since the last save cannot be restored.',
+        action: 'Close without saving',
+        danger: true,
+      });
+      window.api.answerClose(close ? 'close' : 'stay');
+    });
+  }, []);
 
   // Offer the slicer setup once. Someone who already picked PrusaSlicer keeps it without a question.
   useEffect(() => {
@@ -75,24 +98,48 @@ export default function App() {
 
   useEffect(() => applyTheme(theme, (colors) => getViewport()?.setTheme(colors)), [theme]);
 
-  // In a narrow window the menu makes room for the preview, and comes back after it.
-  const closedForPreview = useRef(false);
+  // A narrow window has no room for every panel: the Model panel makes way for a panel beside the view and
+  // comes back after it, and at the smallest sizes the settings close too.
+  const beside = mode === 'preview' || reviewOpen;
+  const closedForRoom = useRef(false);
   useEffect(() => {
-    if (mode === 'preview' && window.innerWidth < NARROW) {
-      setMenuOpen((open) => {
-        closedForPreview.current = open;
-        return false;
-      });
-    } else if (mode === 'model' && closedForPreview.current) {
-      closedForPreview.current = false;
-      setMenuOpen(true);
-    }
-  }, [mode]);
+    const fit = () => {
+      if (beside && window.innerWidth < NARROW) {
+        setMenuOpen((open) => {
+          closedForRoom.current = open || closedForRoom.current;
+          return false;
+        });
+      } else if (closedForRoom.current) {
+        closedForRoom.current = false;
+        setMenuOpen(true);
+      }
+    };
+    fit();
+    const narrow = window.matchMedia(`(max-width: ${NARROW - 1}px)`);
+    narrow.addEventListener('change', fit);
+    return () => narrow.removeEventListener('change', fit);
+  }, [beside]);
+  useEffect(() => {
+    const small = window.matchMedia(`(max-width: ${ONE_PANEL}px)`);
+    const fit = () => setSettingsOpen(!small.matches);
+    if (small.matches) fit();
+    small.addEventListener('change', fit);
+    return () => small.removeEventListener('change', fit);
+  }, []);
+  const toggleMenu = () => {
+    if (!menuOpen && window.innerWidth <= ONE_PANEL) setSettingsOpen(false);
+    setMenuOpen(!menuOpen);
+  };
+  const toggleSettings = () => {
+    if (!settingsOpen && window.innerWidth <= ONE_PANEL) setMenuOpen(false);
+    setSettingsOpen(!settingsOpen);
+  };
 
   const actions: WindowActions = {
     about: () => setAboutOpen(true),
     updates: () => setUpdatesOpen(true),
     shortcuts: () => setKeysOpen(true),
+    preferences: () => setPrefsOpen(true),
     print: () => setPrintOpen(true),
     farm: () => setFarmOpen(true),
     findSetting: () => {
@@ -105,11 +152,11 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar setPrintOpen={setPrintOpen} setFarmOpen={setFarmOpen} />
+      <TopBar setPrintOpen={setPrintOpen} setFarmOpen={setFarmOpen} reviewing={reviewOpen} onReview={() => setReviewOpen((v) => !v)} />
 
       <div className="body">
-        <ErrorBoundary name="The menu">
-          <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
+        <ErrorBoundary name="The Model panel">
+          <LeftPanel collapsed={!menuOpen} onToggle={toggleMenu} />
         </ErrorBoundary>
         <div className="stage-wrap">
           <main className="stage">
@@ -133,14 +180,19 @@ export default function App() {
               </div>
             )}
           </main>
-          {mode === 'preview' && (
+          {reviewOpen && (
+            <ErrorBoundary name="The checks panel" resetKey={reviewTab}>
+              <ReviewPanel tab={reviewTab} setTab={setReviewTab} onClose={() => setReviewOpen(false)} />
+            </ErrorBoundary>
+          )}
+          {mode === 'preview' && !reviewOpen && (
             <ErrorBoundary name="The preview panel">
               <PreviewPanel />
             </ErrorBoundary>
           )}
         </div>
         <ErrorBoundary name="The slicer settings">
-          <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
+          <RightPanel collapsed={!settingsOpen} onToggle={toggleSettings} />
         </ErrorBoundary>
         {sketching && (
           <ErrorBoundary name="The sketch editor">
@@ -151,7 +203,13 @@ export default function App() {
 
       {printOpen && (
         <ErrorBoundary name="The Print window">
-          <PrintDialog onClose={() => setPrintOpen(false)} />
+          <PrintDialog
+            onClose={() => setPrintOpen(false)}
+            onFarm={() => {
+              setPrintOpen(false);
+              setFarmOpen(true);
+            }}
+          />
         </ErrorBoundary>
       )}
       {farmOpen && (
@@ -165,9 +223,11 @@ export default function App() {
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
 
+      {prefsOpen && <PreferencesDialog onClose={() => setPrefsOpen(false)} />}
       {keysOpen && <ShortcutsDialog onClose={() => setKeysOpen(false)} />}
 
-      <StatusBar onShortcuts={() => setKeysOpen(true)} />
+      <QuestionDialog />
+      <StatusBar onShortcuts={() => setKeysOpen(true)} onPreferences={() => setPrefsOpen(true)} />
       <DropFiles />
     </div>
   );

@@ -4,6 +4,7 @@
 // Run: bun run ui-check            (add -- --keep-shots, or -- --shots <dir>, to keep screenshots)
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -155,6 +156,11 @@ const HELPERS = `(() => {
       return { text: b.textContent.trim(), disabled: b.disabled };
     },
     section(title) {
+      if (title === 'Controls') {
+        const d = document.querySelector('.farm-card.active details.controls');
+        if (d) d.open = true;
+        return d;
+      }
       return [...document.querySelectorAll('.print-section')].find((s) => (s.querySelector('.print-section-title')?.textContent || '').trim().startsWith(title)) || null;
     },
     field(label) {
@@ -217,14 +223,14 @@ const HELPERS = `(() => {
       };
     },
     controls() {
-      return [...document.querySelectorAll('.printer-controls button')].map((b) => ({
+      return [...document.querySelectorAll('.farm-card.active .printer-controls button')].map((b) => ({
         text: b.textContent.trim(),
         disabled: b.disabled,
         title: b.title || '',
       }));
     },
     controlOverflow() {
-      const el = document.querySelector('.printer-controls');
+      const el = document.querySelector('.farm-card.active .printer-controls');
       if (!el) return null;
       const r = el.getBoundingClientRect();
       const bad = [...el.querySelectorAll('button,input,select')].filter((c) => {
@@ -258,20 +264,24 @@ const HELPERS = `(() => {
       return true;
     },
   };
-  window.confirm = () => true;
+  window.__asked = [];
+  window.__store.subscribe((s) => { if (!s.question || window.__asked.at(-1) === s.question) return; window.__asked.push(s.question); setTimeout(() => s.question.answer(true), 0); });
   return true;
 })()`;
 
 /** Which section of the Print or Farm window holds the things an expression looks for. */
 const SECTION_OF: [RegExp, string][] = [
-  [/(section|rows|scrollTo)\('(Status|Job|Webcam)|Add to queue|Use filament|\.imgs\(\)/, 'Print'],
-  [/(section|scrollTo)\('Controls|__t\.control|Set nozzle/, 'Controls'],
+  [
+    /(section|rows|scrollTo)\('(Status|Job|Webcam)|Add to queue|Use filament|\.imgs\(\)|querySelector(All)?\('\.chips|aria-label="Print"\] \.modal-head/,
+    'Print',
+  ],
+  [/(section|scrollTo)\('Controls|__t\.control|Set nozzle/, 'Printers'],
   [/(section|rows|scrollTo)\('Filament spools|Add spool/, 'Spools'],
   [/(section|rows|scrollTo)\('History/, 'History'],
   [/farm-card|Refresh all/, 'Printers'],
   [/(section|rows|scrollTo)\('Queue|Add current plate|Clear queue/, 'Queue'],
   [/(section|rows|scrollTo)\('G-code library/, 'G-code library'],
-  [/(section|scrollTo)\('Phone view|phone-panel/, 'Phone'],
+  [/(section|scrollTo)\('Phone (view|alerts)|phone-panel|Send a test alert/, 'Phone'],
 ];
 
 /** Open the right section first, as a person would, then run the expression. */
@@ -279,6 +289,15 @@ function inSections(run: <T>(expr: string) => Promise<T>): <T>(expr: string) => 
   return async (expr) => {
     const names = expr === HELPERS ? [] : SECTION_OF.filter(([look]) => look.test(expr)).map(([, name]) => name);
     if (names.length) {
+      const wanted = names.includes('Print') ? 'Print' : 'Print farm';
+      const other = await run<boolean>(`(() => {
+        const open = document.querySelector('[role="dialog"][aria-label="Print"], [role="dialog"][aria-label="Print farm"]');
+        if (!open || open.getAttribute('aria-label') === '${wanted}') return false;
+        open.querySelector('.modal-head > .icon-btn').click();
+        setTimeout(() => window.__t.click('${wanted === 'Print' ? 'Print…' : 'Farm…'}', document.querySelector('.topbar')), 40);
+        return true;
+      })()`);
+      if (other) await sleep(250);
       const moved = await run<boolean>(`(() => {
         const tab = [...document.querySelectorAll('.modal-tab')].find((t) => ${JSON.stringify(names)}.some((n) => t.textContent.startsWith(n)));
         if (!tab || tab.getAttribute('aria-selected') === 'true') return false;
@@ -327,6 +346,10 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
         look(name);
       }
     }
+    document.querySelector('.details-btn').click();
+    await wait();
+    look('Settings > Printer and engine');
+    document.querySelector('.details-btn').click();
     for (const tile of [...document.querySelectorAll('.right-group-grid .tool-tile')]) {
       tile.click();
       await wait();
@@ -344,8 +367,8 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
     const store = window.__store;
     const before = store.getState().settings;
     const type = async (group, label, text) => {
-      const tile = [...document.querySelectorAll('.right-group-grid .tool-tile')].find((t) => t.textContent.trim() === group);
-      if (tile.getAttribute('aria-pressed') !== 'true') tile.click();
+      const tile = group && [...document.querySelectorAll('.right-group-grid .tool-tile')].find((t) => t.textContent.trim() === group);
+      if (tile && tile.getAttribute('aria-pressed') !== 'true') tile.click();
       await wait();
       const field = [...document.querySelectorAll('.right-group .field')].find((f) => f.querySelector('.field-label')?.textContent === label);
       const box = field.querySelector('input');
@@ -362,10 +385,11 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
       await wait();
       return box.value;
     };
-    const shown = [await type('Quality', 'Layer height', '0.2'), await type('Walls', 'Ironing speed', '15'), await type('Walls', 'Ironing speed', '2')];
+    store.getState().setSettings({ ironing: true });
+    const shown = [await type('', 'Layer height', '0.2'), await type('Quality', 'Ironing speed', '15'), await type('Quality', 'Ironing speed', '2')];
     const now = store.getState().settings;
     const saved = [now.layerHeight, now.ironingSpeed];
-    store.getState().setSettings({ layerHeight: before.layerHeight, ironingSpeed: before.ironingSpeed });
+    store.getState().setSettings({ layerHeight: before.layerHeight, ironingSpeed: before.ironingSpeed, ironing: before.ironing });
     return { shown, saved };
   })()`);
   check(
@@ -373,6 +397,68 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
     'a typed setting is saved as typed, and the limit counts at the end',
     JSON.stringify(typed),
   );
+}
+
+/** The settings panel: common settings always in view, changed marks, and every OrcaSlicer setting on demand. */
+async function checkSettings(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
+  const out = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    const panel = document.querySelector('.settings-panel');
+    const labels = () => [...panel.querySelectorAll('.field-label')].filter((f) => f.offsetParent).map((f) => f.textContent);
+    for (const t of panel.querySelectorAll('.tool-tile[aria-pressed="true"]')) t.click();
+    await wait();
+    const out = { common: labels(), tiles: panel.querySelectorAll('.tool-tile').length };
+    const before = st().settings;
+    st().setSettings({ layerHeight: before.layerHeight + 0.04 });
+    await wait();
+    out.marked = [...panel.querySelectorAll('.reset-btn')].map((b) => b.getAttribute('aria-label'));
+    [...panel.querySelectorAll('.reset-btn')].find((b) => b.getAttribute('aria-label') === 'Reset Layer height')?.click();
+    await wait();
+    out.back = st().settings.layerHeight === before.layerHeight;
+    panel.querySelector('.info-btn').click();
+    await wait();
+    out.help = panel.querySelector('.field-help')?.textContent.length > 20;
+    panel.querySelector('.info-btn').click();
+    st().setSettings({ printerType: 'resin' });
+    await wait();
+    out.resin = { tiles: panel.querySelectorAll('.tool-tile').length, fields: labels() };
+    st().setSettings(before);
+    st().setSettings({ engine: 'orca' });
+    st().setOrcaExtra('wall_direction', 'cw');
+    await wait();
+    [...panel.querySelectorAll('.tool-tile')].find((t) => t.textContent.trim() === 'Strength')?.click();
+    await wait();
+    out.extra = labels().includes('Wall direction');
+    window.__store.setState({ orcaSettings: { detect_thin_wall: '0', infill_anchor: '400%', skirt_height: '1' }, showAllSettings: true });
+    await wait();
+    out.all = labels().includes('Detect thin wall') && !labels().includes('Skirt height');
+    return out;
+  })()`);
+  await shot('00a-settings.png');
+  await evaluate(`(async () => {
+    const st = () => window.__store.getState();
+    const panel = document.querySelector('.settings-panel');
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    st().undo();
+    window.__store.setState({ orcaSettings: null, showAllSettings: false });
+    st().setSettings({ engine: 'builtin', orcaExtra: {} });
+    [...panel.querySelectorAll('.tool-tile')].find((t) => t.textContent.trim() === 'Strength')?.click();
+    await wait();
+  })()`);
+  check(
+    ['Layer height', 'Infill density', 'Supports', 'Adhesion', 'Printer', 'Material'].every((l) => out.common.includes(l)) &&
+      out.tiles === 6,
+    'the common settings show without opening a group',
+    JSON.stringify(out.common),
+  );
+  check(out.marked.includes('Reset Layer height') && out.back && out.help, 'a changed setting is marked and can be reset, and help opens');
+  check(
+    out.resin.tiles === 0 && out.resin.fields.includes('Exposure') && !out.resin.fields.includes('Infill density'),
+    'a resin printer shows only resin settings',
+    JSON.stringify(out.resin),
+  );
+  check(out.extra && out.all, 'a changed OrcaSlicer setting stays in view, and all of them show on demand');
 }
 
 /** What makes everyday use quick: dropped files, settings search, keys, both color themes, and nothing over the model. */
@@ -426,7 +512,7 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     return out;
   })()`);
   check(
-    ['Nozzle temp', 'Bed temp'].every((l) => search.temperature.includes(l)) &&
+    ['Nozzle temperature', 'Bed temperature'].every((l) => search.temperature.includes(l)) &&
       JSON.stringify(search.scarf) === '["Scarf seam"]' &&
       search.none.length === 0 &&
       search.noneText,
@@ -475,6 +561,60 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
   );
   check(keys.previewBeside, 'the preview panel is beside the view, not over it', JSON.stringify(keys));
 
+  const plates = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    st().addPlate(); st().addShape('cylinder');
+    st().addPlate(); st().addShape('box');
+    await wait();
+    window.__t.click('Slice all plates');
+    for (let i = 0; i < 100 && (i < 2 || st().busy); i++) await wait(100);
+    const rows = [...document.querySelectorAll('.plate-list li')].map((r) => r.textContent);
+    const out = { rows, notice: st().notice?.text };
+    st().switchPlate(st().otherPlates.find((p) => p.name === 'Plate 1').id);
+    for (const p of st().otherPlates) st().deletePlate(p.id);
+    st().setNotice(null);
+    return out;
+  })()`);
+  check(
+    plates.rows.length === 3 && plates.rows.every((r: string) => / g$/.test(r)) && /^Sliced 3 of 3/.test(plates.notice),
+    'one click slices three plates',
+    JSON.stringify(plates),
+  );
+
+  await evaluate(`window.__t.click('Preferences')`);
+  const layout = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+    const out = { rows: [], titles: [] };
+    for (const t of document.querySelectorAll('.menu-group-grid .tool-tile')) {
+      t.click();
+      await wait();
+      out.rows.push(!!document.querySelector('.menu-panel .object-row')?.offsetParent);
+    }
+    window.__t.click('Checks', document.querySelector('.topbar'));
+    await wait();
+    for (const t of [...document.querySelectorAll('.review-panel .modal-tab')]) {
+      t.click();
+      await wait();
+      out.titles.push(document.querySelector('.review-panel h3').textContent);
+    }
+    window.__t.click('Checks', document.querySelector('.topbar'));
+    await wait();
+    out.closed = !document.querySelector('.review-panel') && !!document.querySelector('.menu-panel:not(.collapsed)');
+    return out;
+  })()`);
+  check(
+    layout.rows.length === 4 && layout.rows.every(Boolean),
+    'the models of the plate stay in view with every tool open',
+    JSON.stringify(layout),
+  );
+  check(
+    layout.titles.join() === 'Checks,Compare,Fix this print' && layout.closed,
+    'Checks, Compare and Fix this print sit beside the view with a title',
+    JSON.stringify(layout),
+  );
+
   for (const theme of ['light', 'dark']) {
     const look = await evaluate<any>(`(async () => {
       window.__store.getState().setNotice(null);
@@ -514,8 +654,12 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     })()`);
     check(look.set === theme && look.small.length === 0, `${theme} theme: no text under 12 px`, JSON.stringify(look.small.slice(0, 8)));
     check(look.faint.length === 0, `${theme} theme: text stands out from its background`, JSON.stringify(look.faint.slice(0, 8)));
+    await evaluate(
+      `document.querySelector('[role="dialog"][aria-label="Preferences"]').style.visibility = 'hidden'; document.querySelector('.modal-overlay').style.background = 'none'`,
+    );
     await shot(`00d-theme-${theme}.png`);
   }
+  await evaluate(`document.querySelector('[role="dialog"][aria-label="Preferences"] .modal-head .icon-btn').click()`);
   await evaluate(`(() => { const st = window.__store.getState(); st.removeMany(st.objects.map((o) => o.id)); })()`);
 }
 
@@ -573,8 +717,12 @@ async function run(): Promise<void> {
   );
   check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
 
+  // Below 1200 px only one side panel is open, so these checks need a wider window than some CI computers have.
+  await resizeWindow(1440, 900);
   await checkPanels(evaluate);
+  await checkSettings(evaluate);
   await checkEverydayUse(evaluate);
+  await resizeWindow(null);
 
   // 1. Slice a default box.
   const sliced = await evaluate<{ gcodeLen: number; error: string | null }>(`(async () => {
@@ -613,7 +761,7 @@ async function run(): Promise<void> {
   await poll(() => evaluate<boolean>(`!!document.querySelector('.print-result.ok')`), 4000);
   const testText = await evaluate<string>(`document.querySelector('.print-result')?.textContent || ''`);
   check(testText.includes('OctoPrint'), 'Test connection uses mock printer', testText);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 1`), 5000);
   check(await evaluate<boolean>(`window.__store.getState().printers.length === 1`), 'OctoPrint printer saved');
   check(await evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Print"]')`), 'Print dialog stays open after Save');
@@ -640,7 +788,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('API key', 'moon-key')`);
   await evaluate(`window.__t.fill('Webcam URL', '/webcam/?action=snapshot')`);
   await evaluate(`window.__t.fill('Live stream URL', '/webcam/?action=stream')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 2`), 5000);
   await evaluate(`window.__t.click('Add printer')`);
   await sleep(100);
@@ -648,7 +796,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.fill('Type', 'prusalink')`);
   await evaluate(`window.__t.fill('Address', ${JSON.stringify(base)})`);
   await evaluate(`window.__t.fill('API key', 'pl-key')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   await poll(() => evaluate<boolean>(`window.__store.getState().printers.length === 3`), 5000);
   const printers = await evaluate<any[]>(
     `window.__store.getState().printers.map((p) => ({ name: p.name, kind: p.kind, apiKey: p.apiKey }))`,
@@ -981,7 +1129,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
   await sleep(150);
   await evaluate(`window.__t.fill('Live stream URL', '/hang?action=stream')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   const timeoutText = await poll(
     () => evaluate<string>(`window.__t.section('Webcam')?.textContent || ''`).then((t) => (/within 8 seconds/.test(t) ? t : false)),
     11000,
@@ -997,7 +1145,7 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.click('Edit', document.querySelector('.chips'))`);
   await sleep(150);
   await evaluate(`window.__t.fill('Live stream URL', '/missing?action=stream')`);
-  await evaluate(`window.__t.click('Save')`);
+  await evaluate(`window.__t.click('Save', document.querySelector('.modal-card'))`);
   type BrokenWebcam = { text: string; imgs: any[] };
   const readBrokenWebcam = `(() => { const text = window.__t.section('Webcam')?.textContent || ''; const imgs = window.__t.imgs(); return { text, imgs }; })()`;
   const broken = await poll(
@@ -1170,6 +1318,7 @@ async function run(): Promise<void> {
   );
 
   // 14. Check Print and Farm at the smallest supported window.
+  await evaluate(`window.__t.scrollTo('Status')`);
   await resizeWindow(1100, 700);
   await sleep(300);
   const printMin = await evaluate<any>(`window.__t.modal()`);
@@ -1335,6 +1484,46 @@ async function run(): Promise<void> {
   await evaluate(`window.__t.scrollTo('Phone view')`);
   await shot('20-farm-phone.png');
   await evaluate(`window.__store.setState({ phone: { on: false, links: [] } })`);
+
+  // Phone alerts go to a server on this computer in this check, never to ntfy.sh.
+  check(await evaluate<boolean>(`window.__store.getState().phoneAlerts?.on === false`), 'phone alerts are off by default');
+  const alerts: any[] = [];
+  const alertServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d));
+    req.on('end', () => {
+      alerts.push(JSON.parse(body));
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((done) => alertServer.listen(0, '127.0.0.1', done));
+  const alertUrl = `http://127.0.0.1:${(alertServer.address() as { port: number }).port}`;
+  try {
+    await evaluate(`window.__store.getState().setPhoneAlerts({ server: '${alertUrl}' })`);
+    await evaluate(`window.__store.getState().setPhoneAlerts({ on: true })`);
+    await sleep(150);
+    await evaluate(`window.__t.scrollTo('Phone alerts')`);
+    await shot('20b-farm-phone-alerts.png');
+    await evaluate(`window.__t.click('Send a test alert')`);
+    await poll(async () => alerts.length === 1, 4000);
+    await evaluate(`window.api.alertsSend({ kind: 'done', title: 'Print finished on Octo One', body: 'secret.gcode' })`);
+    await poll(async () => alerts.length === 2, 4000);
+    check(
+      alerts.length === 2 && alerts[0].message === 'Phone alerts work.' && !JSON.stringify(alerts[1]).includes('secret'),
+      'alerts reach the alert server without printer or file names',
+      JSON.stringify(alerts),
+    );
+  } finally {
+    await evaluate(`window.__store.getState().setPhoneAlerts({ on: false })`);
+    alertServer.close();
+  }
+  await evaluate(`[...document.querySelectorAll('.modal-tab')].find((t) => t.textContent.startsWith('Printers')).click()`);
+  await sleep(150);
+  await evaluate(`document.querySelector('.farm-card .care summary').click()`);
+  await sleep(100);
+  const careRows = await evaluate<number>(`document.querySelectorAll('.farm-card .care[open] .care-list li').length`);
+  check(careRows === 4, 'a printer card lists its maintenance', String(careRows));
+  await shot('20c-farm-care.png');
   await evaluate(`document.querySelector('[role="dialog"][aria-label="Print farm"] .modal-head .icon-btn').click()`);
   await sleep(250);
 

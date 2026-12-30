@@ -1,5 +1,6 @@
 // The sliced plate in the Print window: its file, filament and cost, and sending it.
-import { filamentGrams, jobCost } from '../../../core/printInfo';
+import { ask } from '../../ask';
+import { filamentGrams, formatDuration, jobCost } from '../../../core/printInfo';
 import { gramsLeft, spoolProblem } from '../../../core/spools';
 import type { PrinterConfig } from '../../../shared/api';
 import { printFileName } from '../../../shared/print';
@@ -25,11 +26,16 @@ export function JobSection({ printer: activePrinter }: { printer: PrinterConfig 
   const onSend = async () => {
     if (!gcode || !activePrinter) return;
     const short = spoolProblem(activePrinter, gramsLeft(activePrinter, spools, printStatus), grams);
-    const question =
-      activePrinter.kind === 'bambu' && activePrinter.bambuMode !== 'developer'
-        ? `Open "${fileName}" in Bambu Connect for ${activePrinter.name}?`
-        : `Upload "${fileName}" and start printing on ${activePrinter.name}?`;
-    if (!window.confirm(short ? `${short}\n\n${question}` : question)) return;
+    const handOff = activePrinter.kind === 'bambu' && activePrinter.bambuMode !== 'developer';
+    const text = handOff
+      ? `"${fileName}" opens in Bambu Connect for ${activePrinter.name}.`
+      : `"${fileName}" is sent to ${activePrinter.name} and starts there. Make sure the bed is clear.`;
+    const yes = await ask({
+      title: handOff ? 'Open in Bambu Connect?' : 'Start the print?',
+      text: short ? `${short} ${text}` : text,
+      action: handOff ? 'Open Bambu Connect' : 'Start print',
+    });
+    if (!yes) return;
     await sendPrint();
   };
 
@@ -46,6 +52,10 @@ export function JobSection({ printer: activePrinter }: { printer: PrinterConfig 
             <div>
               <span className="muted">File</span>
               <span>{fileName}</span>
+            </div>
+            <div>
+              <span className="muted">Print time</span>
+              <span>{formatDuration(sliceStats?.timeSec ?? null)}</span>
             </div>
             <div>
               <span className="muted">Filament</span>

@@ -47,10 +47,10 @@ Stay at the printer for the first prints. MeshSlice Studio has been tested with 
 
 ## The window
 
-- **Top bar:** Import, Undo, Redo, recent projects, Model and Preview, the printer status, Farm, Print and Slice. **Emergency stop** shows there while an OctoPrint or Klipper printer is busy.
-- **Left menu:** four tiles, **Scene**, **Add**, **Edit** and **CAD**. Click a tile to see its items. The tab at the edge hides the menu.
-- **Right menu:** the slicer settings, one tile for each group. Type a name in **Search settings** to find one in any group.
-- **Bottom bar:** mouse help, the list of shortcuts, and the window colors: dark, light, or the same as your computer. Messages show here too. An error stays until you close it.
+- **Top bar:** Import, Save, Undo, Redo, recent projects, Model and Preview, the printer status, Farm, Print, Checks and Slice. **Emergency stop** shows there while an OctoPrint or Klipper printer is busy.
+- **Left menu:** the plates and models are always at the top. Below them are four tiles, **Add**, **Arrange**, **Edit** and **CAD**. Click a tile to see its items. The tab at the edge hides the menu.
+- **Right menu:** the slicer settings. The common ones are always in view; the rest are in six groups, one tile each. Type a name in **Search settings** to find one in any group.
+- **Bottom bar:** mouse help, the list of shortcuts, and **Preferences**, with the window colors (dark, light, or the same as your computer) and the drag speed. Messages show here too. An error stays until you close it.
 - **File menu:** import, open, save and export. **Help menu:** the version and updates.
 
 In the view, left-drag turns, right-drag pans and the wheel zooms.
@@ -78,6 +78,7 @@ Press **?** to see all keys in the app. They rest while a window is open or you 
 | Shift-click | Add to the selection |
 | Escape | Stop the running tool |
 | Space | Play or pause the print simulation |
+| Ctrl/Cmd+, | Open the preferences |
 
 ## Bring in a model
 
@@ -86,7 +87,7 @@ Small mesh problems are repaired on import: holes, flipped triangles and fine cr
 - **STL and OBJ** come in as meshes.
 - **3MF** keeps positions and colors. Projects from OrcaSlicer, Bambu Studio and PrusaSlicer also keep paint, object settings, and negative and modifier parts. Your plate and settings stay as they are.
 - **STEP** keeps true curves, so you can go on with the CAD tools. The steps made in the other program are not in the file. Parts keep their names and layout.
-- **SVG** logos become a solid. Set the width and thickness under **Add › Text**. Only filled shapes count; strokes and text are left out.
+- **SVG** logos become a solid. Set the width and thickness under **Add › SVG logo**. Only filled shapes count; strokes and text are left out.
 - **OpenSCAD** files are rendered by your own OpenSCAD program. Set its path and parameters (`name=value; name=value`) under **Add › OpenSCAD**.
 
 The **Add** group also has simple shapes, a part library, text with your own fonts (TTF, OTF, WOFF), and test prints for flow, temperature, retraction, bridges and more. Add one test print for each plate. The tests suggest settings; they do not measure your printer.
@@ -94,15 +95,15 @@ The **Add** group also has simple shapes, a part library, text with your own fon
 ## Arrange the plate
 
 - **Select** one model with a click, more with Shift-click, or drag a box with the **Select** tool.
-- **Drag speed** sets how far a drag moves the model. In **Scale**, the lock keeps the sizes in proportion.
+- **Drag speed**, in **Preferences**, sets how far a drag moves the model. In **Scale**, the lock keeps the sizes in proportion.
 - **Auto-arrange**, **Center**, **Drop to bed**, **Lay flat** (click the face that goes down) and **Auto-orient** (least overhang) place models for you.
-- **Align** and **Space evenly** are under **Edit › Selection**.
-- **Pattern** makes a row or a circle of copies.
-- A project can have several **plates**, each with its own models and settings.
+- **Align** and **Space evenly** are under **Arrange** too.
+- **Pattern**, under **Edit**, makes a row or a circle of copies.
+- A project can have several **plates**, each with its own models and settings. **Slice all plates** slices them one after the other.
 
-**Object settings** give one model its own walls, layers and infill. **Height ranges** change them between two heights; the layer height of a range applies to the whole plate.
+**Object settings** and **Height ranges** are under **Edit** when one model is selected. **Object settings** give one model its own walls, layers and infill. **Height ranges** change them between two heights; the layer height of a range applies to the whole plate.
 
-**Part types** are under **Edit › Selection**. A **Negative** part is cut out of the model it overlaps. A **Modifier** part prints its overlap with its own settings. A **Blocker** stops support where it sits.
+**Part types** are in **Object settings**. A **Negative** part is cut out of the model it overlaps. A **Modifier** part prints its overlap with its own settings. A **Blocker** stops support where it sits.
 
 ## Change a model
 
@@ -133,16 +134,23 @@ These are under **Edit**. A change that rebuilds the shape can remove paint; the
 2. Type sizes, and add rules such as **Level**, **Parallel**, **Equal** and **Tangent**. The status line says when the sketch is fully defined.
 3. Click **Finish** to extrude, revolve, sweep or loft it.
 4. Click **Pick a face or edges**, then the part, to add a sketch, a hole (M3 to M6), rounded or beveled edges, or a hollow.
+5. Click the round side of a rod or a hole to cut a **screw thread** into it. M4 to M10 set the usual pitch and depth.
+6. **Repeat a step** does a sketch, hole, thread or joined part again, in a row or around an axis.
+7. **Join or cut with another part** adds a second CAD part where it stands on the plate, cuts it out, or keeps the overlap. The joined part keeps its own steps inside this one.
 
 Change a size in an early step and the later steps follow. A change that cannot work leaves the part as it was and names the step. Mesh tools such as Sculpt do not add CAD steps; **Restore CAD shape** goes back.
 
-The CAD group also has threaded rods and nuts, joints between models, saved configurations, drawings with sizes, a simple beam check and lightened copies. The beam check is a rough estimate, not a proof of strength.
+Threads have not been tried in a real print. Leave about 0.4 mm of room between a rod and its nut, and print a short test first.
+
+The CAD group also has ready-made threaded rods and nuts, joints between models, saved configurations, drawings with sizes, a simple beam check and lightened copies. The beam check is a rough estimate, not a proof of strength.
 
 ## Check before slicing
 
 The **Checks** panel marks thin walls, overhangs, sharp edges, separate shells and mesh faults on the model, and offers fixes. Two color maps show overhangs and wall thickness. They are guides, not measurements. Some checks are skipped above 30,000 triangles.
 
-**Compare** slices the plate with two sets of settings in the built-in engine and shows time, material and other numbers side by side. It can also compare two G-code files.
+Open it with **Checks** in the top bar. It has two more tabs, **Compare** and **Fix this print**.
+
+**Compare** slices the plate with two sets of settings, with the slicer you picked, and shows time, material and other numbers side by side. It can also compare two G-code files.
 
 ## Slice
 
@@ -152,7 +160,9 @@ The **Checks** panel marks thin walls, overhangs, sharp edges, separate shells a
 
 **The built-in engine** is for quick looks and simple prints. **Quick preview** uses it once without changing your choice.
 
-You can download both programs in the **Engine** group, or use your own copy. MeshSlice Studio downloads OrcaSlicer 2.5.4, and PrusaSlicer 2.9.8 on Windows and macOS. On Linux it downloads PrusaSlicer 2.8.1, because later versions have no Linux AppImage.
+You can download both programs under **Printer and engine…**, or use your own copy. MeshSlice Studio downloads OrcaSlicer 2.5.4, and PrusaSlicer 2.9.8 on Windows and macOS. On Linux it downloads PrusaSlicer 2.8.1, because later versions have no Linux AppImage.
+
+**Show all OrcaSlicer settings** adds every other setting of OrcaSlicer, with its own names. A setting that would run a program is left out.
 
 Settings worth knowing:
 
@@ -175,7 +185,7 @@ Move through the layers with the slider, or type a layer number. Click a line ty
 
 **Simulate print** plays the print, up to 600 times faster. **File › Open G-code…** shows a file from any slicer.
 
-**File › Export** writes G-code, STL, OBJ, 3MF and STEP. CAD parts keep true curves in STEP; other models get flat faces.
+**File › Export** writes G-code, also of all plates at once, STL, OBJ, 3MF and STEP. CAD parts keep true curves in STEP; other models get flat faces.
 
 ## Print
 
@@ -208,14 +218,20 @@ Keys are kept in the keychain of your system, not in the project.
 
 ## Print farm and queue
 
-**Farm…** has a section for the printers, the queue, the saved G-code files, statistics and the phone view.
+**Farm…** has a section for the printers, the queue, the saved G-code files, the spools, the history, statistics and the phone.
 
 - **A job starts by itself only when** you turned that on, the printer is idle, its model matches the file, its spool has enough filament, and you clicked **Bed is clear**. Each click allows one job. The queue shows why a job waits.
 - **Start now** sends one job, and first asks if the bed is clear.
 - **Automatic bed clearing** is only for printers with hardware that takes the print off. MeshSlice Studio cannot see if the bed is really empty.
 - **The library** keeps up to 200 sent files, so you can send one again or use **Retry** in the history. The history keeps 200 jobs.
 
-**Phone view** is a small web page with progress, camera, pause, resume and stop. Turn it on, then scan the code with your phone. It works on your own network only, the connection is not encrypted, and the app must be running. **Make a new link** blocks the old one.
+**Phone view** is a small web page with progress, camera, pause, resume and stop. Turn it on, then scan the code with your phone. At home, the phone must be on the same network, and the connection is not encrypted. The app must be running. **Make a new link** blocks the old one.
+
+**Away from home,** the phone view works through [Tailscale](https://tailscale.com), a private network for your own devices. Install it on this computer and the phone, sign in on both, and pick the address marked **Tailscale**. That connection is encrypted.
+
+**Phone alerts** tell you when a print ends, fails or stops, or when maintenance is due. They are off until you turn them on. They go through [ntfy](https://ntfy.sh), a free app, so they leave your network. The alert has no printer or file name unless you allow it. Anyone who knows your topic can read the alerts.
+
+**Maintenance,** under each printer, counts print hours and reminds you to clean, grease or replace parts. Set the hours from the manual of your printer.
 
 ## Save, open and recover
 
@@ -243,7 +259,7 @@ MeshSlice Studio looks for a new version when it starts; you can turn that off i
 - **The 3D view is slow.** Without a usable graphics card, it is drawn by the processor. The rest of the app works as usual.
 - **Slicing stops with a message about the plate.** A model is outside the bed, or two overlap. Use **Auto-arrange**.
 - **Slicing stops with a message about a mesh.** Select the named model and click **Repair**.
-- **OrcaSlicer or PrusaSlicer fails.** The message shows its own error text. Check the picked printer and the program path in the **Engine** group.
+- **OrcaSlicer or PrusaSlicer fails.** The message shows its own error text. Check the picked printer and the program path under **Printer and engine…**.
 - **A job is refused for a printer.** It was sliced for another model. Pick the right printer and slice again.
 - **A key cannot be saved.** Unlock the keychain of your system and click **Save** again. On Linux a real keyring is needed.
 - **OctoPrint takes the file but does not print.** The printer is busy or not connected to OctoPrint.

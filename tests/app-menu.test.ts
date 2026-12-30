@@ -59,12 +59,20 @@ describe('title bar File menu', () => {
       expect(labels).toEqual(
         isMac
           ? ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export']
-          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'quit'],
+          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'Preferences…', 'quit'],
       );
       const exp = items.find((i) => i.label === 'Export');
       expect(exp).toBeDefined();
       const exportItems = submenuOf(exp!);
-      expect(exportItems.map((i) => i.label)).toEqual(['STL', '3MF', 'OBJ', 'STEP (B-rep)', 'Selected as files…', 'G-code']);
+      expect(exportItems.map((i) => i.label)).toEqual([
+        'STL',
+        '3MF',
+        'OBJ',
+        'STEP (B-rep)',
+        'Selected as files…',
+        'G-code',
+        'G-code of all plates…',
+      ]);
       (items.find((i) => i.label === 'Import model…')!.click as () => void)();
       (items.find((i) => i.label === 'Open project…')!.click as () => void)();
       (items.find((i) => i.label === 'Open G-code…')!.click as () => void)();
@@ -81,6 +89,7 @@ describe('title bar File menu', () => {
         'export-step',
         'export-selected',
         'export-gcode',
+        'export-all-plates',
       ]);
     });
   }

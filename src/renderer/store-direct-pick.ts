@@ -1,4 +1,5 @@
 import type { Vec3 } from '../core/types';
+import { cadIsCurrent, roundFaceAt } from './cad-objects';
 import { coplanarFace, triangleKey } from '../core/paint';
 import { curvedFacet, edgeChain, faceSummary, nearestSharpEdge, type SharpEdge } from '../core/direct';
 import { worldTrianglePositions, sharpEdgesForObject } from './scene';
@@ -88,10 +89,28 @@ export function createDirectPickActions(
       }
       const faces = coplanarFace(tris, faceIndex);
       if (curvedFacet(tris, faceIndex)) {
-        set({
-          directSelection: null,
-          notice: { kind: 'error', text: 'Curved surfaces are not flat faces. Pick a flat face or a straight edge.' },
-        });
+        const token = nextDirectToken();
+        const refuse = () =>
+          set({
+            directSelection: null,
+            notice: { kind: 'error', text: 'Curved surfaces are not flat faces. Pick a flat face or a straight edge.' },
+          });
+        if (st.tool.kind !== 'direct' || !cadIsCurrent(obj)) return refuse();
+        // A round face of a CAD part can take a thread.
+        set({ directSelection: null, notice: null });
+        void roundFaceAt(obj, point)
+          .catch(() => null)
+          .then((round) => {
+            const cur = get();
+            const same = cur.objects.find((o) => o.id === objectId) === obj;
+            if (!same || cur.directSelection || cur.tool?.kind !== 'direct') return;
+            if (!round) return refuse();
+            set({
+              directSelection: { token, objectId, objectName: obj.name, kind: 'round', ...round },
+              selectedId: obj.id,
+              selectedIds: [obj.id],
+            });
+          });
         return;
       }
       const flat = new Float32Array(faces.length * 9);

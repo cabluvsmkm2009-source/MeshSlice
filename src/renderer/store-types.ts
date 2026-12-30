@@ -1,4 +1,8 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { PrinterCare } from '../core/maintenance';
+import type { PhoneAlertSettings } from '../shared/api';
+import type { Question } from './ask';
+import type { ResinJob } from './slice-plate';
 import type { Theme } from './theme';
 import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
 import type { BedClearMap } from '../core/farmQueue';
@@ -10,11 +14,10 @@ import type { SharpEdge } from '../core/direct';
 import type { PaintFeature, SupportPaintMode } from '../core/paint';
 import type { SculptBrush } from '../core/sculpt';
 import type { Pt2, Sketch } from '../core/sketch';
-import type { CadPart, FeatureOf } from '../core/cadPart';
+import type { CadPart, FeatureOf, FaceRef, SolidMode } from '../core/cadPart';
 import type { AnalysisMapKind, PreflightKind, PreflightMap, PreflightReport } from '../core/preflight';
 import type { CompareResult } from '../core/compare';
 import type { GcodeFileCompare } from '../core/gcodeFile';
-import type { ResinManifest, ResinStats } from '../core/resin';
 import type { CadOperation } from '../core/cad';
 import type { AssemblyJoint, Configuration, GenerativeOptions, JointKind } from '../core/engineering';
 import type { JointStyle } from '../core/split';
@@ -109,6 +112,10 @@ export type CadStepRequest =
   | { kind: 'round'; size: number }
   | { kind: 'bevel'; size: number }
   | { kind: 'shell'; wall: number; open: boolean }
+  | Pick<FeatureOf<'thread'>, 'kind' | 'pitch' | 'depth' | 'left'>
+  | Pick<FeatureOf<'pattern'>, 'kind' | 'source' | 'how' | 'axis' | 'count' | 'spacing' | 'angle'>
+  /** Another CAD part on the plate. keep leaves it there too. */
+  | { kind: 'combine'; mode: SolidMode; otherId: string; keep: boolean }
   | Pick<FeatureOf<'hole'>, 'kind' | 'diameter' | 'depth' | 'through' | 'head' | 'headDiameter' | 'headDepth'>;
 
 /** One direct edit in the feature list of an object. Picks are in the object's local frame. */
@@ -226,7 +233,7 @@ export interface FlatFacePick {
   area: number;
 }
 
-/** A flat face or a sharp edge of a model, picked with the Face & edge or Select tool. */
+/** A flat face, a round face of a CAD part, or a sharp edge of a model, picked with the Face & edge or Select tool. */
 export type DirectSelection =
   | {
       /** Changes on every pick, so the view redraws the highlight. */
@@ -248,6 +255,16 @@ export type DirectSelection =
       token: number;
       objectId: string;
       objectName: string;
+      kind: 'round';
+      /** World-space triangles of the round face. */
+      faceTriangles: Float32Array;
+      face: FaceRef;
+      radius: number;
+    }
+  | {
+      token: number;
+      objectId: string;
+      objectName: string;
       kind: 'edge';
       /** The picked edge (the seed of the chain). */
       edge: SharpEdge;
@@ -261,6 +278,19 @@ export interface PlateRecord {
   name: string;
   objects: SceneObject[];
   settings: PrintSettings;
+}
+
+/** A finished slice of one plate. It counts only while the plate still has these models and settings. */
+export interface PlateSlice {
+  objects: SceneObject[];
+  settings: PrintSettings;
+  gcode: string | null;
+  resinJob: ResinJob | null;
+  preview: ParsedGcode | null;
+  stats: SliceStats | null;
+  source: string | null;
+  warnings: string[];
+  grams: number | null;
 }
 
 export interface PendingXform {
@@ -398,6 +428,10 @@ export interface AppState {
   failureModelPart: number | null;
   /** Phone view; null until checked. */
   phone: PhoneInfo | null;
+  /** Alerts on the phone; null until they are loaded. */
+  phoneAlerts: PhoneAlertSettings | null;
+  /** Print hours and maintenance per printer id. */
+  care: Record<string, PrinterCare>;
   /** Saved G-code files in the local print library, newest first. */
   printLibrary: LibraryFile[];
   /** Built-in watchdog alerts by printer id. Empty when all checks pass. */
@@ -471,7 +505,16 @@ export interface AppState {
   /** Answer of the last G-code file comparison: two files from any slicer. */
   gcodeCompare: GcodeFileCompare | null;
   /** Last resin mask job made by the resin slicer. */
-  resinJob: { fileName: string; zip: Uint8Array; manifest: ResinManifest; stats: ResinStats } | null;
+  resinJob: ResinJob | null;
+  /** Finished slices by plate, for as long as the plate stays as it was. */
+  plateSlices: Record<string, PlateSlice>;
+  /** The question on screen, asked with ask(). */
+  question: Question | null;
+  /** OrcaSlicer's other settings and their values without the user's changes. null = not read yet. */
+  orcaSettings: Record<string, string> | null;
+  orcaSettingsError: string;
+  /** Show every OrcaSlicer setting in the groups of the settings panel. */
+  showAllSettings: boolean;
   /** Corners of the polygon sketch on the bed (plate X/Y in mm). */
   sketchPoints: [number, number][];
   /** Color used by the paint tool (#rrggbb). */
@@ -547,6 +590,11 @@ export interface AppState {
 
   setNotice: (n: Notice | null) => void;
   setSettings: (patch: Partial<PrintSettings>) => void;
+  /** Change one OrcaSlicer setting without a control of its own. null goes back to OrcaSlicer's value. */
+  setOrcaExtra: (key: string, value: string | null) => void;
+  setShowAllSettings: (on: boolean) => void;
+  /** Ask OrcaSlicer for all its settings with the values this plate would get. */
+  loadOrcaSettings: () => Promise<void>;
   /** Switch the slicing engine and pick a program path that belongs to it. */
   selectEngine: (engine: SliceEngine) => void;
   setFlavor: (flavor: GcodeFlavor) => void;
@@ -571,6 +619,10 @@ export interface AppState {
   setMode: (m: 'model' | 'preview') => void;
   setGizmoMode: (m: GizmoMode) => void;
   setTheme: (theme: Theme) => void;
+  setCare: (printerId: string, change: (care: PrinterCare) => PrinterCare) => void;
+  loadPhoneAlerts: () => Promise<void>;
+  setPhoneAlerts: (patch: Partial<PhoneAlertSettings>) => Promise<void>;
+  testPhoneAlert: () => Promise<void>;
   setGizmoSpeed: (v: number) => void;
   select: (id: string | null, additive?: boolean) => void;
   /** Select a group of objects from a box drag. additive toggles the given objects in the selection. */
@@ -643,6 +695,10 @@ export interface AppState {
   applyTool: () => void;
   /** Slice the plate, with another engine than the chosen one when given. */
   sliceNow: (engine?: SliceEngine) => Promise<void>;
+  /** Slice every plate that has models. True when all of them worked. */
+  sliceAllPlates: () => Promise<boolean>;
+  /** Slice what is still missing, then save one file for each plate. */
+  exportAllPlates: () => Promise<void>;
   setShowSeams: (on: boolean) => void;
   openSetup: () => void;
   /** Close the setup window; the engine becomes the chosen one. */
@@ -753,7 +809,7 @@ export interface AppState {
   closeSketch: () => void;
   /** Build the step in the sketch editor. The editor stays open when it fails. */
   finishSketch: () => Promise<void>;
-  /** Add a hole, rounded or beveled edges, or a shell from the picked face or edges. */
+  /** Add a step: from the picked face or edges, a pattern of an earlier step, or another CAD part. */
   addCadStep: (req: CadStepRequest) => Promise<void>;
   /** Change values of one step and rebuild the part. */
   changeCadStep: (featureId: string, patch: Record<string, unknown>) => Promise<void>;

@@ -19,7 +19,8 @@ export function stopPrintTimer(): void {
   printTimer = null;
 }
 
-export function notifyUser(title: string, body: string): void {
+export function notifyUser(title: string, body: string, kind: 'done' | 'trouble' = 'trouble'): void {
+  if (typeof window !== 'undefined') window.api?.alertsSend?.({ kind, title, body });
   try {
     if (typeof Notification === 'undefined') return;
     if (Notification.permission === 'granted') {

@@ -7,6 +7,8 @@ import type {
   PrinterActionResult,
   PrinterConfig,
   PrinterControl,
+  PhoneAlert,
+  PhoneAlertSettings,
   PhoneInfo,
   PhoneSync,
   FailureCheckResult,
@@ -29,6 +31,7 @@ import {
 } from './printer';
 import { setBambuHost, syncBambuPrinters } from './bambu';
 import { FailureDetector } from './failure-detect';
+import { PhoneAlerts } from './alerts';
 import { PhoneServer } from './phone';
 import { PrinterPushHub } from './printer-push';
 import { listObicoPrinters, runObicoAction, testObico } from './obico';
@@ -146,6 +149,31 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
   });
   ipcMain.on('phone:sync', (_e, state: PhoneSync) => phone.sync(state));
   app.on('before-quit', () => phone.stop());
+
+  // ---- Phone alerts (ntfy) ----
+
+  const alerts = new PhoneAlerts(path.join(app.getPath('userData'), 'phone-alerts.json'), secretCodec);
+  const alertsReady = alerts.restore();
+  ipcMain.handle('alerts:info', async (): Promise<PhoneAlertSettings> => {
+    await alertsReady;
+    return alerts.info();
+  });
+  ipcMain.handle('alerts:set', async (_e, patch: Partial<PhoneAlertSettings>) => {
+    await alertsReady;
+    return alerts.set(patch && typeof patch === 'object' ? patch : {});
+  });
+  ipcMain.handle('alerts:test', () => alerts.send({ kind: 'done', title: '', body: '' }, true));
+  ipcMain.on('alerts:send', async (_e, alert: PhoneAlert) => {
+    await alertsReady;
+    if (!alerts.info().on || !alert) return;
+    const text = (v: unknown) => (typeof v === 'string' ? v : '');
+    const res = await alerts.send({
+      kind: alert.kind === 'done' ? 'done' : 'trouble',
+      title: text(alert.title),
+      body: text(alert.body),
+    });
+    if (!res.ok) console.warn(`Phone alert not sent: ${res.error}`);
+  });
 
   // ---- Obico (optional failure detection link) ----
 

@@ -1,5 +1,5 @@
 // Slice Compare: slice the same plate with two settings sets and put the results side by side.
-// It uses the built-in engine, so a comparison works offline and needs no second slicer.
+// The built-in engine compares here; for OrcaSlicer and PrusaSlicer the window slices each side and makes the rows.
 import type { Manifold } from 'manifold-3d';
 import { slice, type SliceObject, type SliceStats } from './slicer';
 import { parseGcode } from './parseGcode';

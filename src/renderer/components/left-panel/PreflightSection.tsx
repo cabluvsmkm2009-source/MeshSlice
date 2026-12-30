@@ -22,7 +22,6 @@ export function PreflightSection({ active }: { active: boolean }) {
   if (!active) return null;
 
   const visible = objects.filter((o) => o.visible && !o.blocker && !o.negative && !o.modifier);
-  const selected = objects.find((o) => o.id === selectedId && !o.blocker);
   const multiple = visible.length > 1;
 
   const applyFix = (issue: PreflightIssue) => {
@@ -57,16 +56,6 @@ export function PreflightSection({ active }: { active: boolean }) {
         <button type="button" className="btn small" onClick={() => void runPreflight()} disabled={visible.length === 0}>
           Run checks
         </button>
-        {selected && (
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => autoOrient(selected.id)}
-            title="Turn the selected model so the face with the least overhang sits on the bed"
-          >
-            Auto-orient
-          </button>
-        )}
       </div>
       <div className="row-label">Analysis maps</div>
       <div className="seg compact tool-seg">
@@ -133,8 +122,8 @@ export function PreflightSection({ active }: { active: boolean }) {
         </>
       )}
       <p className="muted small">
-        Checks run while this panel is open, after a model or setting change. They look for walls thinner than two line widths, downward
-        faces past the support overhang angle, edges under 20°, faces that cross each other, separate shells and mesh defects. The maps show
+        The checks run again after each change while this panel is open. They look for walls thinner than two line widths, downward faces
+        past the support overhang angle, edges under 20°, faces that cross each other, separate shells and mesh defects. The maps show
         overhang angle and wall thickness on the model before you slice. Warnings are guides, not a print guarantee.
       </p>
     </div>

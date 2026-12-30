@@ -108,29 +108,33 @@ export function buildPreview(group: THREE.Group, preview: ParsedGcode | null): v
 
   // Split the extrusion segments by layer type, so each type can be shown or hidden on its own.
   const n = FEATURES.length;
-  const pos: number[][] = Array.from({ length: n }, () => []);
-  const col: number[][] = Array.from({ length: n }, () => []);
-  const gidx: number[][] = Array.from({ length: n }, () => []);
   const nSeg = Math.min(preview.segCount, Math.floor(preview.segments.length / 6));
+  const typeOf = (i: number) => (preview.segFeatures && i < preview.segFeatures.length ? Math.min(n - 1, preview.segFeatures[i]) : 0);
+  const counts = new Uint32Array(n);
+  for (let i = 0; i < nSeg; i++) counts[typeOf(i)]++;
+  const pos = Array.from(counts, (count) => new Float32Array(count * 6));
+  const col = Array.from(counts, (count) => new Float32Array(count * 6));
+  const gidx = Array.from(counts, (count) => new Uint32Array(count));
+  const filled = new Uint32Array(n);
   for (let i = 0; i < nSeg; i++) {
-    const f = preview.segFeatures && i < preview.segFeatures.length ? Math.min(n - 1, preview.segFeatures[i]) : 0;
-    const o = i * 6;
+    const f = typeOf(i);
+    const at = filled[f]++;
     for (let k = 0; k < 6; k++) {
-      pos[f].push(preview.segments[o + k]);
-      col[f].push(preview.colors[o + k]);
+      pos[f][at * 6 + k] = preview.segments[i * 6 + k];
+      col[f][at * 6 + k] = preview.colors[i * 6 + k];
     }
-    gidx[f].push(i);
+    gidx[f][at] = i;
   }
   lines.extrude = new Array(n).fill(null);
   lines.ghost = new Array(n).fill(null);
   lines.featureGlobal = new Array(n).fill(null).map(() => new Uint32Array(0));
   for (let f = 0; f < n; f++) {
-    lines.featureGlobal[f] = new Uint32Array(gidx[f]);
+    lines.featureGlobal[f] = gidx[f];
     if (gidx[f].length === 0) continue;
     const eg = new THREE.BufferGeometry();
-    const posAttr = new THREE.BufferAttribute(new Float32Array(pos[f]), 3);
+    const posAttr = new THREE.BufferAttribute(pos[f], 3);
     eg.setAttribute('position', posAttr);
-    eg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col[f]), 3));
+    eg.setAttribute('color', new THREE.BufferAttribute(col[f], 3));
     const ex = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ vertexColors: true }));
     ex.frustumCulled = false;
     ex.renderOrder = 1;

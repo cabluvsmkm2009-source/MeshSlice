@@ -30,7 +30,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   // It stays off while the panel is closed, so paints and edits do not wait for mesh analysis.
   useEffect(() => {
     if (openItem !== 'preflight') return;
-    const t = setTimeout(() => useStore.getState().runPreflight(), 450);
+    const t = setTimeout(() => void useStore.getState().runPreflight(), 450);
     return () => clearTimeout(t);
   }, [objects, settings, runPreflight, openItem]);
 

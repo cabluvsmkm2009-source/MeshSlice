@@ -84,12 +84,15 @@ export interface ExternalSlicer {
   label: string;
 }
 
+/** A mesh for another program: STL bytes, or shared corners with three corner numbers per triangle. */
+export type MeshBytes = Uint8Array | { positions: Float32Array; indices: Uint32Array };
+
 export interface ExternalSliceRequest {
   engine: ExternalEngine;
   path: string;
   objects: {
     name: string;
-    stl: Uint8Array;
+    stl: MeshBytes;
     settings?: Partial<ObjectSettings>;
     /** Object base color (#rrggbb). */
     color?: string;
@@ -101,12 +104,12 @@ export interface ExternalSliceRequest {
     seamPaint?: Float32Array;
     fuzzyPaint?: Float32Array;
     /** Negative and modifier parts of this object (OrcaSlicer only). */
-    parts?: { kind: 'negative' | 'modifier'; name: string; stl: Uint8Array; settings?: Partial<ObjectSettings> }[];
+    parts?: { kind: 'negative' | 'modifier'; name: string; stl: MeshBytes; settings?: Partial<ObjectSettings> }[];
     heightRanges?: HeightRange[];
     /** Layer heights along Z as z, height, z, height, ... (OrcaSlicer only). */
     layerProfile?: number[];
   }[];
-  blockers: Uint8Array[];
+  blockers: MeshBytes[];
   settings: PrintSettings;
 }
 
@@ -635,7 +638,7 @@ export interface MeshSliceApi {
   /** Save the current settings as a MeshSlice settings .json file. */
   exportSettings(defaultName: string, content: string): Promise<string | null>;
   /** Save a background recovery copy of unsaved work. Returns true when it was written. */
-  recoverySave(content: string): Promise<boolean>;
+  recoverySave(content: string | Uint8Array): Promise<boolean>;
   /** Read the recovery copy left by an earlier session, if any. */
   recoveryPeek(): Promise<OpenedProject | null>;
   /** Delete the recovery copy. */
@@ -730,7 +733,7 @@ export interface MeshSliceApi {
   onUpdateProgress(cb: (p: UpdateProgress) => void): () => void;
   /** Items picked from the title bar File or Help menu. Returns a function that stops listening. */
   onMenuAction(cb: (action: MenuAction) => void): () => void;
-  saveProject(defaultName: string, content: string): Promise<string | null>;
+  saveProject(defaultName: string, content: string | Uint8Array): Promise<string | null>;
   openProject(): Promise<OpenedProject | null>;
   openProjectPath(filePath: string): Promise<OpenedProject>;
   /** Tell the main window that the plate has unsaved changes. */

@@ -1,3 +1,4 @@
+import { Floats, readNumber } from './growing';
 import { FEATURES, FEATURE_COLORS, type Feature } from './types';
 
 export interface ParsedLayer {
@@ -140,13 +141,15 @@ function arcPoints(
  */
 export function parseGcode(gcode: string): ParsedGcode {
   const colors = colorTable();
-  const segs: number[] = [];
-  const cols: number[] = [];
-  const travels: number[] = [];
-  const seams: number[] = [];
+  const segs = new Floats();
+  const travels = new Floats();
+  const seams = new Floats();
+  // Line colors change rarely, so each change is kept once with the line it starts at.
+  const colorRuns: { from: number; color: [number, number, number] }[] = [];
+  let colorNow: [number, number, number] | null = null;
   // True after a move without plastic, until the next line: an outer wall that starts then has its seam there.
   let jumped = true;
-  const segFeatureList: number[] = [];
+  let segFeatureList = new Uint8Array(1024);
   const featureIdx = new Map(FEATURES.map((f, i) => [f, i]));
 
   const layers: ParsedLayer[] = [];
@@ -172,24 +175,17 @@ export function parseGcode(gcode: string): ParsedGcode {
     layers.push(curLayer);
   };
 
-  const pushSeg = (
-    target: number[],
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-  ) => {
-    target.push(ax, ay, az, bx, by, bz);
+  const size = gcode.length;
+  /** End of the line that starts at i. */
+  const lineEnd = (i: number) => {
+    const at = gcode.indexOf('\n', i);
+    return at < 0 ? size : at;
   };
-
-  const lines = gcode.split('\n');
-  for (let li = 0; li < lines.length; li++) {
-    const raw = lines[li];
-    const semi = raw.indexOf(';');
-    const code = semi >= 0 ? raw.slice(0, semi).trim() : raw.trim();
-    const comment = semi >= 0 ? raw.slice(semi + 1).trim() : '';
+  for (let from = 0, to = 0; from <= size; from = to + 1) {
+    to = lineEnd(from);
+    let semi = from;
+    while (semi < to && gcode.charCodeAt(semi) !== 59) semi++;
+    const comment = semi < to ? gcode.slice(semi + 1, to).trim() : '';
 
     if (comment) {
       if (comment.startsWith('TYPE:') || comment.startsWith('FEATURE:')) {
@@ -219,18 +215,20 @@ export function parseGcode(gcode: string): ParsedGcode {
       } else if (comment.toUpperCase() === 'LAYER_CHANGE' || comment.toUpperCase() === 'CHANGE_LAYER') {
         // External slicers only emit LAYER_CHANGE. Our output adds ";LAYER:n" next.
         let hasExplicit = false;
-        for (let j = li + 1; j < Math.min(lines.length, li + 5); j++) {
-          if (lines[j].includes(';LAYER:')) {
-            hasExplicit = true;
-            break;
-          }
+        for (let j = 0, start = to + 1; j < 4 && start <= size && !hasExplicit; j++) {
+          const end = lineEnd(start);
+          hasExplicit = gcode.slice(start, end).includes(';LAYER:');
+          start = end + 1;
         }
         if (!hasExplicit) startLayer(layers.length);
       }
     }
-    if (!code) continue;
-    const parts = code.split(/\s+/);
-    const cmd = parts[0].toUpperCase();
+    let i = from;
+    while (i < semi && gcode.charCodeAt(i) <= 32) i++;
+    if (i === semi) continue;
+    const word = i;
+    while (i < semi && gcode.charCodeAt(i) > 32) i++;
+    const cmd = gcode.slice(word, i).toUpperCase();
     if (cmd === 'M83') {
       relE = true;
       continue;
@@ -248,12 +246,13 @@ export function parseGcode(gcode: string): ParsedGcode {
       continue;
     }
     if (cmd === 'G92') {
-      for (let i = 1; i < parts.length; i++) {
-        const p = parts[i].toUpperCase();
-        if (p.startsWith('E')) {
-          const v = parseFloat(p.slice(1));
-          if (!Number.isNaN(v)) lastE = v;
-        }
+      while (i < semi) {
+        while (i < semi && gcode.charCodeAt(i) <= 32) i++;
+        const at = i;
+        while (i < semi && gcode.charCodeAt(i) > 32) i++;
+        if (gcode[at] !== 'E' && gcode[at] !== 'e') continue;
+        const v = readNumber(gcode, at + 1, i);
+        if (!Number.isNaN(v)) lastE = v;
       }
       continue;
     }
@@ -268,22 +267,26 @@ export function parseGcode(gcode: string): ParsedGcode {
     let rVal: number | null = null;
     let hasCenter = false;
     const relMove = !absXYZ;
-    for (let i = 1; i < parts.length; i++) {
-      const p = parts[i];
-      const key = p[0].toUpperCase();
-      const v = parseFloat(p.slice(1));
+    while (i < semi) {
+      while (i < semi && gcode.charCodeAt(i) <= 32) i++;
+      const at = i;
+      while (i < semi && gcode.charCodeAt(i) > 32) i++;
+      if (at === i) break;
+      // Letters count the same in upper and lower case.
+      const key = gcode.charCodeAt(at) & ~32;
+      const v = readNumber(gcode, at + 1, i);
       if (Number.isNaN(v)) continue;
-      if (key === 'X') nx = relMove ? x + v : v;
-      else if (key === 'Y') ny = relMove ? y + v : v;
-      else if (key === 'Z') nz = relMove ? z + v : v;
-      else if (key === 'E') eVal = v;
-      else if (key === 'I') {
+      if (key === 88) nx = relMove ? x + v : v;
+      else if (key === 89) ny = relMove ? y + v : v;
+      else if (key === 90) nz = relMove ? z + v : v;
+      else if (key === 69) eVal = v;
+      else if (key === 73) {
         iOff = v;
         hasCenter = true;
-      } else if (key === 'J') {
+      } else if (key === 74) {
         jOff = v;
         hasCenter = true;
-      } else if (key === 'R') rVal = v;
+      } else if (key === 82) rVal = v;
     }
 
     let de = 0;
@@ -318,15 +321,23 @@ export function parseGcode(gcode: string): ParsedGcode {
           let pz = z;
           for (const [qx, qy, qz] of pts) {
             if (extruding) {
-              if (jumped && feature === 'Wall-Outer') seams.push(px, py, pz);
+              if (jumped && feature === 'Wall-Outer') seams.push3(px, py, pz);
               jumped = false;
-              pushSeg(segs, px, py, pz, qx, qy, qz);
-              for (let k = 0; k < 2; k++) cols.push(c[0], c[1], c[2]);
-              segFeatureList.push(featureIdx.get(feature) ?? 0);
+              segs.push6(px, py, pz, qx, qy, qz);
+              if (c !== colorNow) {
+                colorNow = c;
+                colorRuns.push({ from: segCount, color: c });
+              }
+              if (segCount === segFeatureList.length) {
+                const bigger = new Uint8Array(segCount * 2);
+                bigger.set(segFeatureList);
+                segFeatureList = bigger;
+              }
+              segFeatureList[segCount] = featureIdx.get(feature) ?? 0;
               segCount++;
             } else {
               jumped = true;
-              pushSeg(travels, px, py, pz, qx, qy, qz);
+              travels.push6(px, py, pz, qx, qy, qz);
               travelCount++;
             }
             px = qx;
@@ -348,12 +359,17 @@ export function parseGcode(gcode: string): ParsedGcode {
     return end > l.segStart;
   });
 
+  const lineColors = new Float32Array(segCount * 6);
+  colorRuns.forEach(({ from, color }, i) => {
+    const end = (colorRuns[i + 1]?.from ?? segCount) * 6;
+    for (let o = from * 6; o < end; o++) lineColors[o] = color[o % 3];
+  });
   return {
-    segments: new Float32Array(segs),
-    colors: new Float32Array(cols),
-    segFeatures: new Uint8Array(segFeatureList),
-    travels: new Float32Array(travels),
-    seams: new Float32Array(seams),
+    segments: segs.done(),
+    colors: lineColors,
+    segFeatures: segFeatureList.slice(0, segCount),
+    travels: travels.done(),
+    seams: seams.done(),
     layers: used,
     segCount,
     travelCount,

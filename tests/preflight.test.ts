@@ -141,9 +141,9 @@ describe('pre-slice checks', () => {
 });
 
 describe('store pre-slice checks and auto-orient', () => {
-  test('runPreflight fills the report and markers for the selected plate', () => {
+  test('runPreflight fills the report and markers for the selected plate', async () => {
     useStore.getState().addShape('box');
-    useStore.getState().runPreflight();
+    await useStore.getState().runPreflight();
     const st = useStore.getState();
     expect(st.preflight).not.toBeNull();
     expect(st.preflight!.issues).toEqual([]);
@@ -151,11 +151,11 @@ describe('store pre-slice checks and auto-orient', () => {
     expect(st.preflight!.triangles).toBeGreaterThan(0);
   });
 
-  test('a thin scaled box shows warning markers, and edit clears the stale report', () => {
+  test('a thin scaled box shows warning markers, and edit clears the stale report', async () => {
     useStore.getState().addShape('box');
     const id = useStore.getState().objects[0].id;
     useStore.getState().updateTransform(id, { scale: [1, 1, 0.01] });
-    useStore.getState().runPreflight();
+    await useStore.getState().runPreflight();
     const st = useStore.getState();
     expect(st.preflight!.issues.some((i) => i.kind === 'thin-wall')).toBe(true);
     expect(st.preflightMarkers.length).toBeGreaterThan(0);

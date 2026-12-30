@@ -1,6 +1,5 @@
 // Store actions for adding primitives and importing models and 3MF projects.
 import type { Manifold } from 'manifold-3d';
-import { solidFromTriangles } from '../core/repair';
 import { isStepExt, type StepPart } from '../core/step';
 import { isScadExt } from '../core/scad';
 import { SVG_DEFAULT_DEPTH, SVG_DEFAULT_WIDTH, svgToManifold } from '../core/svg';
@@ -11,8 +10,7 @@ import {
   type ObjectSettings,
   type PrintSettings,
 } from '../core/types';
-import { parseModelFile } from './io';
-import { parse3mf, type ThreeMfImport } from '../core/threemf';
+import { closeMeshes, read3mf, readModelFile, solidsOf3mf, type Read3mf } from './mesh-client';
 import {
   basePrimitive,
   objectFromWorld,
@@ -47,6 +45,23 @@ function link3mfHosts(entries: { obj: SceneObject; hostKey?: string }[]): void {
   }
 }
 
+/** Show that a file is being read when it takes more than a moment. The window stays usable for the rest. */
+async function whileReading<T>(c: StoreApi, work: () => Promise<T>): Promise<T> {
+  const text = 'Reading the model…';
+  let shown = false;
+  const timer = setTimeout(() => {
+    if (c.get().busy) return;
+    shown = true;
+    c.set({ busy: true, busyText: text });
+  }, 250);
+  try {
+    return await work();
+  } finally {
+    clearTimeout(timer);
+    if (shown && c.get().busyText === text) c.set({ busy: false, busyText: '' });
+  }
+}
+
 export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'importFiles' | 'import3mfProject' | 'importSvg'> {
   const { set, get, placeAtCenter, addObjects, applyLoaded } = c;
   return {
@@ -59,17 +74,16 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
       addObjects(st, [obj]);
     },
 
-    importFiles: async (files) => {
+    importFiles: (files) => whileReading(c, async () => {
       const st = get();
       const added: SceneObject[] = [];
       const errors: string[] = [];
       const repairedNotes: string[] = [];
       const noteParts: string[] = [];
       /** Import one triangle mesh with the shared repair, size and placement checks. */
-      const importMesh = (sourceName: string, objectName: string, bytes: Uint8Array, ext: string) => {
+      const importMesh = async (sourceName: string, objectName: string, bytes: Uint8Array, ext: string) => {
         try {
-          const positions = parseModelFile({ name: sourceName, ext, data: bytes });
-          const solid = solidFromTriangles(positions);
+          const solid = await readModelFile({ name: sourceName, ext, data: bytes });
           if (!solid) {
             errors.push(`${sourceName}: not a closed solid (the mesh has holes that could not be repaired)`);
             return;
@@ -97,11 +111,11 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
         }
       };
       // Parse 3MF files first. Every 3MF adds its models to the current plate and keeps the work already there.
-      const parsed3mf = new Map<(typeof files)[number], ThreeMfImport>();
+      const parsed3mf = new Map<(typeof files)[number], Read3mf>();
       for (const f of files) {
         if (f.ext.toLowerCase() !== '3mf') continue;
         try {
-          parsed3mf.set(f, parse3mf(f.data, f.name));
+          parsed3mf.set(f, await read3mf(f));
         } catch (err) {
           errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -111,15 +125,16 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
         // STEP and OpenSCAD files run after the other files are in.
         if (isStepExt(ext) || isScadExt(ext)) continue;
         if (ext === '3mf') {
-          const parsed = parsed3mf.get(f);
-          if (!parsed) continue;
+          const read = parsed3mf.get(f);
+          if (!read) continue;
+          const parsed = read.file;
           const objs: SceneObject[] = [];
           const hostEntries: { obj: SceneObject; hostKey?: string }[] = [];
           let paints = 0;
           let supports = 0;
-          for (const o of parsed.objects) {
+          for (const [i, o] of parsed.objects.entries()) {
             try {
-              const solid = solidFromTriangles(o.positions);
+              const solid = read.solids[i];
               if (!solid) {
                 errors.push(`${f.name}: ${o.name || 'Object'} is not a closed solid (the mesh has holes that could not be repaired)`);
                 continue;
@@ -222,7 +237,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           }
           continue;
         }
-        importMesh(f.name, f.name.replace(/\.[^.]+$/, ''), f.data, ext);
+        await importMesh(f.name, f.name.replace(/\.[^.]+$/, ''), f.data, ext);
       }
       // STEP files: the CAD reader is async. Each solid body becomes one object.
       for (const f of files) {
@@ -233,9 +248,11 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           const parts: StepPart[] = res.parts;
           // The CAD engine reads the same solids with their true curves, so they can get new steps.
           const exact = await exactParts(parts, f.data, f.name);
+          const flat = parts.filter((_, i) => !exact[i]);
+          const closed = new Map((await closeMeshes(flat.map((p) => p.positions))).map((solid, i) => [flat[i], solid]));
           const solids: { name: string; manifold: Manifold; cx: number; cy: number; cad?: CadPart }[] = [];
           for (const [i, part] of parts.entries()) {
-            const solid = exact[i] ?? solidFromTriangles(part.positions);
+            const solid = exact[i] ?? closed.get(part);
             if (!solid) {
               errors.push(`${f.name}: ${part.name} is not a closed solid (the mesh has holes that could not be repaired)`);
               continue;
@@ -309,7 +326,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           });
           if (!res.ok || !res.stl) throw new Error(res.error || 'OpenSCAD did not make a mesh.');
           const bytes = res.stl instanceof Uint8Array ? res.stl : new Uint8Array(res.stl);
-          importMesh(f.name, f.name.replace(/\.scad$/i, ''), bytes, 'stl');
+          await importMesh(f.name, f.name.replace(/\.scad$/i, ''), bytes, 'stl');
         } catch (err) {
           errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -327,7 +344,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
       } else if (notice) {
         set({ notice });
       }
-    },
+    }),
 
     importSvg: async (file, width, depth) => {
       try {
@@ -358,10 +375,10 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
       }
     },
 
-    import3mfProject: async (file, parsedInput) => {
+    import3mfProject: (file, parsedInput) => whileReading(c, async () => {
       try {
         const st = get();
-        const data = parsedInput ?? parse3mf(file.data, file.name);
+        const { file: data, solids } = parsedInput ? await solidsOf3mf(parsedInput) : await read3mf(file);
         if (data.objects.length === 0) throw new Error('The 3MF file has no models.');
         const base: PrintSettings = { ...DEFAULT_SETTINGS, ...data.settings };
         const plateList = data.plates.length ? data.plates : [{ name: 'Plate 1' }];
@@ -370,8 +387,8 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
         const errors: string[] = [];
         let paintCount = 0;
         let supportCount = 0;
-        for (const o of data.objects) {
-          const solid = solidFromTriangles(o.positions);
+        for (const [i, o] of data.objects.entries()) {
+          const solid = solids[i];
           if (!solid) {
             errors.push(`${o.name || 'Object'}: not a closed solid`);
             continue;
@@ -421,6 +438,6 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'addShape' | 'i
           notice: { kind: 'error', text: `Could not open the 3MF file: ${err instanceof Error ? err.message : String(err)}` },
         });
       }
-    }
+    })
   };
 }

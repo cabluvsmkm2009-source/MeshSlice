@@ -450,13 +450,13 @@ describe('slice checks', () => {
     expect(s().notice?.text).toContain('Each part fits the bed');
   });
 
-  test('repair on a clean box reports watertight and changes nothing', () => {
+  test('repair on a clean box reports watertight and changes nothing', async () => {
     const s = () => useStore.getState();
     s().addShape('box');
     const id = s().objects[0].id;
     const before = s().objects[0].manifold;
     const pastBefore = s().past.length;
-    s().repairMesh(id);
+    await s().repairMesh(id);
     expect(s().notice?.kind).toBe('info');
     expect(s().notice?.text).toContain('mesh is watertight');
     expect(s().objects[0].manifold).toBe(before);
@@ -479,7 +479,7 @@ describe('slice checks', () => {
       selectedId: obj.id,
       selectedIds: [obj.id],
     });
-    s().repairMesh(obj.id);
+    await s().repairMesh(obj.id);
     expect(s().notice?.kind).toBe('info');
     expect(s().notice?.text).toContain('mesh repaired');
     expect(s().notice?.text).toContain('self-intersections removed');
@@ -505,7 +505,7 @@ describe('slice checks', () => {
 });
 
 describe('import repair and unsaved state', () => {
-  test('a file with a hole is repaired and an open triangle is rejected', () => {
+  test('a file with a hole is repaired and an open triangle is rejected', async () => {
     const s = () => useStore.getState();
     // Build a cube STL with one triangle missing using the same kernel as the store.
     const base = getKernel().Manifold.cube([10, 10, 10], true);
@@ -528,7 +528,7 @@ describe('import repair and unsaved state', () => {
       }
       off += 2;
     }
-    s().importFiles([{ name: 'holed.stl', ext: 'stl', data: new Uint8Array(buf) }]);
+    await s().importFiles([{ name: 'holed.stl', ext: 'stl', data: new Uint8Array(buf) }]);
     expect(s().objects.length).toBe(1);
     expect(s().notice?.kind).toBe('info');
     expect(s().notice?.text).toContain('Repaired');
@@ -539,7 +539,7 @@ describe('import repair and unsaved state', () => {
     dv1.setUint32(80, 1, true);
     const vals = [0, 0, 10, 0, 0, 0, 10, 0, 0];
     for (let k = 0; k < 9; k++) dv1.setFloat32(96 + k * 4, vals[k], true);
-    s().importFiles([{ name: 'open.stl', ext: 'stl', data: new Uint8Array(one) }]);
+    await s().importFiles([{ name: 'open.stl', ext: 'stl', data: new Uint8Array(one) }]);
     expect(s().objects.length).toBe(1);
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toContain('not a closed solid');

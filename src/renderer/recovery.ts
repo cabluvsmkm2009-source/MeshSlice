@@ -1,6 +1,6 @@
 // Recovery copy of unsaved work: written in the background, read once at the next start.
-import { serializeProject, type ProjectExtra } from '../core/project';
-import { makeRecoveryText } from '../shared/recovery';
+import type { ProjectExtra } from '../core/project';
+import { projectBytes } from './mesh-client';
 import type { AppState } from './store-types';
 
 // ---- Recovery copy of unsaved work ----
@@ -40,13 +40,18 @@ function projectExtraOf(
   };
 }
 
-export function serializeCurrentProject(
-  st: Pick<AppState, 'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates' | 'sketch' | 'cadOp' | 'joints' | 'configurations'>,
-): string {
-  return serializeProject(st.objects, st.settings, projectExtraOf(st));
+type ProjectState = Pick<AppState, 'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates' | 'sketch' | 'cadOp' | 'joints' | 'configurations'>;
+
+/** The current project as file bytes. With a recovery name it is the recovery copy. */
+export function currentProjectBytes(st: ProjectState, recoveryName?: string): Promise<Uint8Array | string> {
+  return projectBytes({ objects: st.objects, settings: st.settings, extra: projectExtraOf(st) }, recoveryName);
 }
 
+/** Counts how often the copy was removed, so a copy that was being made at that time is not written after it. */
+let clears = 0;
+
 export function clearRecoveryCopy(): void {
+  clears++;
   if (recoveryTimer) clearTimeout(recoveryTimer);
   recoveryTimer = null;
   if (typeof window !== 'undefined' && window.api && typeof window.api.recoveryClear === 'function') {
@@ -88,7 +93,9 @@ async function writeRecoveryNow(): Promise<void> {
   if (!st || !st.dirty) return;
   recoveryBusy = true;
   try {
-    const content = makeRecoveryText(st.projectName, serializeCurrentProject(st));
+    const before = clears;
+    const content = await currentProjectBytes(st, st.projectName);
+    if (clears !== before) return;
     const ok = await window.api.recoverySave(content);
     if (ok) recoveryWarned = false;
     else recoveryWriteFailed();

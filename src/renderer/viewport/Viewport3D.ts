@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Manifold } from 'manifold-3d';
 import { manifoldPositions } from '../../core/stl';
+import { viewMesh } from '../../core/viewMesh';
+import { takeViewMesh } from '../mesh-client';
 import { FEATURE_PAINT_COLORS, SUPPORT_PAINT_COLORS } from '../../core/paint';
 import { SHAPE_DIMS, type ShapeKind } from '../scene';
 import type { Vec3 } from '../../core/types';
@@ -32,13 +33,11 @@ const RAD2DEG = 180 / Math.PI;
 const DEG2RAD = Math.PI / 180;
 
 function geometryFromManifold(m: Manifold): THREE.BufferGeometry {
-  const { positions, indices } = manifoldPositions(m);
-  const base = new THREE.BufferGeometry();
-  base.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  base.setIndex(new THREE.BufferAttribute(indices, 1));
-  const creased = toCreasedNormals(base, Math.PI / 5);
-  base.dispose();
-  return creased;
+  const { positions, normals } = takeViewMesh(m) ?? viewMesh(manifoldPositions(m));
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  return geometry;
 }
 
 function shapeGeometry(kind: ShapeKind): THREE.BufferGeometry {

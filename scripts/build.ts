@@ -29,6 +29,11 @@ async function buildElectron(): Promise<void> {
   });
   await esbuild({
     ...common,
+    entryPoints: [path.join(root, 'electron/plate-worker.ts')],
+    outfile: path.join(root, 'dist-electron/plate-worker.cjs'),
+  });
+  await esbuild({
+    ...common,
     entryPoints: [path.join(root, 'electron/failure-worker.ts')],
     outfile: path.join(root, 'dist-electron/failure-worker.cjs'),
     // The runtime reads import.meta.url only to find files it gets from wasmPaths here.

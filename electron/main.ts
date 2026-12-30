@@ -79,6 +79,7 @@ import {
   isAllowedUpdateUrl,
   UpdateCheckGuard,
 } from './updater';
+import { plateWriter } from './plate-files';
 import { buildPlate3mf } from './three-mf';
 import { writeFileSafe } from './safe-write';
 import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
@@ -539,7 +540,7 @@ function registerIpc(): void {
     },
   );
 
-  ipcMain.handle('project:save', async (_e, defaultName: string, content: string): Promise<string | null> => {
+  ipcMain.handle('project:save', async (_e, defaultName: string, content: string | Uint8Array): Promise<string | null> => {
     const win = BrowserWindow.getFocusedWindow();
     const base = defaultName.replace(/\.(meshslice|json)$/i, '') || 'project';
     const res = await dialog.showSaveDialog(win ?? undefined!, {
@@ -644,7 +645,7 @@ function registerIpc(): void {
 
   // ---- Recovery copy of unsaved work ----
 
-  ipcMain.handle('recovery:save', async (_e, content: string): Promise<boolean> =>
+  ipcMain.handle('recovery:save', async (_e, content: string | Uint8Array): Promise<boolean> =>
     saveRecovery(app.getPath('userData'), content),
   );
 
@@ -665,7 +666,7 @@ function registerIpc(): void {
 
   ipcMain.handle('slicer:run', async (_e, req: ExternalSliceRequest): Promise<ExternalSliceResponse> => {
     try {
-      return await runExternalSlicer(req, app.getPath('userData'));
+      return await runExternalSlicer(req, app.getPath('userData'), plateWriter(path.join(__dirname, 'plate-worker.cjs')));
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

@@ -8,8 +8,8 @@ export function isGzipFile(data: Uint8Array): boolean {
 }
 
 /** Encode project JSON. Uses gzip when the result is smaller than the plain text. */
-export function encodeProjectFile(content: string): Uint8Array {
-  const raw = strToU8(content);
+export function encodeProjectFile(content: string | Uint8Array): Uint8Array {
+  const raw = typeof content === 'string' ? strToU8(content) : content;
   try {
     const gz = gzipSync(raw, { level: 6 });
     return gz.length < raw.length ? gz : raw;

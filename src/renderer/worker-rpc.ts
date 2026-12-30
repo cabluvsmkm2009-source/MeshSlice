@@ -82,3 +82,38 @@ export function createWorkerRpc<Payload, Reply extends WorkerReply>(
     });
   };
 }
+
+interface JobReply extends WorkerReply {
+  result?: unknown;
+}
+
+/**
+ * Make a runner for a worker that takes one job per message. Gives null when no worker can run, so the caller does
+ * the job itself. `transfer` hands memory over to the worker, and the caller loses it.
+ */
+export function createJobRunner<Job>(start: () => Worker, extra: Record<string, unknown> = {}): (job: Job, transfer?: ArrayBuffer[]) => Promise<{ result: unknown } | null> {
+  const rpc = createWorkerRpc<{ job: Job; transfer: ArrayBuffer[] }, JobReply>(start, ({ job, transfer }) => ({ message: { ...extra, job }, transfer }));
+  return async (job, transfer = []) => {
+    let reply: JobReply | null;
+    try {
+      reply = await rpc({ job, transfer });
+    } catch (err) {
+      if (err instanceof Error && err.message === WORKER_UNAVAILABLE) return null;
+      throw err;
+    }
+    if (!reply) return null;
+    if (!reply.ok) throw new Error(reply.error ?? 'The background worker failed.');
+    return { result: reply.result };
+  };
+}
+
+/** The memory blocks inside a value, to hand them over to another thread without a copy. */
+export function buffersIn(value: unknown, found = new Set<ArrayBuffer>()): ArrayBuffer[] {
+  if (ArrayBuffer.isView(value)) {
+    if (value.buffer instanceof ArrayBuffer) found.add(value.buffer);
+  } else if (value && typeof value === 'object') {
+    for (const v of Object.values(value)) if (v && typeof v === 'object') buffersIn(v, found);
+  }
+  return [...found];
+}
+

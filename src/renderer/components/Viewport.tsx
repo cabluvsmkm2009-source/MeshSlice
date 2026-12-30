@@ -76,6 +76,7 @@ export function Viewport() {
     }
     setViewport(vp);
     vp.sync(snapshot(useStore.getState()));
+    vp.setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
     // After an import or an add, the new object is selected: bring the view to it so it sits in the middle of the screen.
     let knownIds = new Set(useStore.getState().objects.map((o) => o.id));
     const unsub = useStore.subscribe((st) => {

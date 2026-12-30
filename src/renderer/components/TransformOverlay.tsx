@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useStore, worldDims, type GizmoMode } from '../store';
+import { pickGizmoMode } from '../actions';
+import { useStore, worldDims } from '../store';
 import { GIZMO_MODES, ToolIcon } from '../tool-icons';
 import type { Vec3 } from '../../core/types';
 
@@ -145,21 +146,14 @@ export function TransformOverlay() {
   const selectedIds = useStore((s) => s.selectedIds);
   const tool = useStore((s) => s.tool);
   const gizmoMode = useStore((s) => s.gizmoMode);
-  const setGizmoMode = useStore((s) => s.setGizmoMode);
   const gizmoSpeed = useStore((s) => s.gizmoSpeed);
   const setGizmoSpeed = useStore((s) => s.setGizmoSpeed);
-  const cancelTool = useStore((s) => s.cancelTool);
   const updateTransform = useStore((s) => s.updateTransform);
   const duplicate = useStore((s) => s.duplicate);
   const [lockScale, setLockScale] = useState(false);
 
   // The cut, combine shapes and support blocker tools use the gizmo. The other tools hide it.
   const usesGizmo = tool !== null && (tool.kind === 'cut' || tool.kind === 'boolean' || tool.kind === 'blocker');
-  const modalTool = tool !== null && !usesGizmo;
-  const pick = (mode: GizmoMode) => {
-    if (modalTool) cancelTool();
-    setGizmoMode(mode);
-  };
 
   const toolActive = tool !== null;
   const single = selected !== null && selectedIds.length === 1;
@@ -202,7 +196,7 @@ export function TransformOverlay() {
               aria-pressed={isActive}
               aria-label={m.label}
               disabled={blocked}
-              onClick={() => pick(m.id)}
+              onClick={() => pickGizmoMode(m.id)}
               title={blocked ? 'The cut plane can turn, but it cannot scale. Use Rotate.' : m.title}
             >
               <ToolIcon name={m.icon} />

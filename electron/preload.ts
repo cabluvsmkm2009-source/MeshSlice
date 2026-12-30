@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   ExternalSliceRequest,
   MenuAction,
@@ -18,6 +18,7 @@ ipcRenderer.on('menu:action', (_e, action: MenuAction) => {
 
 const api: MeshSliceApi = {
   openModels: () => ipcRenderer.invoke('dialog:openModels'),
+  pathOfFile: (file) => webUtils.getPathForFile(file),
   openGcode: () => ipcRenderer.invoke('dialog:openGcode'),
   openScad: () => ipcRenderer.invoke('dialog:openScad'),
   openSvg: () => ipcRenderer.invoke('dialog:openSvg'),

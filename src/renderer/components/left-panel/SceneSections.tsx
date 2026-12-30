@@ -91,25 +91,26 @@ export function ObjectsSection({ active }: { active: boolean }) {
       {objects.length === 0 && <p className="muted small">No models yet. Import a file or add a shape.</p>}
       <ul className="object-list">
         {objects.map((o) => (
-          <li
-            key={o.id}
-            className={`object-row ${selectedIds.includes(o.id) ? 'selected' : ''}`}
-            onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
-          >
+          <li key={o.id} className={`object-row ${selectedIds.includes(o.id) ? 'selected' : ''}`}>
             <span className="dot" style={{ background: o.color }} />
-            <div className="object-meta">
-              <div className="object-name" title={o.name}>
+            <button
+              type="button"
+              className="object-meta"
+              aria-pressed={selectedIds.includes(o.id)}
+              onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
+            >
+              <span className="object-name" title={o.name}>
                 {o.name}
-              </div>
-              <div className="object-dims">
+              </span>
+              <span className="object-dims">
                 {formatDims(o.manifold)}
                 {o.negative ? ' · negative' : o.modifier ? ' · modifier' : o.blocker ? ' · support blocker' : ''}
                 {o.paint && o.paint.length > 0 ? ` · ${o.paint.length + 1} colors` : ''}
                 {o.seamPaint?.length ? ' · seam paint' : ''}
                 {o.fuzzyPaint?.length ? ' · fuzzy paint' : ''}
-              </div>
-            </div>
-            <div className="object-actions" onClick={(e) => e.stopPropagation()}>
+              </span>
+            </button>
+            <div className="object-actions">
               <button className="icon-btn" title={o.visible ? 'Hide' : 'Show'} onClick={() => toggleVisible(o.id)}>
                 {o.visible ? '◉' : '○'}
               </button>

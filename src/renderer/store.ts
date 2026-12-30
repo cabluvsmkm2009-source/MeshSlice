@@ -115,6 +115,7 @@ export const useStore = create<AppState>((set, get) => {
     showSeams: true,
     setupOpen: false,
     setupSeen: stored.setupSeen ?? false,
+    theme: stored.theme ?? 'dark',
     orcaPrinters: null,
     orcaOptions: null,
     orcaBusy: false,

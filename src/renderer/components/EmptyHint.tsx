@@ -9,7 +9,8 @@ export function EmptyHint() {
       <div className="empty-card">
         <div className="empty-title">Start with a model</div>
         <p className="muted small">
-          Import an STL, OBJ, 3MF, STEP or OpenSCAD file, or add a shape on the plate. Edit it, then slice and preview the toolpaths.
+          Drop an STL, OBJ, 3MF, STEP or OpenSCAD file anywhere on this window, import one, or add a shape on the plate. Edit it, then slice
+          and preview the toolpaths.
         </p>
         <div className="empty-actions">
           <button className="btn primary" onClick={() => void pickAndImportModels()}>

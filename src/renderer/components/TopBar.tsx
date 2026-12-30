@@ -1,4 +1,7 @@
+import { pickAndImportModels } from '../actions';
+import { withMod } from '../shortcut-list';
 import { useStore } from '../store';
+import { EmergencyStop } from './EmergencyStop';
 import { getViewport } from '../viewport/instance';
 import { printStatusDetail, trayStatusOf } from '../print-status';
 
@@ -34,10 +37,18 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
         MeshSlice Studio
       </div>
       <div className="topbar-group">
-        <button className="btn" onClick={undo} disabled={!canUndo || sketching} title="Undo the last change (Ctrl+Z)">
+        <button
+          className="btn"
+          onClick={() => void pickAndImportModels()}
+          disabled={busy || sketching}
+          title={`Import models (${withMod('I')}). You can also drop files on the window.`}
+        >
+          Import
+        </button>
+        <button className="btn" onClick={undo} disabled={!canUndo || sketching} title={`Undo the last change (${withMod('Z')})`}>
           Undo
         </button>
-        <button className="btn" onClick={redo} disabled={!canRedo || sketching} title="Redo the change (Ctrl+Shift+Z)">
+        <button className="btn" onClick={redo} disabled={!canRedo || sketching} title={`Redo the change (${withMod('Shift+Z')})`}>
           Redo
         </button>
         {recentProjects.length > 0 && (
@@ -73,6 +84,7 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
           Preview
         </button>
       </div>
+      <EmergencyStop />
       {activePrinter && (
         <button
           className={`btn print-chip ${printChip.tone}`}
@@ -90,7 +102,7 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
       <button className="btn" onClick={() => setPrintOpen(true)} disabled={busy} title="Connect a printer and send the sliced plate">
         Print…
       </button>
-      <button className="btn" onClick={() => getViewport()?.resetView()} title="Reset the camera">
+      <button className="btn" onClick={() => getViewport()?.resetView()} title="Reset the camera (Home)">
         Reset view
       </button>
       {engine !== 'builtin' && (
@@ -103,7 +115,12 @@ export function TopBar({ setPrintOpen, setFarmOpen }: { setPrintOpen: (open: boo
           Quick preview
         </button>
       )}
-      <button className="btn primary slice-btn" onClick={() => sliceNow()} disabled={busy || objects.length === 0}>
+      <button
+        className="btn primary slice-btn"
+        onClick={() => sliceNow()}
+        disabled={busy || objects.length === 0}
+        title={`Slice the plate (${withMod('Enter')})`}
+      >
         {busy ? (
           <>
             <span className="spinner" /> {busyText ? 'Working…' : 'Slicing…'}

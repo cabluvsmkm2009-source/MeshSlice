@@ -9,7 +9,7 @@ import {
   stockEndGcode,
   stockStartGcode,
 } from '../../../core/presets';
-import { Check, Group, Num, Select } from './controls';
+import { Findable, Check, Group, Num, Select } from './controls';
 
 export function GcodeGroup({ active }: { active: boolean }) {
   const s = useStore((st) => st.settings);
@@ -127,16 +127,18 @@ export function GcodeGroup({ active }: { active: boolean }) {
         <code>{'{if layer_height < 0.1}...{else}...{endif}'}</code>, comparisons and math, and profile values such as{' '}
         <code>[nozzle_diameter]</code> or <code>{'{first_layer_temperature[0] - 10}'}</code>.
       </p>
-      <label className="field col">
-        <span className="field-label">Start G-code</span>
-        <textarea
-          className="code-area"
-          spellCheck={false}
-          rows={8}
-          value={s.startGcode}
-          onChange={(e) => set({ startGcode: e.target.value })}
-        />
-      </label>
+      <Findable name="Start G-code">
+        <label className="field col">
+          <span className="field-label">Start G-code</span>
+          <textarea
+            className="code-area"
+            spellCheck={false}
+            rows={8}
+            value={s.startGcode}
+            onChange={(e) => set({ startGcode: e.target.value })}
+          />
+        </label>
+      </Findable>
       {startDiffers && (
         <p className="muted small">
           This start G-code is not the stock {stockLabel} template. Projects saved by an older version keep their old text, so new stock
@@ -153,16 +155,18 @@ export function GcodeGroup({ active }: { active: boolean }) {
           Update start template (keep custom lines)
         </button>
       )}
-      <label className="field col">
-        <span className="field-label">End G-code</span>
-        <textarea
-          className="code-area"
-          spellCheck={false}
-          rows={7}
-          value={s.endGcode}
-          onChange={(e) => set({ endGcode: e.target.value })}
-        />
-      </label>
+      <Findable name="End G-code">
+        <label className="field col">
+          <span className="field-label">End G-code</span>
+          <textarea
+            className="code-area"
+            spellCheck={false}
+            rows={7}
+            value={s.endGcode}
+            onChange={(e) => set({ endGcode: e.target.value })}
+          />
+        </label>
+      </Findable>
       {endDiffers && (
         <p className="muted small">
           This end G-code is not the stock {stockEndLabel} template. Projects saved by an older version keep their old text, so new stock
@@ -202,17 +206,19 @@ export function PostGroup({ active }: { active: boolean }) {
         unit="mm"
         onChange={(v) => set({ pauseAtZ: Math.max(0, v) })}
       />
-      <label className="field col">
-        <span className="field-label">Layer change G-code</span>
-        <textarea
-          className="code-area"
-          spellCheck={false}
-          rows={5}
-          placeholder="; runs at the start of every layer"
-          value={s.layerChangeGcode}
-          onChange={(e) => set({ layerChangeGcode: e.target.value })}
-        />
-      </label>
+      <Findable name="Layer change G-code">
+        <label className="field col">
+          <span className="field-label">Layer change G-code</span>
+          <textarea
+            className="code-area"
+            spellCheck={false}
+            rows={5}
+            placeholder="; runs at the start of every layer"
+            value={s.layerChangeGcode}
+            onChange={(e) => set({ layerChangeGcode: e.target.value })}
+          />
+        </label>
+      </Findable>
       <p className="muted small">
         These run on every engine, after slicing. Pause at Z = 0 is off. A pause writes M0 on Marlin and RepRap, and PAUSE on Klipper, once.
         Layer change G-code can use {'{layer_z}'} (layer height in mm), {'{layer}'} (layer number, starts at 0) and the start G-code

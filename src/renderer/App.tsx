@@ -1,6 +1,6 @@
 import { TopBar } from './components/TopBar';
 import { StatusBar } from './components/StatusBar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SketchEditor } from './components/SketchEditor';
@@ -18,7 +18,14 @@ import { AboutDialog } from './components/AboutDialog';
 import { UpdateDialog } from './components/UpdateDialog';
 import { EmptyHint } from './components/EmptyHint';
 import { ToolBar } from './components/ToolBar';
-import { useMenuActions, useShortcuts } from './shortcuts';
+import { DropFiles } from './components/DropFiles';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { useMenuActions, useShortcuts, type WindowActions } from './shortcuts';
+import { applyTheme } from './theme';
+import { getViewport } from './viewport/instance';
+
+/** Below this width the menu, the preview panel and the settings leave too little room for the view. */
+const NARROW = 1400;
 
 export default function App() {
   const objects = useStore((s) => s.objects);
@@ -34,6 +41,8 @@ export default function App() {
   const [farmOpen, setFarmOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const theme = useStore((s) => s.theme);
   const checkRecovery = useStore((s) => s.checkRecovery);
   const sketching = useStore((s) => !!s.cadDraft);
 
@@ -58,13 +67,41 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), notice.kind === 'error' ? 9000 : 6000);
+    // An error stays until the user closes it.
+    if (!notice || notice.kind === 'error') return;
+    const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
   }, [notice, setNotice]);
 
-  useMenuActions(setAboutOpen, setUpdatesOpen);
-  useShortcuts();
+  useEffect(() => applyTheme(theme, (colors) => getViewport()?.setTheme(colors)), [theme]);
+
+  // In a narrow window the menu makes room for the preview, and comes back after it.
+  const closedForPreview = useRef(false);
+  useEffect(() => {
+    if (mode === 'preview' && window.innerWidth < NARROW) {
+      setMenuOpen((open) => {
+        closedForPreview.current = open;
+        return false;
+      });
+    } else if (mode === 'model' && closedForPreview.current) {
+      closedForPreview.current = false;
+      setMenuOpen(true);
+    }
+  }, [mode]);
+
+  const actions: WindowActions = {
+    about: () => setAboutOpen(true),
+    updates: () => setUpdatesOpen(true),
+    shortcuts: () => setKeysOpen(true),
+    print: () => setPrintOpen(true),
+    farm: () => setFarmOpen(true),
+    findSetting: () => {
+      setSettingsOpen(true);
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.settings-search')?.select());
+    },
+  };
+  useMenuActions(actions);
+  useShortcuts(actions);
 
   return (
     <div className="app">
@@ -74,32 +111,34 @@ export default function App() {
         <ErrorBoundary name="The menu">
           <LeftPanel collapsed={!menuOpen} onToggle={() => setMenuOpen((v) => !v)} />
         </ErrorBoundary>
-        <main className="stage">
-          <Viewport />
-          {mode === 'model' && (
-            <ErrorBoundary name="The Move, Rotate and Scale bar">
-              <TransformOverlay />
-            </ErrorBoundary>
-          )}
-          {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
-          {mode === 'model' && <ToolBar />}
+        <div className="stage-wrap">
+          <main className="stage">
+            <Viewport />
+            {mode === 'model' && (
+              <ErrorBoundary name="The Move, Rotate and Scale bar">
+                <TransformOverlay />
+              </ErrorBoundary>
+            )}
+            {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
+            {mode === 'model' && <ToolBar />}
+            {busy && (
+              <div className="busy-overlay">
+                <div className="busy-card">
+                  <span className="spinner big" />
+                  <div>
+                    <div className="busy-title">{busyText || 'Slicing the plate…'}</div>
+                    {!busyText && <div className="muted small">Building layers, walls, infill and G-code.</div>}
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
           {mode === 'preview' && (
             <ErrorBoundary name="The preview panel">
               <PreviewPanel />
             </ErrorBoundary>
           )}
-          {busy && (
-            <div className="busy-overlay">
-              <div className="busy-card">
-                <span className="spinner big" />
-                <div>
-                  <div className="busy-title">{busyText || 'Slicing the plate…'}</div>
-                  {!busyText && <div className="muted small">Building layers, walls, infill and G-code.</div>}
-                </div>
-              </div>
-            </div>
-          )}
-        </main>
+        </div>
         <ErrorBoundary name="The slicer settings">
           <RightPanel collapsed={!settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
         </ErrorBoundary>
@@ -109,15 +148,6 @@ export default function App() {
           </ErrorBoundary>
         )}
       </div>
-
-      {notice && (
-        <div className={`toast ${notice.kind}`}>
-          <span>{notice.text}</span>
-          <button className="icon-btn" onClick={() => setNotice(null)}>
-            ✕
-          </button>
-        </div>
-      )}
 
       {printOpen && (
         <ErrorBoundary name="The Print window">
@@ -135,7 +165,10 @@ export default function App() {
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
       {updatesOpen && <UpdateDialog onClose={() => setUpdatesOpen(false)} />}
 
-      <StatusBar />
+      {keysOpen && <ShortcutsDialog onClose={() => setKeysOpen(false)} />}
+
+      <StatusBar onShortcuts={() => setKeysOpen(true)} />
+      <DropFiles />
     </div>
   );
 }

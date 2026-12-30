@@ -26,6 +26,7 @@ const KEYS = [
   'updateFeedUrl',
   'updateAutoCheck',
   'setupSeen',
+  'theme',
 ] as const satisfies readonly (keyof StoredState)[];
 
 export function storedPart(s: AppState): StoredState {

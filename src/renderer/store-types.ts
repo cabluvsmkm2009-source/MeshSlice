@@ -1,4 +1,5 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { Theme } from './theme';
 import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
 import type { BedClearMap } from '../core/farmQueue';
 import type { ClearingMap } from '../core/bedClearing';
@@ -355,6 +356,8 @@ export interface AppState {
   setupOpen: boolean;
   /** The setup window was answered once, so it does not open by itself again. */
   setupSeen: boolean;
+  /** Dark or light window colors. */
+  theme: Theme;
   /** Printers OrcaSlicer has profiles for; null until loaded. */
   orcaPrinters: OrcaPrinterEntry[] | null;
   /** Profiles that fit the picked OrcaSlicer printer. */
@@ -567,6 +570,7 @@ export interface AppState {
   removeHeightRange: (id: string, rangeId: string) => void;
   setMode: (m: 'model' | 'preview') => void;
   setGizmoMode: (m: GizmoMode) => void;
+  setTheme: (theme: Theme) => void;
   setGizmoSpeed: (v: number) => void;
   select: (id: string | null, additive?: boolean) => void;
   /** Select a group of objects from a box drag. additive toggles the given objects in the selection. */

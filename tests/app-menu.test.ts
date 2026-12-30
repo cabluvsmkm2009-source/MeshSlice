@@ -24,9 +24,9 @@ describe('title bar Help menu', () => {
       const help = template.find((m) => m.label === 'Help');
       expect(help).toBeDefined();
       const items = submenuOf(help!);
-      expect(items.map((i) => i.label)).toEqual(['About MeshSlice Studio', 'Check for Updates…']);
+      expect(items.map((i) => i.label)).toEqual(['Keyboard Shortcuts', 'About MeshSlice Studio', 'Check for Updates…']);
       for (const item of items) (item.click as () => void)();
-      expect(actions).toEqual(['about', 'check-updates']);
+      expect(actions).toEqual(['shortcuts', 'about', 'check-updates']);
 
       // The app menu on macOS also shows About MeshSlice.
       const appMenu = template.find((m) => m.label === 'MeshSlice Studio');

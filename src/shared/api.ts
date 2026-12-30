@@ -511,6 +511,7 @@ export interface UpdateProgress {
 /** Item picked from the title bar File or Help menu. */
 export type MenuAction =
   | 'about'
+  | 'shortcuts'
   | 'check-updates'
   | 'import'
   | 'open-gcode'
@@ -586,6 +587,8 @@ export interface FontFile {
 export interface MeshSliceApi {
   openModels(): Promise<OpenedFile[]>;
   /** Pick one or two .gcode files from any slicer to view or compare. */
+  /** Where a file dropped on the window is on this computer ('' when it is not on a disk). */
+  pathOfFile?(file: File): string;
   openGcode(): Promise<OpenedFile[]>;
   /** Pick one .svg logo file to extrude into a solid. */
   openSvg(): Promise<OpenedFile[]>;

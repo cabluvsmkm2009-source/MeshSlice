@@ -240,9 +240,9 @@ const TOOL_ICONS: Record<ToolIconName, ReactNode> = {
 
 /** Gizmo modes shown as icon buttons: Move, Rotate and Scale. */
 export const GIZMO_MODES: { id: GizmoMode; label: string; title: string; icon: ToolIconName }[] = [
-  { id: 'translate', label: 'Move', title: 'Move: drag the arrows', icon: 'move' },
-  { id: 'rotate', label: 'Rotate', title: 'Rotate: drag the rings', icon: 'rotate' },
-  { id: 'scale', label: 'Scale', title: 'Scale: drag the handles', icon: 'scale' },
+  { id: 'translate', label: 'Move', title: 'Move: drag the arrows (M)', icon: 'move' },
+  { id: 'rotate', label: 'Rotate', title: 'Rotate: drag the rings (R)', icon: 'rotate' },
+  { id: 'scale', label: 'Scale', title: 'Scale: drag the handles (S)', icon: 'scale' },
 ];
 
 /** One tool icon, drawn in the same line style as the rail icons. */

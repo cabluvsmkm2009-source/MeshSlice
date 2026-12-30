@@ -39,6 +39,8 @@ export function createFarmControlActions(c: StoreApi): Pick<AppState, 'printerAc
           return;
         }
         set({ notice: { kind: 'info', text: `Control sent to ${printer.name}.` } });
+        // A stopped printer can drop its connection, and then it has no answer that says so.
+        if (control.type === 'emergency-stop') set((cur) => ({ seenBusy: { ...cur.seenBusy, [printer.id]: false } }));
         await get().refreshPrinterStatus(printer.id);
       } catch (err) {
         set({ notice: { kind: 'error', text: errText(err) } });

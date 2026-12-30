@@ -55,6 +55,13 @@ export const MAX_HISTORY = 200;
 // It keeps those old page tokens from being dropped on the next unrelated save.
 let keepLegacyPageTokens = false;
 
+let onSaveFailed: (() => void) | null = null;
+
+/** Called once when the settings cannot be put in the page storage, for example because it is full. */
+export function whenSaveFails(tell: () => void): void {
+  onSaveFailed = tell;
+}
+
 /** Keep old page tokens in page storage while a keychain migration failure is unresolved. */
 export function setLegacyTokenPageStorage(on: boolean): void {
   keepLegacyPageTokens = on === true;
@@ -294,7 +301,10 @@ export function saveStoredState(state: StoredState): void {
     localStorage.setItem(KEY, JSON.stringify({ ...state, printers }));
     flushSoon();
   } catch {
-    // Storage can be full or blocked; settings simply are not kept.
+    // Storage can be full or blocked. The app goes on, but the person must know.
+    const tell = onSaveFailed;
+    onSaveFailed = null;
+    tell?.();
   }
 }
 

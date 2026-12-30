@@ -99,7 +99,7 @@ describe('print farm store actions', () => {
       objects: [],
       selectedIds: [],
       settings: { ...DEFAULT_SETTINGS, printerName: 'Test 1' },
-      gcode: 'G28\n; total filament used [g] = 10\n',
+      gcode: 'G28\n; total filament used [g] = 10\n; sliced_for = Test 1\n',
       sliceStats: null,
       sliceSource: null,
       busy: false,

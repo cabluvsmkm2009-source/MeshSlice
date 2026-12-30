@@ -5,9 +5,7 @@ import { MAX_HISTORY } from './persist';
 import type { StoreApi } from './store-core';
 import { startPrintTimer } from './store-print-runtime';
 import type { PrintSettings } from '../core/types';
-import { bambuJobName, gcodeMachine, machineProblem, stampMachine } from '../core/machineMatch';
-import { allPrinterPresets } from '../core/presets';
-import type { AppState } from './store-types';
+import { bambuJobName, gcodeMachine, machineProblem } from '../core/machineMatch';
 
 /** G-code and settings of jobs sent in this session, kept for a saved failure outcome or a retry. */
 export interface JobContext {
@@ -28,16 +26,6 @@ const HANDOFF_MS = 24 * 60 * 60_000;
 
 export function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/** Write the printer into G-code that was sliced here and does not name one. A file from elsewhere stays as it is. */
-export function labelMachine(
-  st: Pick<AppState, 'sliceSource' | 'settings' | 'printerPreset' | 'userPrinterPresets'>,
-  gcode: string,
-): string {
-  if (st.sliceSource?.startsWith('G-code file:')) return gcode;
-  const preset = allPrinterPresets(st.userPrinterPresets).find((p) => p.id === st.printerPreset);
-  return stampMachine(gcode, st.settings.printerName || preset?.label || '');
 }
 
 export function jobUid(prefix: string): string {
@@ -151,7 +139,11 @@ export function createPrintHelpers(c: StoreApi) {
       if (oldest === undefined) break;
       jobContexts.delete(oldest);
     }
-    set((st) => ({ printWatching: true, printHistory: [job, ...st.printHistory].slice(0, MAX_HISTORY) }));
+    set((st) => ({
+      printWatching: true,
+      printHistory: [job, ...st.printHistory].slice(0, MAX_HISTORY),
+      seenBusy: { ...st.seenBusy, [entry.printerId]: true },
+    }));
     startPrintTimer();
     return job;
   }

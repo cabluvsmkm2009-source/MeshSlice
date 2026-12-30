@@ -200,7 +200,7 @@ Click **Print…** and add a printer. The window has four sections: **Print**, *
 
 Keys are kept in the keychain of your system, not in the project.
 
-**Watching a print.** The status updates every 4 seconds, also when the Print window is closed. Closing the main window hides it to the tray while a printer is watched. You get a notice when a print ends, stops, stalls for 5 minutes, cools down by accident or loses its connection.
+**Watching a print.** The status updates every 4 seconds, also when the Print window is closed. Closing the main window hides it to the tray while a printer is watched. Open the app again, or click its icon in the tray, to bring the window back. You get a notice when a print ends, stops, stalls for 5 minutes, cools down by accident or loses its connection.
 
 **Controls.** You can set temperatures, fan and speed, move, home, calibrate, restart the firmware and use **Emergency stop**. Emergency stop acts at once, without a question. Moves and calibration are locked during a print. PrusaLink and Bambu Lab do not take these commands.
 

@@ -13,12 +13,12 @@ MeshSlice Studio prepares 3D models for printing. Import or draw a model, fix an
 
 ## Download
 
-Version 0.8.0 is on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.8.0) page.
+Version 0.8.1 is on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.8.1) page.
 
-- **Windows (x64):** [MeshSlice-0.8.0-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.0/MeshSlice-0.8.0-win-x64-setup.exe)
-- **Linux (x64):** [MeshSlice-0.8.0-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.0/MeshSlice-0.8.0-linux-x64.run)
-- **macOS (Apple Silicon):** [MeshSlice-0.8.0-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.0/MeshSlice-0.8.0-mac-arm64.dmg)
-- **macOS (Intel):** [MeshSlice-0.8.0-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.0/MeshSlice-0.8.0-mac-x64.dmg)
+- **Windows (x64):** [MeshSlice-0.8.1-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-win-x64-setup.exe)
+- **Linux (x64):** [MeshSlice-0.8.1-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-linux-x64.run)
+- **macOS (Apple Silicon):** [MeshSlice-0.8.1-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-mac-arm64.dmg)
+- **macOS (Intel):** [MeshSlice-0.8.1-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-mac-x64.dmg)
 
 The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
 

@@ -267,7 +267,17 @@ function buildAppMenu(): void {
 // software. Chromium calls this unsafe for web pages from strangers; this window only shows our own page.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
+// One copy of the app for one data folder. A second one could not save: the first has the settings locked.
+// So it only tells the first one, which may be hidden in the tray, to show its window.
+const onlyCopy = app.requestSingleInstanceLock();
+if (!onlyCopy) app.quit();
+app.on('second-instance', () => {
+  // After the last window has closed on the way out, there is nothing left to show.
+  if (!quitting || mainWindow) showMainWindow();
+});
+
 app.whenReady().then(() => {
+  if (!onlyCopy) return;
   // Windows uses this id for desktop notifications from the background.
   app.setAppUserModelId('com.meshslice.app');
   registerIpc();

@@ -124,21 +124,25 @@ export async function flushRecoverySave(): Promise<void> {
   await writeRecoveryNow();
 }
 
+/** Whether anything that a project file holds is different. */
+export function projectChanged(a: ProjectState, b: ProjectState): boolean {
+  return (
+    a.objects !== b.objects ||
+    a.settings !== b.settings ||
+    a.otherPlates !== b.otherPlates ||
+    a.activePlateId !== b.activePlateId ||
+    a.activePlateName !== b.activePlateName ||
+    a.sketch !== b.sketch ||
+    a.cadOp !== b.cadOp ||
+    a.joints !== b.joints ||
+    a.configurations !== b.configurations
+  );
+}
+
 export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS, maxWaitMs: number = RECOVERY_MAX_WAIT_MS): () => void {
   if (!storeRef) return () => {};
   return storeRef.subscribe((s, prev) => {
-    const changed =
-      s.objects !== prev.objects ||
-      s.settings !== prev.settings ||
-      s.otherPlates !== prev.otherPlates ||
-      s.activePlateId !== prev.activePlateId ||
-      s.activePlateName !== prev.activePlateName ||
-      s.sketch !== prev.sketch ||
-      s.cadOp !== prev.cadOp ||
-      s.joints !== prev.joints ||
-      s.configurations !== prev.configurations ||
-      s.projectName !== prev.projectName;
-    if (!changed) return;
+    if (!projectChanged(s, prev) && s.projectName === prev.projectName) return;
     if (s.dirty) scheduleRecoverySave(delayMs, maxWaitMs);
     else if (recoveryTimer) {
       clearTimeout(recoveryTimer);

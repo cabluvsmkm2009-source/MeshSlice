@@ -25,6 +25,7 @@ import { PreferencesDialog } from './components/PreferencesDialog';
 import { ReviewPanel, type ReviewTab } from './components/ReviewPanel';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { useMenuActions, useShortcuts, type WindowActions } from './shortcuts';
+import { warnIfStorageIsLost } from './storage-check';
 import { applyTheme } from './theme';
 import { getViewport } from './viewport/instance';
 
@@ -78,6 +79,8 @@ export default function App() {
     const st = useStore.getState();
     if (!st.setupSeen && st.settings.engine !== 'prusaslicer') st.openSetup();
   }, []);
+
+  useEffect(() => void warnIfStorageIsLost(), []);
 
   // Check the update feed once at start when an address is set. The main process uses its own saved address.
   useEffect(() => {

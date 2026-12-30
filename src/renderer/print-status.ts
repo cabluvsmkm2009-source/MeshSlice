@@ -1,5 +1,6 @@
 // Short printer state text for the top bar and the tray indicator.
 import type { PrinterConfig, PrinterStatus, TrayStatus } from '../shared/api';
+import type { AppState } from './store-types';
 
 /** Build the tray/top-bar summary from the active printer and its last status. */
 export function trayStatusOf(printer: PrinterConfig | undefined, status: PrinterStatus | null, watching: boolean): TrayStatus {
@@ -40,11 +41,24 @@ export function printStatusDetail(printer: PrinterConfig | undefined, status: Pr
   return parts.join(' · ');
 }
 
-/** The printers that print, are paused or do something else now. */
-export function busyPrinters(printers: PrinterConfig[], statuses: Record<string, PrinterStatus>): PrinterConfig[] {
-  return printers.filter((p) => {
-    const st = statuses[p.id];
-    return !!st && (st.state === 'printing' || st.state === 'paused' || (st.state !== 'offline' && !!st.busy));
+/** The printer prints, is paused or does something else now. */
+export function isBusy(status: PrinterStatus): boolean {
+  return status.state === 'printing' || status.state === 'paused' || (status.state !== 'offline' && !!status.busy);
+}
+
+type BusyState = Pick<AppState, 'printers' | 'printerStatuses' | 'seenBusy' | 'clearing'>;
+
+/**
+ * The printers that may be moving, for Emergency stop. A printer that does not answer counts as busy
+ * when it was last seen busy or got a job since: only its own answer can say that it stands still.
+ */
+export function possiblyBusyPrinters(st: BusyState): PrinterConfig[] {
+  return st.printers.filter((p) => {
+    const phase = st.clearing[p.id]?.phase;
+    if (phase === 'clearing' || phase === 'settling') return true;
+    const status = st.printerStatuses[p.id];
+    if (status && status.state !== 'offline') return isBusy(status);
+    return !!st.seenBusy[p.id];
   });
 }
 

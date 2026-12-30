@@ -5,7 +5,7 @@ import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { forgetPrinterStatus, refreshPrinter } from './printer-status';
 import { startPrintTimer, stopPrintTimer } from './store-print-runtime';
-import { errText, labelMachine, type PrintHelpers } from './store-print-shared';
+import { errText, type PrintHelpers } from './store-print-shared';
 import { forgetFailureWatch } from './store-failure';
 
 /** True while a print runs, or while auto-start holds a confirmed bed: a print started elsewhere must not go unseen. */
@@ -88,6 +88,8 @@ export function createPrintActions(
         const active = st.activePrinterId === id ? (printers[0]?.id ?? '') : st.activePrinterId;
         const printerStatuses = { ...st.printerStatuses };
         delete printerStatuses[id];
+        const seenBusy = { ...st.seenBusy };
+        delete seenBusy[id];
         const printAlerts = { ...st.printAlerts };
         delete printAlerts[id];
         const bedClear = { ...st.bedClear };
@@ -103,6 +105,7 @@ export function createPrintActions(
           activePrinterId: active,
           printStatus: st.activePrinterId === active ? st.printStatus : null,
           printerStatuses,
+          seenBusy,
           printAlerts,
           bedClear,
           clearing,
@@ -240,7 +243,7 @@ export function createPrintActions(
         set({ notice: { kind: 'error', text: 'Add a printer first.' } });
         return;
       }
-      const gcode = st.gcode && labelMachine(st, st.gcode);
+      const gcode = st.gcode;
       if (!gcode) {
         set({
           notice: { kind: 'error', text: 'Slice the plate first. Then MeshSlice Studio can send the G-code to the printer.' },

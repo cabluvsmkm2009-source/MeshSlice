@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../core/types';
 import { MATERIAL_PRESETS, PRINTER_PRESETS } from '../core/presets';
 import { slicerBusyText } from '../shared/slicer';
 import { DEFAULT_UPDATE_FEED_URL } from '../shared/update';
-import { loadStoredState, saveStoredState, setLegacyTokenPageStorage } from './persist';
+import { loadStoredState, saveStoredState, whenSaveFails, setLegacyTokenPageStorage } from './persist';
 import { migratePrinterSecrets } from './printer-secrets';
 import { plateUid, SIM_OFF, type AppState } from './store-types';
 import { attachRecoveryAutosave, setRecoveryStore } from './recovery';
@@ -152,6 +152,7 @@ export const useStore = create<AppState>((set, get) => {
     filamentPricePerKg: stored.filamentPricePerKg ?? 20,
     printHistory: stored.printHistory ?? [],
     printerStatuses: {},
+    seenBusy: {},
     printQueue: stored.printQueue ?? [],
     sendingJob: null,
     autoDispatch: stored.autoDispatch ?? false,
@@ -409,6 +410,17 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.trayStatus 
 
 // Save settings, presets and recent projects between starts.
 if (typeof localStorage !== 'undefined') {
+  whenSaveFails(() =>
+    // The save runs inside a store change, so the message waits for its end.
+    queueMicrotask(() =>
+      useStore.setState({
+        notice: {
+          kind: 'error',
+          text: 'MeshSlice Studio could not save your settings, printers and queue. Changes from now on are lost when you close it.',
+        },
+      }),
+    ),
+  );
   useStore.subscribe((s, prev) => {
     if (storedPartChanged(s, prev)) saveStoredState(storedPart(s));
   });

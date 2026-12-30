@@ -8,9 +8,11 @@ export function QuestionDialog() {
     <Modal key={q.title + q.text} title={q.title} label={q.title} className="question-card" onClose={() => q.answer(false)}>
       <p>{q.text}</p>
       <div className="question-actions">
-        <button className="btn" onClick={() => q.answer(false)}>
-          Go back
-        </button>
+        {!q.info && (
+          <button className="btn" onClick={() => q.answer(false)}>
+            Go back
+          </button>
+        )}
         <button className={`btn ${q.danger ? 'danger' : 'primary'}`} onClick={() => q.answer(true)}>
           {q.action}
         </button>

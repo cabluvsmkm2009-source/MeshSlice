@@ -1,17 +1,16 @@
 import { ask } from '../ask';
 import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { PrinterConfig } from '../../shared/api';
-import { busyPrinters, hasEmergencyStop } from '../print-status';
+import { hasEmergencyStop, possiblyBusyPrinters } from '../print-status';
 import { useStore } from '../store';
 
-/** Red stop button. It shows as long as any printer is busy, and stops the printer the user picks. */
+/** Red stop button. It shows as long as any printer may be busy, and stops the printer the user picks. */
 export function EmergencyStop() {
-  const printers = useStore((s) => s.printers);
-  const statuses = useStore((s) => s.printerStatuses);
+  const busy = useStore(useShallow(possiblyBusyPrinters));
   const printerControl = useStore((s) => s.printerControl);
   const printerAction = useStore((s) => s.printerAction);
   const [open, setOpen] = useState(false);
-  const busy = busyPrinters(printers, statuses);
   if (busy.length === 0) return null;
 
   const stop = async (printer: PrinterConfig) => {

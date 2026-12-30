@@ -127,10 +127,10 @@ No build has been signed with a real certificate yet, so the first signed releas
 
 ```json
 {
-  "version": "0.7.2",
+  "version": "0.8.0",
   "notes": "...",
   "publishedAt": "2026-...",
-  "assets": { "win-x64": { "url": "./MeshSlice-0.7.2-win-x64-setup.exe", "sha256": "<64 hex digits>", "size": 123 } }
+  "assets": { "win-x64": { "url": "./MeshSlice-0.8.0-win-x64-setup.exe", "sha256": "<64 hex digits>", "size": 123 } }
 }
 ```
 

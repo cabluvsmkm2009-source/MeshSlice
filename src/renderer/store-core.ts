@@ -170,10 +170,10 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     info: { projectName: string; dirty: boolean; notice: string; recentPath?: string },
   ): void => {
     const objects = loaded.objects as SceneObject[];
-    // The slicer and its program path belong to this computer, not to the project.
+    // The slicer and its program path belong to this computer, not to the project. This holds for every plate.
     const { engine, externalPath } = get().settings;
     const settings = { ...loaded.settings, engine, externalPath };
-    const otherPlates = loaded.otherPlates as PlateRecord[];
+    const otherPlates = (loaded.otherPlates as PlateRecord[]).map((p) => ({ ...p, settings: { ...p.settings, engine, externalPath } }));
     const activePlateId = loaded.activePlate?.id ?? plateUid();
     const activePlateName = loaded.activePlate?.name ?? 'Plate 1';
     resetCoalesce();

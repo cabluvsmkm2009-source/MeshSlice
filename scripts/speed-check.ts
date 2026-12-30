@@ -167,7 +167,9 @@ async function run(tmp: string): Promise<void> {
   if (!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 60_000))) {
     throw new Error('The app window did not finish loading.');
   }
-  await evaluate(`window.confirm = () => true; window.__store.getState().finishSetup('builtin'); ${FREEZE_METER} 1`);
+  await evaluate(
+    `window.__store.subscribe((s) => s.question && setTimeout(() => s.question.answer(true), 0)); window.__store.getState().finishSetup('builtin'); ${FREEZE_METER} 1`,
+  );
   if (slicer) await evaluate(`window.__store.getState().setSettings({ engine: 'orca', externalPath: ${JSON.stringify(slicer)} })`);
   const pid = child.pid as number;
   // Without a graphics card the processor draws every frame, which can take longer than any limit here. That time says

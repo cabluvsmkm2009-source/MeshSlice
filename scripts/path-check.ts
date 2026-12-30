@@ -57,7 +57,7 @@ async function startApp(userData: string): Promise<void> {
     throw new Error('The app window did not finish loading.');
   }
   await cdp.send('Runtime.enable');
-  await evaluate(`window.confirm = () => true`);
+  await evaluate(`window.__store.subscribe((s) => s.question && setTimeout(() => s.question.answer(true), 0)); true`);
 }
 
 /** End the app without any warning, as a crash or a power cut does. */

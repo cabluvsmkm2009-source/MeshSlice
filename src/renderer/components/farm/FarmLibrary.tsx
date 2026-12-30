@@ -1,3 +1,4 @@
+import { ask } from '../../ask';
 import { useStore } from '../../store';
 
 /** Every sent file, to send it again or delete it. */
@@ -48,8 +49,16 @@ export function FarmLibrary() {
                 className="btn small"
                 disabled={queuedFileIds.has(f.id)}
                 title={queuedFileIds.has(f.id) ? 'Remove the queued job before deleting this file.' : undefined}
-                onClick={() => {
-                  if (!window.confirm(`Delete "${f.name}" from the print library? History retry for this file will stop working.`)) return;
+                onClick={async () => {
+                  if (
+                    !(await ask({
+                      title: 'Delete the file?',
+                      text: `"${f.name}" leaves the print library, and a print of it cannot be repeated from the history.`,
+                      action: 'Delete file',
+                      danger: true,
+                    }))
+                  )
+                    return;
                   void deleteLibraryFile(f.id);
                 }}
               >

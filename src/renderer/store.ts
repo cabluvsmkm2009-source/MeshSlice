@@ -109,6 +109,7 @@ export const useStore = create<AppState>((set, get) => {
     simSpeed: 60,
     gcode: null,
     plateSlices: {},
+    question: null,
     orcaSettings: null,
     orcaSettingsError: '',
     showAllSettings: false,

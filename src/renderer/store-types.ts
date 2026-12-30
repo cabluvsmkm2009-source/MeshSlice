@@ -1,4 +1,5 @@
 // Store types and state shape. Kept in their own file so store.ts stays readable.
+import type { Question } from './ask';
 import type { ResinJob } from './slice-plate';
 import type { Theme } from './theme';
 import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
@@ -487,6 +488,8 @@ export interface AppState {
   resinJob: ResinJob | null;
   /** Finished slices by plate, for as long as the plate stays as it was. */
   plateSlices: Record<string, PlateSlice>;
+  /** The question on screen, asked with ask(). */
+  question: Question | null;
   /** OrcaSlicer's other settings and their values without the user's changes. null = not read yet. */
   orcaSettings: Record<string, string> | null;
   orcaSettingsError: string;

@@ -3288,3 +3288,26 @@ kbd {
 .field-name .field-label {
   min-width: 0;
 }
+
+/* One question before a step that matters */
+.question-card {
+  width: 420px;
+}
+
+.question-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.btn.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.estop-row {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}

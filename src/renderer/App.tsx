@@ -19,6 +19,7 @@ import { UpdateDialog } from './components/UpdateDialog';
 import { EmptyHint } from './components/EmptyHint';
 import { ToolBar } from './components/ToolBar';
 import { DropFiles } from './components/DropFiles';
+import { QuestionDialog } from './components/QuestionDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { useMenuActions, useShortcuts, type WindowActions } from './shortcuts';
 import { applyTheme } from './theme';
@@ -167,6 +168,7 @@ export default function App() {
 
       {keysOpen && <ShortcutsDialog onClose={() => setKeysOpen(false)} />}
 
+      <QuestionDialog />
       <StatusBar onShortcuts={() => setKeysOpen(true)} />
       <DropFiles />
     </div>

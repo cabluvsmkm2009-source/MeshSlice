@@ -1,4 +1,5 @@
 // The shared print queue in the Print farm window.
+import { ask } from '../../ask';
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { gramsLeft } from '../../../core/spools';
@@ -25,14 +26,20 @@ export function FarmQueue() {
   const spools = useStore((s) => s.spools);
   const [target, setTarget] = useState('');
   /** Start one queued job. Ask about the bed first, unless it is already confirmed. */
-  const startNow = (job: QueueJob) => {
+  const startNow = async (job: QueueJob) => {
     const st = useStore.getState();
     const { printer } = queueStartTarget(st, job);
     if (!printer || confirmedBedIds(st.bedClear, Date.now()).includes(printer.id)) {
       void dispatchQueueJob(job.id);
       return;
     }
-    if (window.confirm(`Is the bed of ${printer.name} clear? "${job.fileName}" starts there now.`)) {
+    if (
+      await ask({
+        title: 'Is the bed clear?',
+        text: `"${job.fileName}" starts on ${printer.name} now.`,
+        action: 'Bed is clear, start print',
+      })
+    ) {
       void dispatchQueueJob(job.id, printer.id);
     }
   };

@@ -1,3 +1,4 @@
+import { ask } from '../ask';
 import { useState } from 'react';
 import type { PrinterConfig } from '../../shared/api';
 import { busyPrinters, hasEmergencyStop } from '../print-status';
@@ -13,14 +14,22 @@ export function EmergencyStop() {
   const busy = busyPrinters(printers, statuses);
   if (busy.length === 0) return null;
 
-  const stop = (printer: PrinterConfig) => {
+  const stop = async (printer: PrinterConfig) => {
     setOpen(false);
     if (hasEmergencyStop(printer)) {
       // No question first: every second counts.
       void printerControl({ type: 'emergency-stop' }, printer.id);
     } else {
       // These printers take no emergency stop over the network. Cancel is the fastest stop they offer.
-      if (!window.confirm(`Cancel the print on ${printer.name}? For an instant stop, use the printer's own switch.`)) return;
+      if (
+        !(await ask({
+          title: 'Cancel the print?',
+          text: `${printer.name} takes no emergency stop from here. For an instant stop, use its own switch.`,
+          action: 'Cancel print',
+          danger: true,
+        }))
+      )
+        return;
       void printerAction('cancel', printer.id);
     }
   };
@@ -31,7 +40,7 @@ export function EmergencyStop() {
       <button
         className="btn estop-btn"
         aria-expanded={busy.length > 1 ? open : undefined}
-        onClick={() => (busy.length === 1 ? stop(busy[0]) : setOpen((v) => !v))}
+        onClick={() => (busy.length === 1 ? void stop(busy[0]) : setOpen((v) => !v))}
         title={busy.length === 1 ? `${label(busy[0])}: ${busy[0].name}` : 'Pick the printer to stop'}
       >
         {busy.length === 1 ? label(busy[0]) : 'Emergency stop…'}
@@ -39,7 +48,7 @@ export function EmergencyStop() {
       {open && busy.length > 1 && (
         <div className="estop-list" role="group" aria-label="Pick the printer to stop">
           {busy.map((p) => (
-            <button key={p.id} className="btn estop-btn" onClick={() => stop(p)}>
+            <button key={p.id} className="btn estop-btn" onClick={() => void stop(p)}>
               {label(p)}: {p.name}
             </button>
           ))}

@@ -258,7 +258,8 @@ const HELPERS = `(() => {
       return true;
     },
   };
-  window.confirm = () => true;
+  window.__asked = [];
+  window.__store.subscribe((s) => { if (!s.question || window.__asked.at(-1) === s.question) return; window.__asked.push(s.question); setTimeout(() => s.question.answer(true), 0); });
   return true;
 })()`;
 

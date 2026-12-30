@@ -1,4 +1,5 @@
 // What the printer in the Print window does now, with Obico and Spoolman when they are linked.
+import { ask } from '../../ask';
 import { formatDuration } from '../../../core/printInfo';
 import type { PrinterConfig } from '../../../shared/api';
 import { useStore } from '../../store';
@@ -103,8 +104,16 @@ export function StatusSection({ printer }: { printer: PrinterConfig }) {
   const activeAlert = useStore((s) => s.printAlerts[printer.id]);
   const refreshPrinterStatus = useStore((s) => s.refreshPrinterStatus);
   const printerAction = useStore((s) => s.printerAction);
-  const onCancelJob = () => {
-    if (!window.confirm('Stop the print on the printer? This cannot be undone.')) return;
+  const onCancelJob = async () => {
+    if (
+      !(await ask({
+        title: 'Stop the print?',
+        text: `The print on ${printer.name} ends. This cannot be undone.`,
+        action: 'Stop print',
+        danger: true,
+      }))
+    )
+      return;
     void printerAction('cancel');
   };
 

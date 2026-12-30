@@ -1,4 +1,4 @@
-import type { Box, CrossSection, Manifold } from 'manifold-3d';
+import type { Box, Manifold } from 'manifold-3d';
 import { crossSectionPolygons } from './crossSection';
 import type { PrintSettings } from './types';
 

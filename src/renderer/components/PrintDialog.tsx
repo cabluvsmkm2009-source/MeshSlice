@@ -190,6 +190,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
   }, [activePrinterKey, loadWebcam, activePrinter]);
 
   // The image load event fires when the first stream frame is shown. If no frame arrives, keep the snapshot only.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new try starts the time again.
   useEffect(() => {
     if (!liveStream || liveError || liveReady) return;
     const timer = window.setTimeout(() => setLiveError('timeout'), LIVE_LOAD_TIMEOUT_MS);

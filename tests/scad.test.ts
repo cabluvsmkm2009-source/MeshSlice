@@ -68,7 +68,7 @@ function fakeOpenScad(dir: string, opts: FakeOptions, name = 'openscad'): string
   lines.push('done');
   if (opts.copySourceTo) lines.push(`cat "$last" > '${opts.copySourceTo}'`);
   if (opts.stlFile) lines.push(`cp '${opts.stlFile}' "$out"`);
-  fs.writeFileSync(file, lines.join('\n') + '\n', { mode: 0o755 });
+  fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o755 });
   return file;
 }
 

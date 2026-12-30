@@ -84,7 +84,7 @@ export function parseStep(data: Uint8Array, fileName: string, kernel: StepKernel
   } catch {
     throw new Error('The STEP file is not valid: the CAD reader could not read it.');
   }
-  if (!result || !result.success) throw new Error('The STEP file is not valid: the CAD reader could not read it.');
+  if (!result?.success) throw new Error('The STEP file is not valid: the CAD reader could not read it.');
   const meshes = result.meshes ?? [];
   const names = meshNames(result.root, meshes, fileName);
   const parts: StepPart[] = [];

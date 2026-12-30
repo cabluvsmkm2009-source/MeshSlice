@@ -40,8 +40,8 @@ export function applyDragSpeed(target: THREE.Object3D, start: DragStart, speed: 
   const sy = start.scale.y > 1e-9 ? rawScale.y / start.scale.y : 1;
   const sz = start.scale.z > 1e-9 ? rawScale.z / start.scale.z : 1;
   target.scale.set(
-    Math.max(0.01, start.scale.x * Math.pow(Math.max(1e-6, sx), k)),
-    Math.max(0.01, start.scale.y * Math.pow(Math.max(1e-6, sy), k)),
-    Math.max(0.01, start.scale.z * Math.pow(Math.max(1e-6, sz), k)),
+    Math.max(0.01, start.scale.x * Math.max(1e-6, sx) ** k),
+    Math.max(0.01, start.scale.y * Math.max(1e-6, sy) ** k),
+    Math.max(0.01, start.scale.z * Math.max(1e-6, sz) ** k),
   );
 }

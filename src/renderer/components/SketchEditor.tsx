@@ -118,6 +118,7 @@ export function SketchEditor() {
     setView({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, mm });
   }, [sketch, draft.backdrop]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fit only when the editor opens; after that the view belongs to the user.
   useLayoutEffect(() => {
     const el = svgRef.current!;
     const measureBox = () => setSize({ w: el.clientWidth || 800, h: el.clientHeight || 600 });
@@ -126,7 +127,6 @@ export function SketchEditor() {
     const watch = new ResizeObserver(measureBox);
     watch.observe(el);
     return () => watch.disconnect();
-    // Fit only when the editor opens; after that the view belongs to the user.
   }, []);
 
   const mm = view.mm || 0.15;
@@ -478,6 +478,7 @@ export function SketchEditor() {
             Fit view
           </button>
         </div>
+        {/* biome-ignore lint/a11y/noSvgWithoutTitle: a title would show as a tooltip over the drawing. */}
         <svg
           ref={svgRef}
           className={`sketch-canvas ${tool === 'select' ? '' : 'drawing'}`}

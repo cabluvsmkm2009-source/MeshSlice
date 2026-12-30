@@ -351,7 +351,7 @@ export class Viewport3D {
   /** Put the brush ring on the model under the cursor, flat on the surface. */
   private updateSculptRing(e: PointerEvent): void {
     const st = this.state;
-    if (!st || st.tool?.kind !== 'sculpt') {
+    if (st?.tool?.kind !== 'sculpt') {
       this.sculptRing.visible = false;
       return;
     }
@@ -379,7 +379,7 @@ export class Viewport3D {
       if (entry.mesh.visible) targets.push(entry.mesh);
     }
     const hit = this.raycaster.intersectObjects(targets, false)[0];
-    if (!hit || !hit.face) return null;
+    if (!hit?.face) return null;
     const n = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
     return {
       point: [hit.point.x, hit.point.y, hit.point.z],
@@ -429,7 +429,7 @@ export class Viewport3D {
   /** Raycast under the cursor and send the flat face around the hit triangle to the paint tool. */
   private paintAt(e: PointerEvent): void {
     const st = this.state;
-    if (!st || st.tool?.kind !== 'paint') return;
+    if (st?.tool?.kind !== 'paint') return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     aimRay(this.raycaster, this.camera, rect, e.clientX, e.clientY);
     const support = st.paintSupport;
@@ -480,7 +480,7 @@ export class Viewport3D {
   /** Select objects, faces or edges inside the finished drag box. */
   private finishMarquee(m: NonNullable<Viewport3D['marquee']>, endX: number, endY: number): void {
     const st = this.state;
-    if (!st || st.mode !== 'model') return;
+    if (st?.mode !== 'model') return;
     const box: ScreenRect = {
       left: Math.min(m.startX, endX),
       top: Math.min(m.startY, endY),
@@ -493,7 +493,7 @@ export class Viewport3D {
       this.callbacks.onSelectMany(ids, m.additive);
       return;
     }
-    if (!st.tool || st.tool.kind !== 'select') return;
+    if (st.tool?.kind !== 'select') return;
     if (m.mode === 'faces') {
       const results = facesInRect(st.objects, this.meshOf, this.camera, viewRect, box);
       const chosen =
@@ -856,7 +856,7 @@ export class Viewport3D {
     const union = new THREE.Box3();
     for (const id of state.selectedIds) {
       const e = this.meshes.get(id);
-      if (e && e.mesh.visible) union.expandByObject(e.mesh);
+      if (e?.mesh.visible) union.expandByObject(e.mesh);
     }
     if (isModel && !union.isEmpty()) {
       this.selectionBox.box.copy(union);
@@ -873,7 +873,7 @@ export class Viewport3D {
       this.ensureOperand(null, null);
       this.ensureCut(false);
       const opEntry = this.meshes.get(state.tool.operandId);
-      if (opEntry && opEntry.mesh.visible) {
+      if (opEntry?.mesh.visible) {
         target = opEntry.mesh;
         kind = 'objectOperand';
       }
@@ -918,7 +918,7 @@ export class Viewport3D {
         this.attachedKind = kind === 'objectOperand' ? 'object' : kind;
       }
     } else {
-      const nextTarget = isModel && !state.tool && state.selectedId && selEntry && selEntry.mesh.visible ? selEntry.mesh : null;
+      const nextTarget = isModel && !state.tool && state.selectedId && selEntry?.mesh.visible ? selEntry.mesh : null;
       if (this.attached !== nextTarget) {
         if (nextTarget) this.gizmo.attach(nextTarget);
         else this.gizmo.detach();
@@ -1113,7 +1113,7 @@ export class Viewport3D {
     let found = false;
     for (const id of ids) {
       const entry = this.meshes.get(id);
-      if (!entry || !entry.mesh.visible) continue;
+      if (!entry?.mesh.visible) continue;
       entry.mesh.updateWorldMatrix(true, false);
       box.expandByObject(entry.mesh);
       found = true;

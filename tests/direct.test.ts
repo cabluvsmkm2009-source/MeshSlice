@@ -494,7 +494,7 @@ describe('store face and edge tool', () => {
     const { idx } = topTriangle();
     // Near the top/front edge (y = -15, z = 30).
     useStore.getState().pickDirect('box-1', idx, [0, -14.9, 29.9], true);
-    let sel = useStore.getState().directSelection;
+    const sel = useStore.getState().directSelection;
     expect(sel?.kind).toBe('edge');
     if (sel?.kind !== 'edge') return;
     expect(sel.edge.convex).toBe(true);

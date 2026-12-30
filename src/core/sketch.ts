@@ -261,7 +261,7 @@ export function updateSketchPoint(s: Sketch, id: string, patch: Partial<Pick<Ske
 
 export function lineAngle(s: Sketch, entityId: string): number | null {
   const e = s.entities.find((x) => x.id === entityId);
-  if (!e || e.kind !== 'line') return null;
+  if (e?.kind !== 'line') return null;
   const a = s.points.find((p) => p.id === e.a);
   const b = s.points.find((p) => p.id === e.b);
   if (!a || !b) return null;
@@ -316,12 +316,12 @@ function withConstraint(
   }
   if (kind === 'horizontal' || kind === 'vertical') {
     const e = s.entities.find((x) => x.id === target.entity);
-    if (!e || e.kind !== 'line') return { sketch: s, error: 'Pick a line for a horizontal or vertical constraint.' };
+    if (e?.kind !== 'line') return { sketch: s, error: 'Pick a line for a horizontal or vertical constraint.' };
     return { sketch: solveSketch({ ...s, constraints: [...s.constraints, { id: nextId('c'), kind, entity: e.id }] }) };
   }
   if (kind === 'angle') {
     const e = s.entities.find((x) => x.id === target.entity);
-    if (!e || e.kind !== 'line') return { sketch: s, error: 'Pick a line for an angle constraint.' };
+    if (e?.kind !== 'line') return { sketch: s, error: 'Pick a line for an angle constraint.' };
     const value = Number(target.value);
     if (!Number.isFinite(value) || Math.abs(value) >= 360) {
       return { sketch: s, error: 'Enter an angle from -359 to 359 degrees.' };
@@ -330,7 +330,7 @@ function withConstraint(
   }
   if (kind === 'radius') {
     const e = s.entities.find((x) => x.id === target.entity);
-    if (!e || e.kind !== 'arc') return { sketch: s, error: 'Pick an arc for a radius constraint.' };
+    if (e?.kind !== 'arc') return { sketch: s, error: 'Pick an arc for a radius constraint.' };
     const value = Number(target.value);
     if (!Number.isFinite(value) || value <= 0) return { sketch: s, error: 'Enter a radius greater than zero.' };
     return { sketch: solveSketch({ ...s, constraints: [...s.constraints, { id: nextId('c'), kind, entity: e.id, value }] }) };
@@ -384,7 +384,7 @@ function residualsAt(s: Sketch, ctx: ResidualContext, vars: number[]): number[] 
   for (const c of s.constraints) {
     if (c.kind === 'horizontal' || c.kind === 'vertical') {
       const e = ctx.entities.get(c.entity);
-      if (!e || e.kind !== 'line') continue;
+      if (e?.kind !== 'line') continue;
       const a = read(e.a);
       const b = read(e.b);
       out.push(c.kind === 'horizontal' ? a[1] - b[1] : a[0] - b[0]);
@@ -394,13 +394,13 @@ function residualsAt(s: Sketch, ctx: ResidualContext, vars: number[]): number[] 
       out.push(Math.hypot(b[0] - a[0], b[1] - a[1]) - c.value);
     } else if (c.kind === 'radius') {
       const e = ctx.entities.get(c.entity);
-      if (!e || e.kind !== 'arc') continue;
+      if (e?.kind !== 'arc') continue;
       const ctr = read(e.center);
       const st = read(e.start);
       out.push(Math.hypot(st[0] - ctr[0], st[1] - ctr[1]) - c.value);
     } else if (c.kind === 'angle') {
       const e = ctx.entities.get(c.entity);
-      if (!e || e.kind !== 'line') continue;
+      if (e?.kind !== 'line') continue;
       const a = read(e.a);
       const b = read(e.b);
       let diff = Math.atan2(b[1] - a[1], b[0] - a[0]) - (c.value * Math.PI) / 180;
@@ -683,7 +683,7 @@ export function sampleEntity(s: Sketch, e: SketchEntity): Pt2[] {
     const r = (Math.hypot(st[0] - c[0], st[1] - c[1]) + Math.hypot(en[0] - c[0], en[1] - c[1])) / 2;
     if (r < 1e-9) return [st, en];
     const a0 = Math.atan2(st[1] - c[1], st[0] - c[0]);
-    let a1 = Math.atan2(en[1] - c[1], en[0] - c[0]);
+    const a1 = Math.atan2(en[1] - c[1], en[0] - c[0]);
     let sweep = a1 - a0;
     while (sweep <= 0) sweep += Math.PI * 2;
     if (e.clockwise) sweep -= Math.PI * 2;

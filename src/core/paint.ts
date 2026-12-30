@@ -93,7 +93,7 @@ export function changePaint(
     let done = true;
     for (const k of keys) {
       const e = seen.get(k);
-      if (!e || e.count !== 1 || !e.inTarget) {
+      if (e?.count !== 1 || !e.inTarget) {
         done = false;
         break;
       }

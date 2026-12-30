@@ -3,7 +3,7 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { buildPlate3mf } from '../electron/three-mf';
 import { buildZip } from '../electron/zip';
-import { getKernel, setKernel } from '../src/core/kernel';
+import { setKernel } from '../src/core/kernel';
 import { deserializeProject, serializeProject } from '../src/core/project';
 import { trianglesToBinarySTL } from '../src/core/stl';
 import { decodePaintState, parse3mf } from '../src/core/threemf';

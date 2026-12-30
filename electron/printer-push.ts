@@ -64,7 +64,7 @@ export class PrinterPushHub {
   sync(printers: PrinterConfig[]): void {
     const wanted = new Map<string, PrinterConfig>();
     for (const p of printers ?? []) {
-      if (!p || !p.id || p.kind !== 'moonraker' || !p.url?.trim()) continue;
+      if (!p?.id || p.kind !== 'moonraker' || !p.url?.trim()) continue;
       wanted.set(p.id, p);
     }
     for (const [id, slot] of [...this.slots]) {

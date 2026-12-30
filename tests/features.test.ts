@@ -8,14 +8,7 @@ import { deserializeProject, sanitizeSettings, serializeProject } from '../src/c
 import { expandTemplate, mergeStartTemplate, planEndTemplateUpdate } from '../src/core/gcode';
 import { evaluateExpression, renderTemplate } from '../src/core/templateExpr';
 import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
-import {
-  DEFAULT_SETTINGS,
-  FEATURE_COLORS,
-  FLAVOR_END_GCODE,
-  FLAVOR_START_GCODE,
-  type Feature,
-  type PrintSettings,
-} from '../src/core/types';
+import { DEFAULT_SETTINGS, FEATURE_COLORS, FLAVOR_END_GCODE, FLAVOR_START_GCODE, type PrintSettings } from '../src/core/types';
 import {
   MATERIAL_PRESETS,
   MAX_RECENT_PRINTERS,
@@ -56,7 +49,6 @@ function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: num
     minZ = Infinity,
     maxZ = -Infinity;
   let x = 0,
-    y = 0,
     z = 0;
   let type = '';
   for (const line of gcode.split('\n')) {
@@ -66,7 +58,6 @@ function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: num
     for (const p of line.split(' ')) {
       const v = parseFloat(p.slice(1));
       if (p[0] === 'X') x = v;
-      else if (p[0] === 'Y') y = v;
       else if (p[0] === 'Z') z = v;
       else if (p[0] === 'E') e = v;
     }
@@ -636,16 +627,16 @@ describe('start and end G-code templates', () => {
     expect(plain.gcode).toBe(stock);
 
     // Custom lines added by the user stay, after the new stock lines.
-    const withCustom = oldStock + '\nM420 S1 ; my-mesh\nM109 S200 ; my-wait';
+    const withCustom = `${oldStock}\nM420 S1 ; my-mesh\nM109 S200 ; my-wait`;
     const merged = mergeStartTemplate(withCustom, stock);
     expect(merged.kept).toBe(2);
-    expect(merged.gcode).toBe(stock + '\nM420 S1 ; my-mesh\nM109 S200 ; my-wait');
+    expect(merged.gcode).toBe(`${stock}\nM420 S1 ; my-mesh\nM109 S200 ; my-wait`);
     expect(merged.gcode).toContain('G1 X110 Y3 Z0.3 F1500 E6 ; prime line');
 
     // A line edited by the user is kept as a custom line and is not replaced.
-    const edited = oldStock.replace('M104 S{nozzle_temp} ; set nozzle temp', 'M104 S{nozzle_temp} ; my nozzle') + '\nM109 S180 ; custom';
+    const edited = `${oldStock.replace('M104 S{nozzle_temp} ; set nozzle temp', 'M104 S{nozzle_temp} ; my nozzle')}\nM109 S180 ; custom`;
     const editedMerge = mergeStartTemplate(edited, stock);
-    expect(editedMerge.gcode).toBe(stock + '\nM104 S{nozzle_temp} ; my nozzle\nM109 S180 ; custom');
+    expect(editedMerge.gcode).toBe(`${stock}\nM104 S{nozzle_temp} ; my nozzle\nM109 S180 ; custom`);
 
     // A template with no stock line is left alone, so a fully custom start code is safe.
     const customOnly = 'M104 S200 ; custom-start\nG28 ; custom-home';
@@ -674,16 +665,16 @@ describe('start and end G-code templates', () => {
     expect(hasPrinterEndGcode('klipper', 'voron-350')).toBe(false);
     expect(stockEndGcode('klipper', 'voron-350')).toBe(FLAVOR_END_GCODE.klipper);
     // Custom text with old stock lines has no current stock lines, so Restore defaults is the way out.
-    const customOld = old + '\nM117 done';
+    const customOld = `${old}\nM117 done`;
     const noMerge = planEndTemplateUpdate(customOld, stock, isStockEndGcode(customOld));
     expect(noMerge.oldStock).toBe(false);
     expect(noMerge.canUpdate).toBe(false);
     // Custom end text that contains current stock lines merges and keeps the custom line after them.
-    const edited = 'M117 done\n' + stock;
+    const edited = `M117 done\n${stock}`;
     const merged = planEndTemplateUpdate(edited, stock, isStockEndGcode(edited));
     expect(merged.oldStock).toBe(false);
     expect(merged.canUpdate).toBe(true);
-    expect(merged.gcode).toBe(stock + '\nM117 done');
+    expect(merged.gcode).toBe(`${stock}\nM117 done`);
   });
 
   test('Prusa presets use their own start G-code from the PrusaSlicer profiles', () => {
@@ -1141,16 +1132,14 @@ describe('start and end G-code templates', () => {
       const ls = block.split('\n');
       const dirs: number[] = [];
       let lx = 0;
-      let ly = 0;
       const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
       for (const l of ls) {
         if (/^G0 X.* Y/.test(l)) {
-          [lx, ly] = xy(l);
+          [lx] = xy(l);
         } else if (/^G1 X.* Y.* E/.test(l) && !l.includes(' E-')) {
-          const [x, y] = xy(l);
+          const [x] = xy(l);
           dirs.push(x - lx);
           lx = x;
-          ly = y;
         }
       }
       return dirs;

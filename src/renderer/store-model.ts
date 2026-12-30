@@ -1,11 +1,11 @@
 // Store actions for model transforms, paint, copy, arrange and simple shape edits.
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Manifold } from 'manifold-3d';
-import { type Vec3 } from '../core/types';
-import { changeMaskPaint, changePaint, changeSupportPaint, normalizeHex, type PaintFeature, type SupportPaintMode } from '../core/paint';
+import type { Vec3 } from '../core/types';
+import { changeMaskPaint, changePaint, changeSupportPaint, normalizeHex, type SupportPaintMode } from '../core/paint';
 import { trianglesOfManifold } from '../core/direct';
 import { meshProblemParts } from '../core/repair';
-import { chooseOrientation, type AnalysisMapKind } from '../core/preflight';
+import { chooseOrientation } from '../core/preflight';
 import { checkModels, closeMeshes, meshReports } from './mesh-client';
 import { cleanRotation, reflectFeature, repairSummary, replayFeatures, uniformScale } from './store-helpers';
 import { JOINT_STYLES, splitToFitBed, type BedSplitResult } from '../core/split';
@@ -188,19 +188,19 @@ export function createModelActions(
             if (o.id !== id) return o;
             const next: SceneObject = { ...o };
             if (paint !== null) {
-              if (paint && paint.length) next.paint = paint;
+              if (paint?.length) next.paint = paint;
               else delete next.paint;
             }
             if (support !== null) {
-              if (support && support.length) next.supportPaint = support;
+              if (support?.length) next.supportPaint = support;
               else delete next.supportPaint;
             }
             if (seam !== null) {
-              if (seam && seam.length) next.seamPaint = seam;
+              if (seam?.length) next.seamPaint = seam;
               else delete next.seamPaint;
             }
             if (fuzzy !== null) {
-              if (fuzzy && fuzzy.length) next.fuzzyPaint = fuzzy;
+              if (fuzzy?.length) next.fuzzyPaint = fuzzy;
               else delete next.fuzzyPaint;
             }
             return next;

@@ -3,7 +3,7 @@ import { manifoldsToBinarySTL } from '../core/stl';
 import { manifoldsToObj, safeExportBaseName } from '../core/exporters';
 import { exportSettingsText } from '../core/profile';
 import { worldManifold, worldPaint, worldSupportPaint } from './scene';
-import { type AppState, type SceneObject } from './store-types';
+import type { AppState, SceneObject } from './store-types';
 import { exportName, ipcMessage, pickExportModels } from './store-helpers';
 import type { StoreApi } from './store-core';
 

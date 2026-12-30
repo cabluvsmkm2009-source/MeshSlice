@@ -87,6 +87,7 @@ export function NumField(props: {
   );
   if (!props.label) return input;
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the input is in the variable.
     <label className="field">
       <span className="field-label">{props.label}</span>
       {input}

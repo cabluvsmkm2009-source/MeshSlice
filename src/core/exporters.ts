@@ -92,5 +92,5 @@ export function manifoldsToObj(models: ObjModel[]): string {
     }
     offset += count;
   }
-  return lines.join('\n') + '\n';
+  return `${lines.join('\n')}\n`;
 }

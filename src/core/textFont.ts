@@ -46,7 +46,7 @@ function parseFont(data: Uint8Array, label: string): Font {
   } catch (err) {
     throw fontReadError(label, data, err instanceof Error ? err.message : undefined);
   }
-  if (!font || !font.getPath || !font.getAdvanceWidth || !(font.unitsPerEm > 0)) {
+  if (!font?.getPath || !font.getAdvanceWidth || !(font.unitsPerEm > 0)) {
     throw fontReadError(label, data);
   }
   return font;

@@ -21,7 +21,7 @@ function tableSize(n: number): number {
 export function weldCorners(positions: Float32Array, grid = GRID): { ids: Uint32Array; verts: Float32Array } {
   const cell = (v: number): number => {
     const r = Math.round(v * grid);
-    return r === r ? r : Infinity;
+    return Number.isNaN(r) ? Infinity : r;
   };
   const count = Math.floor(positions.length / 3);
   const ids = new Uint32Array(count);
@@ -197,8 +197,8 @@ export function edgeTable(tris: Uint32Array): EdgeTable {
   for (let s = 0; s < n; s++) {
     const p = tris[s];
     const q = end(s);
-    const lo = p < q ? p : q;
-    const hi = p < q ? q : p;
+    const lo = Math.min(p, q);
+    const hi = Math.max(p, q);
     let slot = mix(lo, hi, 0) & mask;
     let e = table[slot];
     while (e >= 0) {
@@ -219,7 +219,7 @@ export function edgeTable(tris: Uint32Array): EdgeTable {
         for (let i = 0; i < count; i++) {
           const u = tris[first[i]];
           const v = end(first[i]);
-          let at = mix(u < v ? u : v, u < v ? v : u, 0) & mask;
+          let at = mix(Math.min(u, v), Math.max(u, v), 0) & mask;
           while (table[at] >= 0) at = (at + 1) & mask;
           table[at] = i;
         }

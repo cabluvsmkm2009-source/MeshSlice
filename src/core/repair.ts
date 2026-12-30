@@ -577,7 +577,7 @@ export function repairTriangleSoup(positions: Float32Array): RepairResult | null
       ];
       for (const [p, q] of directed) {
         const list = edges.get(edgeKey(p, q));
-        if (!list || list.length !== 2) continue;
+        if (list?.length !== 2) continue;
         const other = list[0].tri === t ? list[1] : list[0];
         const signT = p < q ? 1 : -1;
         const needFlip = other.sign !== -signT;
@@ -819,7 +819,7 @@ function cleanupSelfIntersections(positions: Float32Array): CleanupResult | null
         m = null;
       }
     }
-    if (!m || m.status() !== 'NoError' || m.isEmpty() || m.volume() < 0) {
+    if (m?.status() !== 'NoError' || m.isEmpty() || m.volume() < 0) {
       m?.delete();
       dropAll();
       return null;

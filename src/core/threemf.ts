@@ -938,7 +938,7 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
       if (byInstance !== undefined) plate = byInstance;
       else {
         const list = platesOfObject.get(item.objectid);
-        if (list && list.length) plate = list[Math.min(instanceIndex, list.length - 1)];
+        if (list?.length) plate = list[Math.min(instanceIndex, list.length - 1)];
       }
     }
 

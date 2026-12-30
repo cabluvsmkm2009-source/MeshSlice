@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import path from 'node:path';
-import Module, { type Manifold } from 'manifold-3d';
+import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { DEFAULT_SETTINGS, type PrintSettings } from '../src/core/types';
 import { sanitizeSettings } from '../src/core/project';

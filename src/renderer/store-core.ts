@@ -2,7 +2,8 @@
 // Helpers that only one action group uses live in that group's module.
 import type { StateCreator } from 'zustand';
 import type { Manifold } from 'manifold-3d';
-import { type Vec3 } from '../core/types';
+import type { LoadedProject } from '../core/project';
+import type { Vec3 } from '../core/types';
 import { addRecent } from './persist';
 import { plateUid, type AppState, type DirectFeature, type PlateRecord, type SceneObject, type Snapshot, SIM_OFF } from './store-types';
 import { staleSlice } from './store-helpers';
@@ -157,9 +158,9 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
   /** Put a loaded project into the store and reset undo, tools and slice output. */
   const applyLoaded = (
     loaded: {
-      objects: any[];
+      objects: LoadedProject['objects'];
       settings: AppState['settings'];
-      otherPlates: any[];
+      otherPlates: LoadedProject['otherPlates'] | AppState['otherPlates'];
       activePlate?: { id: string; name: string };
       sketch?: unknown;
       cadOp?: unknown;

@@ -275,7 +275,7 @@ describe('built-in slicer paint colors', () => {
     };
     const { gcode } = slice([obj], S);
     const parsed = parseGcode(gcode);
-    const paintRgb = [parseInt('22', 16) / 255, parseInt('c5', 16) / 255, parseInt('5e', 16) / 255];
+    const paintRgb = [0x22 / 255, 0xc5 / 255, 0x5e / 255];
     const wallRgb = [
       parseInt(FEATURE_COLORS['Wall-Outer'].slice(1, 3), 16) / 255,
       parseInt(FEATURE_COLORS['Wall-Outer'].slice(3, 5), 16) / 255,

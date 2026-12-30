@@ -115,14 +115,12 @@ describe('support, wall and raft upgrade options', () => {
     // No large downward Z move happens while the head is still over the finished first object.
     const pair = slice([a, b], settings({ printSequence: 'by-object' }));
     let curX = 0;
-    let curY = 0;
     let curZ = 0;
     let downward = 0;
     for (const line of pair.gcode.split('\n')) {
       const move = /^G[01] .*?X([\d.-]+).*?Y([\d.-]+)/.exec(line) ?? null;
       if (move && !line.startsWith('G0 Z')) {
         curX = Number(move[1]);
-        curY = Number(move[2]);
       }
       const zm = /^G0 Z([\d.]+)/.exec(line);
       if (zm) {

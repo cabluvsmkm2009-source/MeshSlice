@@ -6,7 +6,7 @@ import { buildPart, findPart } from '../core/parts';
 import { buildCalibration, findCalibration } from '../core/calibration';
 import { textToManifold } from '../core/text';
 import { fontTextToManifold } from '../core/textFont';
-import { type Vec3 } from '../core/types';
+import type { Vec3 } from '../core/types';
 import type { FontFile } from '../shared/api';
 import { shapeOpInWorker } from './shape-client';
 import { WORKER_UNAVAILABLE } from './slice-client';

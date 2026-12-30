@@ -107,7 +107,7 @@ function History() {
   return (
     <>
       <div className="field-label">
-        Steps of {selected.name} {busy && <span className="spinner" aria-label="Building" />}
+        Steps of {selected.name} {busy && <span className="spinner" role="status" aria-label="Building" />}
       </div>
       {!current && (
         <div className="notice error small">

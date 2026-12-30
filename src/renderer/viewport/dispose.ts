@@ -1,5 +1,5 @@
 // Remove children of a view group and free their geometry and materials.
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
 export function disposeChildren(group: THREE.Group): void {
   for (const child of [...group.children]) {

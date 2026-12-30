@@ -229,7 +229,7 @@ describe('font files on disk', () => {
     expect(fontDisplayName('Open_Sans.otf')).toBe('Open Sans');
     expect(fontDisplayName('my font.woff')).toBe('my font');
     expect(fontDisplayName('.ttf')).toBe('Font');
-    expect(fontDisplayName('x'.repeat(100) + '.ttf').length).toBe(60);
+    expect(fontDisplayName(`${'x'.repeat(100)}.ttf`).length).toBe(60);
   });
 
   test('only TTF, OTF and WOFF files up to 20 MB are accepted', async () => {

@@ -57,7 +57,6 @@ function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: num
     minZ = Infinity,
     maxZ = -Infinity;
   let x = 0,
-    y = 0,
     z = 0;
   let type = '';
   for (const line of gcode.split('\n')) {
@@ -72,7 +71,6 @@ function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: num
       continue;
     }
     x = parseFloat(m[1]);
-    y = parseFloat(m[2]);
     if (typeFilter && type !== typeFilter) continue;
     if (line.includes(' E')) {
       minX = Math.min(minX, x);

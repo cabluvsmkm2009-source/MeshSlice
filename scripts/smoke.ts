@@ -132,7 +132,7 @@ async function run(): Promise<void> {
   report(
     sliced.gcodeLen > 0 && sliced.layers > 0 && sliced.noticeKind !== 'error',
     'slice',
-    `${sliced.layers} layers, ${sliced.gcodeLen} G-code bytes` + (sliced.noticeText ? `, notice: ${sliced.noticeText}` : ''),
+    `${sliced.layers} layers, ${sliced.gcodeLen} G-code bytes${sliced.noticeText ? `, notice: ${sliced.noticeText}` : ''}`,
   );
 
   // 3. Move the box off the bed: the slice must stop with a clear message.

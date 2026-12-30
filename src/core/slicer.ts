@@ -181,7 +181,7 @@ export interface LayerPlan {
 const SLOPE_BUCKET = 0.05;
 
 function clamp01(v: number): number {
-  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+  return v <= 0 ? 0 : Math.min(v, 1);
 }
 
 /**
@@ -520,8 +520,7 @@ function purgeAtTower(
 export function slice(objects: SliceObject[], settings: PrintSettings, blockers: Manifold[] = []): SliceResult {
   const s = settings;
   const lw = Math.max(0.08, s.lineWidth);
-  const flow = Math.max(0.1, s.flow / 100);
-  const filamentArea = Math.PI * Math.pow(Math.max(0.5, s.filamentDiameter) / 2, 2);
+  const filamentArea = Math.PI * (Math.max(0.5, s.filamentDiameter) / 2) ** 2;
   const alignedSeam = s.seamPosition === 'aligned';
 
   const all = objects.filter((o) => o.manifold && !o.manifold.isEmpty());
@@ -607,11 +606,9 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
     return new PaintSurface(o.paint);
   });
-  const seamSurfaces = objs.map(
-    (o) => new PaintSurface(o.seamPaint && o.seamPaint.length ? [{ color: '#000000', positions: o.seamPaint }] : undefined),
-  );
+  const seamSurfaces = objs.map((o) => new PaintSurface(o.seamPaint?.length ? [{ color: '#000000', positions: o.seamPaint }] : undefined));
   const fuzzySurfaces = objs.map(
-    (o) => new PaintSurface(o.fuzzyPaint && o.fuzzyPaint.length ? [{ color: '#000000', positions: o.fuzzyPaint }] : undefined),
+    (o) => new PaintSurface(o.fuzzyPaint?.length ? [{ color: '#000000', positions: o.fuzzyPaint }] : undefined),
   );
   const toolCount = Math.max(1, toolColors.length);
 
@@ -931,7 +928,6 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   const toolTemp = (tool: number) => Math.round(s.extruderTemps[tool] ?? s.nozzleTemp);
   const toolFlow = (tool: number) => Math.max(0.05, (s.extruderFlows[tool] ?? s.flow) / 100);
   const toolRetract = (tool: number) => Math.max(0, s.extruderRetractions[tool] ?? s.retractLength);
-  const baseFlow = Math.max(0.1, s.flow / 100);
 
   let pos: Pt = [s.bedX / 2, s.bedY / 2];
   let fanPct = 0;

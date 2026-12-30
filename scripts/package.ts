@@ -139,7 +139,7 @@ async function packageTarget(t: Target): Promise<void> {
     description: pkg.description,
     main: 'dist-electron/main.cjs',
   };
-  await fsp.writeFile(path.join(appFolder, 'package.json'), JSON.stringify(appPkg, null, 2) + '\n');
+  await fsp.writeFile(path.join(appFolder, 'package.json'), `${JSON.stringify(appPkg, null, 2)}\n`);
   await fsp.writeFile(path.join(appDir, 'READ-ME.txt'), t.readme);
   // Windows shortcut icon (the app exe itself keeps the Electron icon).
   if (t.id === 'win-x64') await fsp.copyFile(path.join(root, 'build/icon.ico'), path.join(appDir, 'MeshSlice.ico'));
@@ -147,16 +147,16 @@ async function packageTarget(t: Target): Promise<void> {
     console.log(`Signed ${t.appExe}`);
   }
 
-  const outZip = archiveBase(t.id) + '.zip';
+  const outZip = `${archiveBase(t.id)}.zip`;
   await fsp.rm(outZip, { force: true });
   run('zip', ['-r', '-y', '-q', outZip, 'MeshSlice'], stageRoot);
   console.log(`Made ${path.relative(root, outZip)}`);
   if (t.tar) {
-    const outTar = archiveBase(t.id) + '.tar.gz';
+    const outTar = `${archiveBase(t.id)}.tar.gz`;
     await fsp.rm(outTar, { force: true });
     run('tar', ['-czf', outTar, 'MeshSlice'], stageRoot);
     console.log(`Made ${path.relative(root, outTar)}`);
-    await makeLinuxInstaller(outTar, archiveBase(t.id) + '.run');
+    await makeLinuxInstaller(outTar, `${archiveBase(t.id)}.run`);
   }
   if (t.id === 'win-x64') await makeWinInstaller(t);
   await fsp.rm(stageRoot, { recursive: true, force: true });
@@ -224,7 +224,7 @@ async function makeWinInstaller(t: Target): Promise<void> {
     console.log('Skipped Windows installer: NSIS is not available on this machine.');
     return;
   }
-  const outExe = archiveBase(t.id) + '-setup.exe';
+  const outExe = `${archiveBase(t.id)}-setup.exe`;
   await fsp.rm(outExe, { force: true });
   const fileVersion = `${pkg.version.replace(/[^0-9.]/g, '')}.0`;
   const sizeKb = await dirSizeKb(path.join(stageRoot, 'MeshSlice'));
@@ -301,7 +301,7 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
     description: pkg.description,
     main: 'dist-electron/main.cjs',
   };
-  await fsp.writeFile(path.join(appFolder, 'package.json'), JSON.stringify(appPkg, null, 2) + '\n');
+  await fsp.writeFile(path.join(appFolder, 'package.json'), `${JSON.stringify(appPkg, null, 2)}\n`);
   if (macSign) {
     signMacApp(appDir, macSign.identity, path.join(root, 'build/entitlements.mac.plist'));
     notarizeApp(appDir, macSign.profile);
@@ -311,7 +311,7 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
     run('codesign', ['--force', '--deep', '--sign', '-', appDir], stageDir);
   }
 
-  const outZip = archiveBase(t.id) + '.zip';
+  const outZip = `${archiveBase(t.id)}.zip`;
   await fsp.rm(outZip, { force: true });
   run('zip', ['-r', '-y', '-q', outZip, 'MeshSlice Studio.app'], stageDir);
   console.log(`Made ${path.relative(root, outZip)}`);
@@ -340,7 +340,7 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
           ]),
     ].join('\n'),
   );
-  const outDmg = archiveBase(t.id) + '.dmg';
+  const outDmg = `${archiveBase(t.id)}.dmg`;
   await fsp.rm(outDmg, { force: true });
   run('hdiutil', ['create', '-volname', 'MeshSlice Studio', '-srcfolder', dmgDir, '-ov', '-format', 'UDZO', outDmg], releaseDir);
   if (macSign) signAndNotarizeDmg(outDmg, macSign);
@@ -365,7 +365,7 @@ if (process.platform === 'darwin') {
 // Update feed MeshSlice reads: upload this file next to the packages in release/.
 const manifest = await buildReleaseManifest(pkg.version, releaseDir, process.env.MESHSLICE_RELEASE_NOTES ?? '');
 const manifestPath = path.join(releaseDir, 'latest.json');
-await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+await fsp.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Made ${path.relative(root, manifestPath)}`);
 if (!winSigned) console.log('Windows build is not signed (see Code signing in the README).');
 if (process.platform === 'darwin' && !macSign) console.log('macOS build is not signed or notarized (see Code signing in the README).');

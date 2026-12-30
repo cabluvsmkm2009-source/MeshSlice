@@ -51,7 +51,7 @@ function segLength(positions: Float32Array, i: number): number {
 }
 
 function clamp(x: number, lo: number, hi: number): number {
-  return x < lo ? lo : x > hi ? hi : x;
+  return x < lo ? lo : Math.min(x, hi);
 }
 
 function buildTimeline(preview: ParsedGcode, targetSec?: number): PrintTimeline {

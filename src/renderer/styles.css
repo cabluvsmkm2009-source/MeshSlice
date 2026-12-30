@@ -1298,7 +1298,6 @@ select {
   align-items: center;
   gap: 8px;
   width: max-content;
-  max-width: calc(100% - 24px);
   background: rgba(19, 25, 38, 0.95);
   border: 1px solid var(--border-2);
   border-radius: 12px;

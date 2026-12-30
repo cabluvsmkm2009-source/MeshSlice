@@ -60,7 +60,7 @@ async function readFile(file: string): Promise<SecretFile> {
 async function writeFile(file: string, data: SecretFile): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.part`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+  await fs.writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   await fs.chmod(tmp, 0o600).catch(() => undefined);
   await fs.rename(tmp, file);
 }

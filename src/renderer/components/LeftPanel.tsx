@@ -28,6 +28,7 @@ export function LeftPanel({ collapsed, onToggle }: { collapsed: boolean; onToggl
   const [openItem, setOpenItem] = useState<MenuItemId | null>('plates');
   // Pre-slice analysis runs while the Checks panel is open, after a model or print-setting change.
   // It stays off while the panel is closed, so paints and edits do not wait for mesh analysis.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of the models or settings starts a new check.
   useEffect(() => {
     if (openItem !== 'preflight') return;
     const t = setTimeout(() => void useStore.getState().runPreflight(), 450);

@@ -441,7 +441,7 @@ export function webcamUrlFor(cfg: PrinterConfig): string {
   const raw = String(cfg.webcamUrl ?? '').trim() || '/webcam/?action=snapshot';
   let url: URL;
   try {
-    url = new URL(raw, root + '/');
+    url = new URL(raw, `${root}/`);
   } catch {
     throw new Error('The webcam address is not valid. Use http://, https:// or a path such as /webcam/?action=snapshot.');
   }
@@ -665,7 +665,7 @@ export function webcamStreamUrlFor(cfg: PrinterConfig): string {
   const raw = String(cfg.webcamStreamUrl ?? '').trim() || '/webcam/?action=stream';
   let url: URL;
   try {
-    url = new URL(raw, root + '/');
+    url = new URL(raw, `${root}/`);
   } catch {
     throw new Error('The live stream address is not valid. Use http://, https:// or a path such as /webcam/?action=stream.');
   }

@@ -2,7 +2,7 @@
 import type { OpenedProject } from '../shared/api';
 import { parseRecoveryText, recoveryTimeText } from '../shared/recovery';
 import { addRecent } from './persist';
-import { type AppState } from './store-types';
+import type { AppState } from './store-types';
 import { readProject } from './mesh-client';
 import { clearRecoveryCopy, currentProjectBytes } from './recovery';
 import type { StoreApi } from './store-core';

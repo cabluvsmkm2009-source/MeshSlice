@@ -1,11 +1,11 @@
 // Store actions for printers, print jobs, status, watching and history.
-import { printFileName, type PrintJob } from '../shared/print';
+import { printFileName } from '../shared/print';
 import { filamentGrams, jobCost } from '../core/printInfo';
-import { type AppState } from './store-types';
+import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { forgetPrinterStatus, refreshPrinter } from './printer-status';
 import { startPrintTimer, stopPrintTimer } from './store-print-runtime';
-import { errText, labelMachine, type JobContext, type PrintHelpers } from './store-print-shared';
+import { errText, labelMachine, type PrintHelpers } from './store-print-shared';
 import { forgetFailureWatch } from './store-failure';
 
 /** True while a print runs, or while auto-start holds a confirmed bed: a print started elsewhere must not go unseen. */
@@ -38,7 +38,7 @@ export function createPrintActions(
   | 'stopPrintWatch'
 > {
   const { set, get } = c;
-  const { saveToLibrary, deliver, claimHandOff, getJobContext, deleteJobContext } = print;
+  const { saveToLibrary, deliver } = print;
 
   return {
     savePrinter: (cfg) => {

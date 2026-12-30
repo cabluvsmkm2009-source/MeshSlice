@@ -569,7 +569,6 @@ function ToolBar() {
 }
 
 function EmptyHint() {
-  const importFiles = useStore((s) => s.importFiles);
   const addShape = useStore((s) => s.addShape);
   const onImport = pickAndImportModels;
   return (
@@ -619,9 +618,7 @@ export default function App() {
   const printChip = trayStatusOf(activePrinter, printStatus, printWatching && !!activePrinter);
   const sliceNow = useStore((s) => s.sliceNow);
   const engine = useStore((s) => s.settings.engine);
-  const openProject = useStore((s) => s.openProject);
   const openProjectPath = useStore((s) => s.openProjectPath);
-  const saveProject = useStore((s) => s.saveProject);
   const selectedId = useStore((s) => s.selectedId);
   const selectedCount = useStore((s) => s.selectedIds.length);
   const recentProjects = useStore((s) => s.recentProjects);

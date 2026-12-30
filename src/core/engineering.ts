@@ -179,7 +179,6 @@ export function drawingSvg(parts: DrawingPart[], title = 'MeshSlice drawing'): s
   const topW = dx;
   const topH = dy;
   const sideW = dy;
-  const sideH = dz;
   const frontW = dx;
   const frontH = dz;
   const totalW = Math.max(topW + gap + sideW, frontW);
@@ -216,9 +215,9 @@ export function drawingSvg(parts: DrawingPart[], title = 'MeshSlice drawing'): s
   svg.push('<g class="top">', edgeLines(parts, topProj), '</g>');
   svg.push('<g class="front">', edgeLines(parts, frontProj), '</g>');
   svg.push('<g class="right">', edgeLines(parts, sideProj), '</g>');
-  svg.push('<text x="' + topX + '" y="' + (topY - 8) + '" style="font:5px sans-serif">Top</text>');
-  svg.push('<text x="' + frontX + '" y="' + (frontY - 5) + '" style="font:5px sans-serif">Front</text>');
-  svg.push('<text x="' + sideX + '" y="' + (sideY - 5) + '" style="font:5px sans-serif">Right</text>');
+  svg.push(`<text x="${topX}" y="${topY - 8}" style="font:5px sans-serif">Top</text>`);
+  svg.push(`<text x="${frontX}" y="${frontY - 5}" style="font:5px sans-serif">Front</text>`);
+  svg.push(`<text x="${sideX}" y="${sideY - 5}" style="font:5px sans-serif">Right</text>`);
   svg.push(dim(topX, margin - 14, topX + dx, margin - 14, `${dx.toFixed(1)} mm`));
   svg.push(dim(topX - 14, topY, topX - 14, topY + dy, `${dy.toFixed(1)} mm`));
   svg.push(dim(frontX, frontY + dz + 12, frontX + dx, frontY + dz + 12, `${dx.toFixed(1)} mm`));

@@ -66,7 +66,7 @@ export async function migratePrinterSecrets(
         error: `The printer token was not saved in the operating system keychain: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
-    if (!res || !res.ok) {
+    if (!res?.ok) {
       return {
         printers: pagePrinters,
         migrated: false,

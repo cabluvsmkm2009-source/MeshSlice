@@ -2,7 +2,7 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Manifold, Mat4 } from 'manifold-3d';
 import { getKernel } from '../core/kernel';
-import { type Vec3 } from '../core/types';
+import type { Vec3 } from '../core/types';
 import { coplanarFace, triangleKey } from '../core/paint';
 import { curvedFacet, edgeChain, faceSummary, nearestSharpEdge, type SharpEdge } from '../core/direct';
 import {
@@ -11,7 +11,6 @@ import {
   mirrorDab,
   resampleSculptMask,
   sculptMaskedCount,
-  SCULPT_MAX_CELLS,
 } from '../core/sculpt';
 import {
   basePrimitive,
@@ -48,8 +47,6 @@ import {
   type Notice,
   type SceneObject,
   type CutKeep,
-  type DirectEditOp,
-  type SculptDetailLayer,
   type SculptPointer,
   type Snapshot,
 } from './store-types';
@@ -784,7 +781,7 @@ export function createToolsActions(
 
     selectFaces: (objectId, faceIndices, additive = false) => {
       const st = get();
-      if (!st.tool || st.tool.kind !== 'select' || st.tool.mode !== 'faces') return;
+      if (st.tool?.kind !== 'select' || st.tool.mode !== 'faces') return;
       if (!objectId) {
         if (!additive) set({ directSelection: null });
         return;
@@ -879,7 +876,7 @@ export function createToolsActions(
 
     selectEdges: (objectId, edges, additive = false) => {
       const st = get();
-      if (!st.tool || st.tool.kind !== 'select' || st.tool.mode !== 'edges') return;
+      if (st.tool?.kind !== 'select' || st.tool.mode !== 'edges') return;
       if (!objectId) {
         if (!additive) set({ directSelection: null });
         return;
@@ -1106,7 +1103,7 @@ export function createToolsActions(
     updateDirectFeature: (objectId, featureId, amount) => {
       const st = get();
       const obj = st.objects.find((o) => o.id === objectId);
-      if (!obj || !obj.base || !obj.features?.length) return;
+      if (!obj?.base || !obj.features?.length) return;
       const target = obj.features.find((f) => f.id === featureId);
       if (!target) return;
       const num = Math.round(amount * 100) / 100;
@@ -1142,7 +1139,7 @@ export function createToolsActions(
     patchDirectFeature: (objectId, featureId, patch) => {
       const st = get();
       const obj = st.objects.find((o) => o.id === objectId);
-      if (!obj || !obj.base || !obj.features?.length) return;
+      if (!obj?.base || !obj.features?.length) return;
       const target = obj.features.find((f) => f.id === featureId);
       if (!target) return;
       let changed: DirectFeature = target;
@@ -1190,7 +1187,7 @@ export function createToolsActions(
     removeDirectFeature: (objectId, featureId) => {
       const st = get();
       const obj = st.objects.find((o) => o.id === objectId);
-      if (!obj || !obj.base || !obj.features?.length) return;
+      if (!obj?.base || !obj.features?.length) return;
       const remaining = obj.features.filter((f) => f.id !== featureId);
       const baseSolid = obj.base;
       try {

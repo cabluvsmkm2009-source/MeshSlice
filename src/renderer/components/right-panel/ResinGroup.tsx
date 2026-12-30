@@ -1,6 +1,6 @@
 import { useStore } from '../../store';
 import { PRINTER_TYPES, type PrinterType } from '../../../core/types';
-import { resinJobFileName, resinSummary } from '../../../core/resin';
+import { resinSummary } from '../../../core/resin';
 import { formatDuration } from '../../../core/printInfo';
 import { Group, Num } from './controls';
 import { Select } from './controls';

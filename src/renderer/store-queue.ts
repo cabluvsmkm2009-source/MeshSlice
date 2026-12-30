@@ -235,7 +235,7 @@ export function createQueueActions(
       const printer = st.printers.find((p) => p.id === printerId);
       if (!printer) return;
       const status = st.printerStatuses[printerId];
-      if (!status || status.state !== 'idle' || status.busy || busyPrinterIds(st.printHistory, st.printers).includes(printerId)) {
+      if (status?.state !== 'idle' || status.busy || busyPrinterIds(st.printHistory, st.printers).includes(printerId)) {
         set({ notice: { kind: 'error', text: `${printer.name} is not idle. Confirm the bed after the print has ended.` } });
         return;
       }

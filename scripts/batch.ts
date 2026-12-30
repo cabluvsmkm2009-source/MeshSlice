@@ -452,7 +452,7 @@ async function main(): Promise<void> {
     }
     const outPath = await pickOut(outDir, job.outName);
     await fs.writeFile(outPath, gcode, 'utf8');
-    const area = Math.PI * Math.pow(Math.max(0.5, settings.filamentDiameter) / 2, 2);
+    const area = Math.PI * (Math.max(0.5, settings.filamentDiameter) / 2) ** 2;
     const grams = (res.stats.filamentMm * area * 1.24) / 1000;
     results.push({
       kind: 'gcode',

@@ -360,7 +360,7 @@ describe('store Spoolman actions', () => {
     });
     apiStatus = baseStatus({ state: 'idle', progress: 100 });
     await useStore.getState().refreshPrinterStatus();
-    let st = useStore.getState();
+    const st = useStore.getState();
     expect(calls).toContain(`spoolmanUse:${base}:3:12`);
     expect(st.printHistory[0].state).toBe('completed');
     expect(st.printHistory[0].spoolDeducted).toBe(true);

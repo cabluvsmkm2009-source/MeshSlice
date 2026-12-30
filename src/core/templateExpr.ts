@@ -117,7 +117,7 @@ export function evaluateExpression(source: string, values: TemplateValues): Temp
       if (!isOp(op)) throw new Error(`expected ${op}`);
       pos++;
     };
-    const has = (name: string) => Object.prototype.hasOwnProperty.call(values, name);
+    const has = (name: string) => Object.hasOwn(values, name);
 
     function call(name: string, args: TemplateValue[]): TemplateValue {
       if (name !== 'min' && name !== 'max') return undefined;
@@ -322,7 +322,7 @@ function renderPlaceholders(text: string, values: TemplateValues): string {
     i = close + 1;
   }
   return out.replace(/\[([A-Za-z_][A-Za-z0-9_]*)\]/g, (m, name: string) => {
-    if (!Object.prototype.hasOwnProperty.call(values, name)) return m;
+    if (!Object.hasOwn(values, name)) return m;
     return formatValue(values[name]) ?? m;
   });
 }

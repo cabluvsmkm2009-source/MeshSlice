@@ -147,7 +147,7 @@ describe('failure watch', () => {
   });
 
   test('a camera that repeats one picture counts as not watching', () => {
-    let s = newFailureWatch('k');
+    const s = newFailureWatch('k');
     let r = evaluateFailure(s, 1, 'same', 0);
     for (let i = 1; i < STUCK_FRAMES; i++) r = evaluateFailure(r.state, 1, 'same', i);
     expect(r).toMatchObject({ stuck: true, failed: false });

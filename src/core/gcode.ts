@@ -458,6 +458,6 @@ export class GcodeWriter {
   }
 
   toString(): string {
-    return this.lines.join('\n') + '\n';
+    return `${this.lines.join('\n')}\n`;
   }
 }

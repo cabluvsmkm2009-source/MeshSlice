@@ -96,7 +96,7 @@ export function createSliceActions(
           filamentDiameter: settings.filamentDiameter,
         });
         if (sum.segments === 0) throw new Error(`${file.name} has no extrusion moves to preview.`);
-        const area = Math.PI * Math.pow(Math.max(0.5, settings.filamentDiameter) / 2, 2);
+        const area = Math.PI * (Math.max(0.5, settings.filamentDiameter) / 2) ** 2;
         set({
           gcode: text,
           preview: sum.parsed,

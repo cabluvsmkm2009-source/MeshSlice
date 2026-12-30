@@ -395,7 +395,7 @@ function prusaFiles(input: MfInput): { model: Buffer; config: string } {
   M.line(' </build>');
   M.line('</model>');
   config.push('</config>');
-  return { model: M.done(), config: config.join('\n') + '\n' };
+  return { model: M.done(), config: `${config.join('\n')}\n` };
 }
 
 /** OrcaSlicer 3MF: each part is its own mesh object; placed objects use components; parts carry the subtype. */
@@ -535,9 +535,9 @@ function orcaFiles(input: MfInput): { model: Buffer; config: string; ranges: str
   });
   return {
     model: M.done(),
-    config: C.join('\n') + '\n',
+    config: `${C.join('\n')}\n`,
     ranges: R.length ? ['<?xml version="1.0" encoding="utf-8"?>', '<objects>', ...R, '</objects>', ''].join('\n') : '',
-    layers: layerLines.length ? layerLines.join('\n') + '\n' : '',
+    layers: layerLines.length ? `${layerLines.join('\n')}\n` : '',
   };
 }
 

@@ -76,7 +76,7 @@ export function pickNextQueueJob(
   });
   if (idle.length === 0) return null;
   for (const job of queue) {
-    if (job.error && job.error.trim()) continue;
+    if (job.error?.trim()) continue;
     const target = idle.find((p) => (!job.printerId || p.id === job.printerId) && !autoStartProblem(job, p, gramsLeft(p)));
     if (target) return { job, printer: target };
   }

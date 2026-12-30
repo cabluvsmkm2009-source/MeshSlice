@@ -25,7 +25,7 @@ export function scanlineSegments(polygons: Pt[][], spacing: number, angleDeg: nu
       if (y > maxY) maxY = y;
     }
   }
-  if (!isFinite(minY)) return out;
+  if (!Number.isFinite(minY)) return out;
 
   const phase = phaseOverride ?? spacing / 2;
   const kStart = Math.ceil((minY - phase) / spacing);
@@ -131,7 +131,7 @@ export function honeycombSegments(polygons: Pt[][], cell: number, withTriangles:
       if (y > maxY) maxY = y;
     }
   }
-  if (!isFinite(minX)) return [];
+  if (!Number.isFinite(minX)) return [];
   // Cap the cell count so a fine pattern on a large part cannot stall the slicer.
   const area = Math.max(1e-6, (maxX - minX) * (maxY - minY));
   const r = Math.max(cell, Math.sqrt(area / 4000));

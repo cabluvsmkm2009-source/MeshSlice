@@ -18,7 +18,7 @@ async function tempSecretFile(): Promise<string> {
 function fakeCodec(available = true): SecretCodec {
   return {
     available: () => available,
-    encrypt: (text) => 'enc:' + Buffer.from(text, 'utf8').toString('base64'),
+    encrypt: (text) => `enc:${Buffer.from(text, 'utf8').toString('base64')}`,
     decrypt: (data) => {
       if (!data.startsWith('enc:')) return null;
       return Buffer.from(data.slice(4), 'base64').toString('utf8');
@@ -102,7 +102,7 @@ describe('printer secrets in the OS keychain store', () => {
     expect(await loadSecrets(file, fakeCodec())).toEqual({});
     await fs.writeFile(
       file,
-      JSON.stringify({ p1: { data: 'enc:!!!' }, p2: { data: 5 }, p3: { data: 'enc:' + Buffer.from('not json').toString('base64') } }),
+      JSON.stringify({ p1: { data: 'enc:!!!' }, p2: { data: 5 }, p3: { data: `enc:${Buffer.from('not json').toString('base64')}` } }),
     );
     expect(await loadSecrets(file, fakeCodec())).toEqual({});
   });

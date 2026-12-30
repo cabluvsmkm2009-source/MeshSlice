@@ -64,6 +64,7 @@ export function EditModelSection({ active }: { active: boolean }) {
   const combineChoices = objects.filter((o) => !o.blocker && o.visible && o.id !== selectedId);
   const combineOperand = combineChoices.find((o) => o.id === operandId) ?? combineChoices[0] ?? null;
   // The open Edit model settings box belongs to the selected model: close it when the selection changes or editing stops.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of the selection closes the box.
   useEffect(() => {
     setModelAction(null);
   }, [selectedId, selectedIds.length, canEdit]);

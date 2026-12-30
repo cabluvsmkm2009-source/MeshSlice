@@ -456,7 +456,7 @@ function installMac(done) {
     cleanup();
     relaunchMac(done);
   };
-  if (!target || !/\.app$/i.test(target) || !fs.existsSync(target)) {
+  if (!target || !/\\.app$/i.test(target) || !fs.existsSync(target)) {
     return fail('The MeshSlice Studio app was not found. Download the update again from the release page.');
   }
   const attach = run('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', file]);
@@ -560,12 +560,12 @@ export function installUpdate(filePath: string, opts: InstallUpdateOptions): Upd
   if (platform === 'darwin') {
     const bundle = opts.appBundle ?? macAppBundle(appPath);
     if (!bundle) {
-      return { ok: false, error: 'MeshSlice Studio could not find its app bundle. Run the downloaded file yourself: ' + file };
+      return { ok: false, error: `MeshSlice Studio could not find its app bundle. Run the downloaded file yourself: ${file}` };
     }
     if (bundle.startsWith('/Volumes/')) {
       return {
         ok: false,
-        error: 'Move MeshSlice Studio to Applications before installing an update. Run the downloaded file yourself: ' + file,
+        error: `Move MeshSlice Studio to Applications before installing an update. Run the downloaded file yourself: ${file}`,
       };
     }
     relaunch = path.resolve(bundle);

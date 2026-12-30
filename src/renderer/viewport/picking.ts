@@ -114,7 +114,7 @@ export function directPickAt(
 /** Face normal in world space under the cursor for the lay flat tool. */
 export function layFlatPick(raycaster: THREE.Raycaster, objects: SceneObject[], meshOf: MeshLookup): { id: string; normal: Vec3 } | null {
   const hit = raycaster.intersectObjects(visibleMeshes(objects, meshOf, false), false)[0];
-  if (!hit || !hit.face) return null;
+  if (!hit?.face) return null;
   hit.object.updateMatrixWorld();
   const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
   return { id: String(hit.object.userData.objectId), normal: [normal.x, normal.y, normal.z] };

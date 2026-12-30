@@ -10,7 +10,7 @@ export function FailureNoteBox({ printerId }: { printerId: string }) {
   return (
     <div className="print-result err">
       {note.text}
-      {note.frame && <img className="webcam-shot" src={note.frame} alt="Camera picture of the possible failure" />}
+      {note.frame && <img className="webcam-shot" src={note.frame} alt="The possible failure, seen by the camera" />}
       {note.tone === 'fail' && paused && (
         <div className="print-actions">
           <button className="btn small" onClick={() => void resume(printerId)}>

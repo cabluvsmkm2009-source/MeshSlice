@@ -132,7 +132,7 @@ process.once('SIGINT', () => {
   void cleanup().finally(() => process.exit(130));
 });
 
-const HELPERS = String.raw`(() => {
+const HELPERS = `(() => {
   window.__t = {
     setValue(el, value) {
       const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;

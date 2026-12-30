@@ -96,7 +96,7 @@ async function writeRecoveryNow(): Promise<void> {
     return;
   }
   const st = storeRef?.getState();
-  if (!st || !st.dirty) return;
+  if (!st?.dirty) return;
   recoveryBusy = true;
   try {
     const before = clears;

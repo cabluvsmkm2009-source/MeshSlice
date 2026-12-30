@@ -3,7 +3,7 @@ import type { Manifold } from 'manifold-3d';
 import { isStepExt, type StepPart } from '../core/step';
 import { isScadExt } from '../core/scad';
 import { SVG_DEFAULT_DEPTH, SVG_DEFAULT_WIDTH, svgToManifold } from '../core/svg';
-import { type LoadedProject } from '../core/project';
+import type { LoadedProject } from '../core/project';
 import { DEFAULT_SETTINGS, objectSettingsFrom, type ObjectSettings, type PrintSettings } from '../core/types';
 import { closeMeshes, read3mf, readModelFile, solidsOf3mf, type Read3mf } from './mesh-client';
 import { basePrimitive, objectFromWorld, SHAPE_LABELS, worldManifold } from './scene';

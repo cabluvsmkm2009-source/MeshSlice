@@ -4,7 +4,7 @@ import type { ExternalSlicer } from '../shared/api';
 import { SLICER_NAMES } from '../shared/slicer';
 import { parseProfileFile } from '../core/profile';
 import { isStockEndGcode, isStockStartGcode } from '../core/presets';
-import { type AppState } from './store-types';
+import type { AppState } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
 

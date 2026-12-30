@@ -2,7 +2,8 @@
 import { ORCA_FILAMENT_OVERRIDES } from '../src/core/profile';
 import { applyChanges, bedOrigin, readOrcaBase, type OrcaProfile, type OrcaProfileSet } from '../src/core/orcaCatalog';
 import { orcaProfilesFor } from './orca-profiles';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -31,8 +32,8 @@ function platformPaths(platform: NodeJS.Platform): { engine: ExternalEngine; lab
     ];
   }
   if (platform === 'win32') {
-    const pf = process.env['ProgramFiles'] ?? 'C:\\Program Files';
-    const local = process.env['LOCALAPPDATA'] ?? '';
+    const pf = process.env.ProgramFiles ?? 'C:\\Program Files';
+    const local = process.env.LOCALAPPDATA ?? '';
     return [
       { engine: 'orca', label: 'OrcaSlicer', path: path.join(pf, 'OrcaSlicer', 'orca-slicer.exe') },
       { engine: 'orca', label: 'OrcaSlicer', path: path.join(local, 'Programs', 'OrcaSlicer', 'orca-slicer.exe') },
@@ -84,7 +85,7 @@ export function detectExternalSlicers(
 
 function execFileP(exe: string, args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    let child;
+    let child: ChildProcessByStdio<null, Readable, Readable>;
     try {
       child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
@@ -104,7 +105,7 @@ function execFileP(exe: string, args: string[], timeoutMs: number): Promise<{ co
     child.stderr?.on('data', (d) => (stderr += String(d)));
     child.on('error', (err) => {
       clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr: stderr + '\n' + String(err) });
+      resolve({ code: -1, stdout, stderr: `${stderr}\n${String(err)}` });
     });
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -337,7 +338,7 @@ export function buildConfigIni(engine: ExternalEngine, s: PrintSettings, colors?
     set('filament_colour', (colors as string[]).join(','));
   }
   set('filament_type', multi('PLA'));
-  return lines.join('\n') + '\n';
+  return `${lines.join('\n')}\n`;
 }
 
 const ORCA_FLAVOR: Record<PrintSettings['flavor'], string> = { marlin: 'marlin', klipper: 'klipper', reprap: 'reprapfirmware' };

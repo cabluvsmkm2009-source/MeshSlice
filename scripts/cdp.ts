@@ -123,9 +123,16 @@ export async function connectCdp(port: number, timeoutMs: number, onEvent?: CdpE
     }
     if (msg.method && onEvent) onEvent(msg.method, msg.params ?? {});
   });
+  // An app that ends sends no more replies: end the calls that still wait, or the check would wait forever.
+  const gone = () => new Error('The app closed the DevTools connection.');
+  ws.addEventListener('close', () => {
+    for (const p of pending.values()) p.reject(gone());
+    pending.clear();
+  });
 
   const send = (method: string, params: Record<string, unknown> = {}): Promise<any> =>
     new Promise((resolve, reject) => {
+      if (ws.readyState !== WebSocket.OPEN) return reject(gone());
       const id = nextId++;
       pending.set(id, { resolve, reject });
       ws.send(JSON.stringify({ id, method, params }));

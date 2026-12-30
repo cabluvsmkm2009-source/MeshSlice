@@ -1,6 +1,7 @@
 // External slicer support (OrcaSlicer / PrusaSlicer command line).
 import { ORCA_FILAMENT_OVERRIDES } from '../src/core/profile';
 import { applyChanges, bedOrigin, readOrcaBase, type OrcaProfile, type OrcaProfileSet } from '../src/core/orcaCatalog';
+import { applyExtra, ignoredExtra, readConfigBlock } from '../src/core/orcaExtra';
 import { orcaProfilesFor } from './orca-profiles';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
@@ -663,7 +664,10 @@ export async function runExternalSlicer(
     let outPath: string;
     if (engine === 'orca') {
       // OrcaSlicer: JSON profiles, slice to an output folder.
-      const profiles = official ? buildOfficialProfiles(official, settings, colors) : buildOrcaProfiles(settings, colors);
+      const profiles = applyExtra(
+        official ? buildOfficialProfiles(official, settings, colors) : buildOrcaProfiles(settings, colors),
+        settings.orcaExtra,
+      );
       const machinePath = path.join(tmp, 'machine.json');
       const processPath = path.join(tmp, 'process.json');
       await fs.writeFile(machinePath, JSON.stringify(profiles.machine), 'utf8');
@@ -719,7 +723,8 @@ export async function runExternalSlicer(
       };
     }
     const gcode = await fs.readFile(outPath, 'utf8');
-    return { ok: true, gcode, warnings: log.warnings, origin };
+    const ignored = engine === 'orca' ? ignoredExtra(settings.orcaExtra, readConfigBlock(gcode)) : [];
+    return { ok: true, gcode, warnings: log.warnings, origin, ...(ignored.length ? { ignored } : {}) };
   } finally {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }

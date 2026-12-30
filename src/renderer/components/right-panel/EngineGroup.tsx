@@ -1,7 +1,6 @@
 import { useStore } from '../../store';
 import type { SliceEngine } from '../../../core/types';
-import { OrcaProfilePicker } from '../OrcaProfiles';
-import { Findable, Check, Group, SlicerDownload } from './controls';
+import { Findable, Group, SlicerDownload } from './controls';
 
 const ENGINES: { id: SliceEngine; label: string }[] = [
   { id: 'orca', label: 'OrcaSlicer' },
@@ -43,11 +42,10 @@ export function EngineGroup({ active }: { active: boolean }) {
                 <strong>Default for real prints.</strong> OrcaSlicer slices in the background and the result shows in Preview. Everything
                 you set in MeshSlice is sent along. For a fast look, use <strong>Quick preview</strong> at the top.
               </p>
-              <OrcaProfilePicker />
               {!s.orcaMachine && (
                 <p className="muted small">
-                  Without a printer from this list, OrcaSlicer uses only the settings on this panel. Pick your printer to get its full
-                  OrcaSlicer settings; changes you make afterwards replace those values.
+                  Without a printer from OrcaSlicer's own list, it uses only the settings on this panel. Find your printer at the top to get
+                  its full OrcaSlicer settings; changes you make afterwards replace those values.
                 </p>
               )}
             </>
@@ -58,11 +56,6 @@ export function EngineGroup({ active }: { active: boolean }) {
               sent to PrusaSlicer.
             </p>
           )}
-          <Check label="Print model colors" value={s.objectColors} onChange={(v) => set({ objectColors: v })} />
-          <p className="muted small">
-            Gives each model color its own filament. This needs a printer that can change filament. Painted models always print in their
-            colors.
-          </p>
           <SlicerDownload engine={s.engine} busy={busy} />
           <button className="btn" onClick={() => detect()} disabled={busy}>
             Find installed app

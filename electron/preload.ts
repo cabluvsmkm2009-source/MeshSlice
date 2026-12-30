@@ -37,6 +37,7 @@ const api: MeshSliceApi = {
   deleteFont: (font) => ipcRenderer.invoke('font:delete', font),
   detectSlicers: () => ipcRenderer.invoke('slicer:detect'),
   runSlicer: (req: ExternalSliceRequest) => ipcRenderer.invoke('slicer:run', req),
+  orcaSettings: (settings) => ipcRenderer.invoke('orca:settings', settings),
   orcaPrinters: () => ipcRenderer.invoke('orca:printers'),
   orcaOptions: (vendor, printer) => ipcRenderer.invoke('orca:options', vendor, printer),
   orcaProfileSet: (vendor, printer, process, filament) => ipcRenderer.invoke('orca:set', vendor, printer, process, filament),

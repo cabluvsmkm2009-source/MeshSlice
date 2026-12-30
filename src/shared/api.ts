@@ -121,6 +121,8 @@ export interface ExternalSliceResponse {
   warnings?: string[];
   /** Lowest bed corner of the printer: the G-code is moved by this against the MeshSlice plate. */
   origin?: [number, number];
+  /** Names of changed OrcaSlicer settings it did not take. */
+  ignored?: string[];
 }
 
 /** Answer of an OrcaSlicer profile request. */
@@ -622,6 +624,8 @@ export interface MeshSliceApi {
   detectSlicers(): Promise<ExternalSlicer[]>;
   runSlicer(req: ExternalSliceRequest): Promise<ExternalSliceResponse>;
   /** Every printer OrcaSlicer has a profile for. */
+  /** OrcaSlicer's settings that MeshSlice has no control for, with the values these settings give them. */
+  orcaSettings(settings: PrintSettings): Promise<OrcaReply<Record<string, string>>>;
   orcaPrinters(): Promise<OrcaReply<OrcaPrinterEntry[]>>;
   /** Process and filament profiles for one printer. */
   orcaOptions(vendor: string, printer: string): Promise<OrcaReply<OrcaPrinterOptions>>;

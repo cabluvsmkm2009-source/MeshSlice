@@ -3206,3 +3206,85 @@ kbd {
   justify-content: space-between;
   gap: 8px;
 }
+
+/* One setting: name, info and reset on the left, its control on the right */
+.field-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field.changed .field-label {
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.info-btn {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font:
+    italic 600 12px / 1 Georgia,
+    serif;
+  cursor: pointer;
+}
+
+.info-btn:hover,
+.info-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.reset-btn {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.field-help {
+  margin: 2px 0 8px;
+}
+
+.extra-head {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.help-more summary {
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.all-settings {
+  margin-top: 10px;
+}
+
+.right-group-grid {
+  margin-top: 12px;
+}
+
+.details-btn {
+  margin: 6px 0 8px;
+}
+
+.field .seg.compact .seg-btn {
+  padding: 4px 7px;
+}
+
+.field-name .field-label {
+  min-width: 0;
+}

@@ -1,3 +1,4 @@
+import { sanitizeExtra } from './orcaExtra';
 import type { Manifold } from 'manifold-3d';
 import { manifoldFromTriangles, manifoldsToBinarySTL, stlToPositions, trianglesToBinarySTL } from './stl';
 import { isCadOp, isSketch, readCadPart } from './cadPart';
@@ -152,7 +153,7 @@ export interface ProjectExtra {
   configurations?: unknown[];
 }
 
-const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
+export const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
   infillPattern: INFILL_PATTERN_IDS,
   wallOrder: ['inner-first', 'outer-first'],
   seamPosition: ['aligned', 'nearest', 'random'],
@@ -182,6 +183,7 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
     out[key] = v;
   }
   const s = out as unknown as PrintSettings;
+  s.orcaExtra = sanitizeExtra(src.orcaExtra);
   // Variable layer height bands are a list, so they are read field by field. A band cannot be
   // thicker than the layer height.
   const layerCap = Math.max(0.02, s.layerHeight);

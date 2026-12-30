@@ -327,6 +327,10 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
         look(name);
       }
     }
+    document.querySelector('.details-btn').click();
+    await wait();
+    look('Settings > Printer and engine');
+    document.querySelector('.details-btn').click();
     for (const tile of [...document.querySelectorAll('.right-group-grid .tool-tile')]) {
       tile.click();
       await wait();
@@ -344,8 +348,8 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
     const store = window.__store;
     const before = store.getState().settings;
     const type = async (group, label, text) => {
-      const tile = [...document.querySelectorAll('.right-group-grid .tool-tile')].find((t) => t.textContent.trim() === group);
-      if (tile.getAttribute('aria-pressed') !== 'true') tile.click();
+      const tile = group && [...document.querySelectorAll('.right-group-grid .tool-tile')].find((t) => t.textContent.trim() === group);
+      if (tile && tile.getAttribute('aria-pressed') !== 'true') tile.click();
       await wait();
       const field = [...document.querySelectorAll('.right-group .field')].find((f) => f.querySelector('.field-label')?.textContent === label);
       const box = field.querySelector('input');
@@ -362,10 +366,11 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
       await wait();
       return box.value;
     };
-    const shown = [await type('Quality', 'Layer height', '0.2'), await type('Walls', 'Ironing speed', '15'), await type('Walls', 'Ironing speed', '2')];
+    store.getState().setSettings({ ironing: true });
+    const shown = [await type('', 'Layer height', '0.2'), await type('Quality', 'Ironing speed', '15'), await type('Quality', 'Ironing speed', '2')];
     const now = store.getState().settings;
     const saved = [now.layerHeight, now.ironingSpeed];
-    store.getState().setSettings({ layerHeight: before.layerHeight, ironingSpeed: before.ironingSpeed });
+    store.getState().setSettings({ layerHeight: before.layerHeight, ironingSpeed: before.ironingSpeed, ironing: before.ironing });
     return { shown, saved };
   })()`);
   check(
@@ -373,6 +378,68 @@ async function checkPanels(evaluate: <T>(expr: string) => Promise<T>): Promise<v
     'a typed setting is saved as typed, and the limit counts at the end',
     JSON.stringify(typed),
   );
+}
+
+/** The settings panel: common settings always in view, changed marks, and every OrcaSlicer setting on demand. */
+async function checkSettings(evaluate: <T>(expr: string) => Promise<T>): Promise<void> {
+  const out = await evaluate<any>(`(async () => {
+    const st = () => window.__store.getState();
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    const panel = document.querySelector('.settings-panel');
+    const labels = () => [...panel.querySelectorAll('.field-label')].filter((f) => f.offsetParent).map((f) => f.textContent);
+    for (const t of panel.querySelectorAll('.tool-tile[aria-pressed="true"]')) t.click();
+    await wait();
+    const out = { common: labels(), tiles: panel.querySelectorAll('.tool-tile').length };
+    const before = st().settings;
+    st().setSettings({ layerHeight: before.layerHeight + 0.04 });
+    await wait();
+    out.marked = [...panel.querySelectorAll('.reset-btn')].map((b) => b.getAttribute('aria-label'));
+    [...panel.querySelectorAll('.reset-btn')].find((b) => b.getAttribute('aria-label') === 'Reset Layer height')?.click();
+    await wait();
+    out.back = st().settings.layerHeight === before.layerHeight;
+    panel.querySelector('.info-btn').click();
+    await wait();
+    out.help = panel.querySelector('.field-help')?.textContent.length > 20;
+    panel.querySelector('.info-btn').click();
+    st().setSettings({ printerType: 'resin' });
+    await wait();
+    out.resin = { tiles: panel.querySelectorAll('.tool-tile').length, fields: labels() };
+    st().setSettings(before);
+    st().setSettings({ engine: 'orca' });
+    st().setOrcaExtra('wall_direction', 'cw');
+    await wait();
+    [...panel.querySelectorAll('.tool-tile')].find((t) => t.textContent.trim() === 'Strength')?.click();
+    await wait();
+    out.extra = labels().includes('Wall direction');
+    window.__store.setState({ orcaSettings: { detect_thin_wall: '0', infill_anchor: '400%', skirt_height: '1' }, showAllSettings: true });
+    await wait();
+    out.all = labels().includes('Detect thin wall') && !labels().includes('Skirt height');
+    return out;
+  })()`);
+  await shot('00a-settings.png');
+  await evaluate(`(async () => {
+    const st = () => window.__store.getState();
+    const panel = document.querySelector('.settings-panel');
+    const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    st().undo();
+    window.__store.setState({ orcaSettings: null, showAllSettings: false });
+    st().setSettings({ engine: 'builtin', orcaExtra: {} });
+    [...panel.querySelectorAll('.tool-tile')].find((t) => t.textContent.trim() === 'Strength')?.click();
+    await wait();
+  })()`);
+  check(
+    ['Layer height', 'Infill density', 'Supports', 'Adhesion', 'Printer', 'Material'].every((l) => out.common.includes(l)) &&
+      out.tiles === 6,
+    'the common settings show without opening a group',
+    JSON.stringify(out.common),
+  );
+  check(out.marked.includes('Reset Layer height') && out.back && out.help, 'a changed setting is marked and can be reset, and help opens');
+  check(
+    out.resin.tiles === 0 && out.resin.fields.includes('Exposure') && !out.resin.fields.includes('Infill density'),
+    'a resin printer shows only resin settings',
+    JSON.stringify(out.resin),
+  );
+  check(out.extra && out.all, 'a changed OrcaSlicer setting stays in view, and all of them show on demand');
 }
 
 /** What makes everyday use quick: dropped files, settings search, keys, both color themes, and nothing over the model. */
@@ -426,7 +493,7 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     return out;
   })()`);
   check(
-    ['Nozzle temp', 'Bed temp'].every((l) => search.temperature.includes(l)) &&
+    ['Nozzle temperature', 'Bed temperature'].every((l) => search.temperature.includes(l)) &&
       JSON.stringify(search.scarf) === '["Scarf seam"]' &&
       search.none.length === 0 &&
       search.noneText,
@@ -595,6 +662,7 @@ async function run(): Promise<void> {
   check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
 
   await checkPanels(evaluate);
+  await checkSettings(evaluate);
   await checkEverydayUse(evaluate);
 
   // 1. Slice a default box.

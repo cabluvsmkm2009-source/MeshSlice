@@ -1,5 +1,6 @@
 // Slices one plate with the engine its settings name. The store actions decide what to do with the result.
 import { orcaLayerProfile, planLayers, slice, type SliceStats } from '../core/slicer';
+import { extraLabel } from '../core/orcaExtra';
 import { readOrcaBase } from '../core/orcaCatalog';
 import { manifoldPositions } from '../core/stl';
 import { checkPlate, filamentColors } from '../core/plate';
@@ -176,6 +177,11 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings):
     if (!resp.ok || !resp.gcode) throw new Error(resp.error ?? 'The slicer failed without a message.');
     gcode = resp.gcode;
     warnings = resp.warnings ?? [];
+    if (resp.ignored?.length) {
+      warnings.push(
+        `OrcaSlicer did not take ${resp.ignored.map(extraLabel).join(', ')}. Check ${resp.ignored.length === 1 ? 'the value' : 'the values'}.`,
+      );
+    }
     origin = resp.origin ?? [0, 0];
     source = settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer';
   }

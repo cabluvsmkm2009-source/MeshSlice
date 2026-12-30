@@ -401,6 +401,7 @@ export function printerPatchFrom(s: PrintSettings): Partial<PrintSettings> {
     orcaProcess: s.orcaProcess,
     orcaFilament: s.orcaFilament,
     orcaBase: s.orcaBase,
+    orcaExtra: s.orcaExtra,
   };
 }
 

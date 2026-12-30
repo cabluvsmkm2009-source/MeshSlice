@@ -487,6 +487,11 @@ export interface AppState {
   resinJob: ResinJob | null;
   /** Finished slices by plate, for as long as the plate stays as it was. */
   plateSlices: Record<string, PlateSlice>;
+  /** OrcaSlicer's other settings and their values without the user's changes. null = not read yet. */
+  orcaSettings: Record<string, string> | null;
+  orcaSettingsError: string;
+  /** Show every OrcaSlicer setting in the groups of the settings panel. */
+  showAllSettings: boolean;
   /** Corners of the polygon sketch on the bed (plate X/Y in mm). */
   sketchPoints: [number, number][];
   /** Color used by the paint tool (#rrggbb). */
@@ -562,6 +567,11 @@ export interface AppState {
 
   setNotice: (n: Notice | null) => void;
   setSettings: (patch: Partial<PrintSettings>) => void;
+  /** Change one OrcaSlicer setting without a control of its own. null goes back to OrcaSlicer's value. */
+  setOrcaExtra: (key: string, value: string | null) => void;
+  setShowAllSettings: (on: boolean) => void;
+  /** Ask OrcaSlicer for all its settings with the values this plate would get. */
+  loadOrcaSettings: () => Promise<void>;
   /** Switch the slicing engine and pick a program path that belongs to it. */
   selectEngine: (engine: SliceEngine) => void;
   setFlavor: (flavor: GcodeFlavor) => void;

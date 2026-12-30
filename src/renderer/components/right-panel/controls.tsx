@@ -1,13 +1,17 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { useStore } from '../../store';
 import { NumberInput } from '../NumberInput';
 import { SLICER_NAMES, slicerPercent } from '../../../shared/slicer';
 import { settingMatches } from '../../settings-search';
-import type { ExternalEngine } from '../../../core/types';
+import { SETTING_HELP } from '../../setting-help';
+import { isChanged, settingsAsPicked } from '../../setting-changes';
+import type { ExternalEngine, PrintSettings } from '../../../core/types';
 
 /** The text in the settings search box ('' when it is empty). */
 export const SettingsQuery = createContext('');
 const GroupTitle = createContext('');
+
+type KeysOf<T> = { [K in keyof PrintSettings]: PrintSettings[K] extends T ? K : never }[keyof PrintSettings];
 
 /** Whether a setting shows: always, or while searching only when it matches. */
 function useShown(label: string): boolean {
@@ -19,35 +23,92 @@ export function Findable(props: { name: string; children: ReactNode }): ReactNod
   return useShown(props.name) ? props.children : null;
 }
 
+/** One setting: its name, an info button when there is more to say, a reset once it was changed, and its control. */
+export function Row(props: {
+  label: string;
+  k?: keyof PrintSettings;
+  help?: string;
+  changed?: boolean;
+  onReset?: () => void;
+  title?: string;
+  wide?: boolean;
+  children: (id: string) => ReactNode;
+}) {
+  const { k, label, wide } = props;
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const setSettings = useStore((st) => st.setSettings);
+  const ownChange = useStore((st) => (k ? isChanged(st, k) : false));
+  const changed = props.changed ?? ownChange;
+  const help = props.help ?? (k && SETTING_HELP[k]);
+  if (!useShown(label)) return null;
+  const reset = props.onReset ?? (() => k && setSettings({ [k]: settingsAsPicked(useStore.getState())[k] }));
+  return (
+    <>
+      <div className={`field ${wide ? 'col' : ''} ${changed ? 'changed' : ''}`}>
+        <span className="field-name">
+          <label className="field-label" htmlFor={id} title={props.title}>
+            {label}
+          </label>
+          {help && (
+            <button type="button" className="info-btn" aria-label={`About ${label}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+              i
+            </button>
+          )}
+          {changed && (
+            <button type="button" className="reset-btn" aria-label={`Reset ${label}`} title="Changed. Click to go back." onClick={reset}>
+              Reset
+            </button>
+          )}
+        </span>
+        {props.children(id)}
+      </div>
+      {help && open && <p className="muted small field-help">{help}</p>}
+    </>
+  );
+}
+
+/** A number. With `k` it reads and writes that setting by itself. */
 export function Num(props: {
   label: string;
-  value: number;
-  onChange: (v: number) => void;
+  k?: KeysOf<number>;
+  value?: number;
+  onChange?: (v: number) => void;
   min?: number;
   max?: number;
   step?: number;
   unit?: string;
 }) {
-  const { label, value, onChange, min, max, step, unit } = props;
-  if (!useShown(label)) return null;
+  const { label, k, min, max, step, unit } = props;
+  const own = useStore((st) => (k ? st.settings[k] : 0));
+  const setSettings = useStore((st) => st.setSettings);
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <span className="field-input">
-        <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} />
-        {unit && <span className="unit">{unit}</span>}
-      </span>
-    </label>
+    <Row label={label} k={k}>
+      {(id) => (
+        <span className="field-input">
+          <NumberInput
+            id={id}
+            value={props.value ?? own}
+            min={min}
+            max={max}
+            step={step}
+            onChange={props.onChange ?? ((v) => k && setSettings({ [k]: v }))}
+          />
+          {unit && <span className="unit">{unit}</span>}
+        </span>
+      )}
+    </Row>
   );
 }
 
 export function Select<T extends string>(props: {
   label: string;
+  k?: keyof PrintSettings;
   value: T;
   options: { id: T; label: string; group?: string }[];
-  onChange: (v: T) => void;
+  onChange?: (v: T) => void;
 }) {
-  if (!useShown(props.label)) return null;
+  const setSettings = useStore((st) => st.setSettings);
   // Options with the same group name share one group in the list; options without a group stay at the top.
   const groups = new Map<string, { id: T; label: string }[]>();
   const option = (o: { id: T; label: string }) => (
@@ -61,33 +122,58 @@ export function Select<T extends string>(props: {
     if (list) list.push({ id: o.id, label: o.label });
     else groups.set(key, [{ id: o.id, label: o.label }]);
   }
+  const change = props.onChange ?? ((v: T) => props.k && setSettings({ [props.k]: v }));
   return (
-    <label className="field">
-      <span className="field-label">{props.label}</span>
-      <span className="field-input">
-        <select value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
-          {Array.from(groups.entries()).map(([name, items]) =>
-            name ? (
-              <optgroup key={name} label={name}>
-                {items.map(option)}
-              </optgroup>
-            ) : (
-              items.map(option)
-            ),
-          )}
-        </select>
-      </span>
-    </label>
+    <Row label={props.label} k={props.k}>
+      {(id) => (
+        <span className="field-input">
+          <select id={id} value={props.value} onChange={(e) => change(e.target.value as T)}>
+            {Array.from(groups.entries()).map(([name, items]) =>
+              name ? (
+                <optgroup key={name} label={name}>
+                  {items.map(option)}
+                </optgroup>
+              ) : (
+                items.map(option)
+              ),
+            )}
+          </select>
+        </span>
+      )}
+    </Row>
   );
 }
 
-export function Check(props: { label: string; value: boolean; onChange: (v: boolean) => void }) {
-  if (!useShown(props.label)) return null;
+export function Check(props: { label: string; k?: KeysOf<boolean>; value?: boolean; onChange?: (v: boolean) => void }) {
+  const { k } = props;
+  const own = useStore((st) => (k ? st.settings[k] : false));
+  const setSettings = useStore((st) => st.setSettings);
+  const change = props.onChange ?? ((v: boolean) => k && setSettings({ [k]: v }));
   return (
-    <label className="field check">
-      <span className="field-label">{props.label}</span>
-      <input type="checkbox" checked={props.value} onChange={(e) => props.onChange(e.target.checked)} />
-    </label>
+    <Row label={props.label} k={k}>
+      {(id) => <input id={id} type="checkbox" checked={props.value ?? own} onChange={(e) => change(e.target.checked)} />}
+    </Row>
+  );
+}
+
+/** G-code or other text of several lines. */
+export function Code(props: { label: string; k: 'startGcode' | 'endGcode' | 'layerChangeGcode'; rows: number; placeholder?: string }) {
+  const value = useStore((st) => st.settings[props.k]);
+  const setSettings = useStore((st) => st.setSettings);
+  return (
+    <Row label={props.label} k={props.k} wide>
+      {(id) => (
+        <textarea
+          id={id}
+          className="code-area"
+          spellCheck={false}
+          rows={props.rows}
+          placeholder={props.placeholder}
+          value={value}
+          onChange={(e) => setSettings({ [props.k]: e.target.value })}
+        />
+      )}
+    </Row>
   );
 }
 
@@ -110,7 +196,6 @@ export function Group(props: { title: string; active: boolean; children: ReactNo
     </GroupTitle.Provider>
   );
 }
-
 /** One-time download of an external slicer into the MeshSlice data folder. */
 export function SlicerDownload(props: { engine: ExternalEngine; busy: boolean }) {
   const { engine, busy } = props;

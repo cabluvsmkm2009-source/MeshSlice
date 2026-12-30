@@ -4,7 +4,9 @@ import { beamAnalysis, SIMULATION_MATERIALS, type BeamResult, type SimulationMat
 import { NumField } from './controls';
 
 export function AssemblySection() {
-  const objects = useStore((s) => s.objects.filter((o) => !o.blocker));
+  // Filter outside the selector: a new array on every read makes React draw this panel without end.
+  const allObjects = useStore((s) => s.objects);
+  const objects = allObjects.filter((o) => !o.blocker);
   const joints = useStore((s) => s.joints);
   const addJoint = useStore((s) => s.addJoint);
   const removeJoint = useStore((s) => s.removeJoint);

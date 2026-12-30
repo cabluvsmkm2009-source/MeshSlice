@@ -51,8 +51,12 @@ console.log(`Installed ${firstVersion}; updating to ${nextVersion}`);
 // The Electron files are often the same in two versions. Mark some, to see that Setup really replaces them. Data at the
 // end of a program does no harm.
 const MARK = 'mark of the old version';
-const marked = win ? ['MeshSlice.exe', 'ffmpeg.dll', 'libGLESv2.dll'] : ['meshslice', 'libffmpeg.so'];
-for (const name of marked) fs.appendFileSync(path.join(appDir, name), MARK);
+const marked = win ? ['MeshSlice.exe', 'ffmpeg.dll', 'vk_swiftshader.dll'] : ['meshslice', 'libffmpeg.so'];
+for (const name of marked) {
+  // Adding to a file that is not there would make a new one, which no Setup replaces.
+  if (!fs.existsSync(path.join(appDir, name))) throw new Error(`The installed app has no ${name}.`);
+  fs.appendFileSync(path.join(appDir, name), MARK);
+}
 const stillMarked = () =>
   marked.filter((name) => fs.readFileSync(path.join(appDir, name)).subarray(-MARK.length).toString('latin1') === MARK);
 

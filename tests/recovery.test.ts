@@ -414,6 +414,23 @@ describe('store recovery actions', () => {
     expect(cleared).toBe(0);
   });
 
+  test('an opened project keeps the slicer of this computer on every plate', async () => {
+    const mine = { engine: 'prusaslicer' as const, externalPath: '/opt/prusa-slicer' };
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, engine: 'orca', externalPath: '/elsewhere/orca-slicer' } });
+    useStore.getState().addShape('box');
+    useStore.getState().addPlate();
+    useStore.getState().addShape('box');
+    saveReturn = '/two.meshslice';
+    await useStore.getState().saveProject();
+    openedProject = { name: 'two.meshslice', path: '/two.meshslice', content: savedProjectContent };
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, ...mine }, dirty: false });
+    await useStore.getState().openProject();
+    expect(useStore.getState().settings).toMatchObject(mine);
+    expect(useStore.getState().otherPlates).toHaveLength(1);
+    useStore.getState().switchPlate(useStore.getState().otherPlates[0].id);
+    expect(useStore.getState().settings).toMatchObject(mine);
+  });
+
   test('openProject loads the chosen project and deletes the old recovery copy', async () => {
     openedProject = { name: 'other.meshslice', path: '/tmp/other.meshslice', content: projectFixture() };
     useStore.setState({ dirty: true, recovery: parseRecoveryText(makeRecoveryText('desk', projectFixture())) });

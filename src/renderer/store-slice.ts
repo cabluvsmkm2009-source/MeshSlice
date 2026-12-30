@@ -3,6 +3,7 @@ import { filamentGrams, formatDuration } from '../core/printInfo';
 import { stampMachine } from '../core/machineMatch';
 import { allPrinterPresets } from '../core/presets';
 import { resinSummary } from '../core/resin';
+import { staleSlice } from './store-helpers';
 import { resinPlate, sliceErrorText, slicePlate } from './slice-plate';
 import { SIM_OFF, type AppState, type PlateRecord, type PlateSlice } from './store-types';
 import type { StoreApi } from './store-core';
@@ -87,17 +88,25 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'sl
       if (await missingSlicer([open()])) return;
       set((cur) => ({ busy: true, busyText: '', notice: null, plateSlices: freshSlices(cur) }));
       await new Promise((r) => setTimeout(r, 40));
-      const plate = { ...open(), settings: engine ? { ...get().settings, engine } : get().settings };
+      const from = get();
+      const plate = { ...open(), settings: engine ? { ...from.settings, engine } : from.settings };
       try {
         const { notes, ...result } = await runPlate(plate);
-        set((cur) => ({
-          ...showSlice(result),
-          // A quick preview is not the print, so it does not count as the slice of this plate.
-          plateSlices: engine ? cur.plateSlices : { ...cur.plateSlices, [plate.id]: result },
-          busy: false,
-          busyText: '',
-          notice: notes.length ? { kind: 'info', text: notes.join(' ') } : null,
-        }));
+        set((cur) => {
+          const done = { busy: false, busyText: '' };
+          // Something changed while the slicer ran, so this file is not for what is on the plate now.
+          if (cur.activePlateId !== from.activePlateId || cur.objects !== from.objects || cur.settings !== from.settings) {
+            const text = 'The plate or its settings changed while it was sliced. Slice again.';
+            return { ...done, ...staleSlice(cur), notice: { kind: 'error', text } };
+          }
+          return {
+            ...done,
+            ...showSlice(result),
+            // A quick preview is not the print, so it does not count as the slice of this plate.
+            plateSlices: engine ? cur.plateSlices : { ...cur.plateSlices, [plate.id]: result },
+            notice: notes.length ? { kind: 'info', text: notes.join(' ') } : null,
+          };
+        });
       } catch (err) {
         set({ busy: false, busyText: '', notice: { kind: 'error', text: await sliceErrorText(err, plate.objects, plate.settings) } });
       }
@@ -127,10 +136,19 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'sl
           problems.push(`${p.name} was not sliced: ${await sliceErrorText(err, plate.objects, plate.settings)}`);
         }
       }
-      const done = plates.flatMap((p) => get().plateSlices[p.id] ?? []);
+      // A plate that changed after its slice began has no result that fits it.
+      const now = allPlates(get());
+      const freshOf = (id: string) => {
+        const plate = now.find((x) => x.id === id);
+        return plate ? plateSliceOf(get().plateSlices, plate) : null;
+      };
+      for (const p of plates) {
+        if (get().plateSlices[p.id] && !freshOf(p.id)) problems.push(`${p.name} changed while it was sliced. Slice again.`);
+      }
+      const done = plates.flatMap((p) => freshOf(p.id) ?? []);
       const sec = done.reduce((n, s) => n + (s.stats?.timeSec ?? s.resinJob?.stats.timeSec ?? 0), 0);
       const grams = done.reduce((n, s) => n + (s.grams ?? 0), 0);
-      const open = get().plateSlices[get().activePlateId];
+      const open = freshOf(get().activePlateId);
       const all = done.length === plates.length;
       set({
         ...(open ? showSlice(open) : {}),

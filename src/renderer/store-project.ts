@@ -25,6 +25,12 @@ export function createProjectActions(
     // The old unsaved work is gone (the user confirmed), so the recovery copy goes too.
     clearRecoveryCopy();
   };
+  /** Move a recovery copy that cannot be opened out of the way of the next one, and say where it is. */
+  const keepFailedCopy = async (reason: string, path = ''): Promise<void> => {
+    const kept = await window.api.recoveryKeepFailed().catch(() => path);
+    const where = kept ? ` The copy is kept at ${kept}.` : '';
+    set({ notice: { kind: 'error', text: `Could not recover the unsaved work: ${reason}${where}` } });
+  };
   return {
     saveProject: async () => {
       const st = get();
@@ -103,8 +109,7 @@ export function createProjectActions(
         if (!res) return;
         const info = parseRecoveryText(res.content);
         if (!info) {
-          // A damaged or unknown copy cannot be restored; remove it.
-          await window.api.recoveryClear();
+          await keepFailedCopy('it is damaged or from another version.', res.path);
           return;
         }
         if (get().dirty) return;
@@ -128,14 +133,8 @@ export function createProjectActions(
             : 'Recovered unsaved work from an earlier session. Save the project to keep it.',
         });
       } catch (err) {
-        set({
-          recovery: null,
-          notice: {
-            kind: 'error',
-            text: `Could not recover the unsaved work: ${err instanceof Error ? err.message : String(err)}`,
-          },
-        });
-        clearRecoveryCopy();
+        set({ recovery: null });
+        await keepFailedCopy(ipcMessage(err));
       }
     },
 

@@ -23,7 +23,7 @@ import { decodeProjectFile, encodeProjectFile } from '../src/shared/projectCodec
 import { buildPlate3mf } from './three-mf';
 import { writeFileSafe } from './safe-write';
 import { textReachesDisk } from './page-storage';
-import { clearRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
+import { clearRecovery, keepFailedRecovery, readRecovery, recoveryPath, saveRecovery } from './recovery';
 import { isKnownProject, rememberProject } from './project-paths';
 import { deleteOutcome, listOutcomes, saveOutcome } from './outcomes';
 import { forgetSentJob, rememberSentJob, sentJobs } from './sent-jobs';
@@ -323,6 +323,7 @@ export function registerFileIpc(unsaved: UnsavedWork): void {
     return { name: 'recovery.meshslice', path: recoveryPath(dir), content };
   });
 
+  ipcMain.handle('recovery:keepFailed', async (): Promise<string> => keepFailedRecovery(app.getPath('userData')));
   ipcMain.handle('recovery:clear', async (): Promise<void> => clearRecovery(app.getPath('userData')));
 
   // ---- Fonts for the Text tool ----

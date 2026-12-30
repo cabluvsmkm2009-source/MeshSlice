@@ -1,4 +1,6 @@
 import { ask } from '../../ask';
+import type { LibraryFile } from '../../../shared/api';
+import { confirmStart } from '../../confirm-start';
 import { useStore } from '../../store';
 
 /** Every sent file, to send it again or delete it. */
@@ -11,6 +13,10 @@ export function FarmLibrary() {
   const loadLibrary = useStore((s) => s.loadLibrary);
   const sendLibraryFile = useStore((s) => s.sendLibraryFile);
   const deleteLibraryFile = useStore((s) => s.deleteLibraryFile);
+  const onSend = async (file: LibraryFile) => {
+    const printer = printers.find((p) => p.id === activePrinterId) ?? printers[0];
+    if (printer && (await confirmStart(printer, file.name))) await sendLibraryFile(file.id, printer.id);
+  };
   const queuedFileIds = new Set(queue.map((q) => q.fileId));
   return (
     <div className="print-section">
@@ -38,11 +44,7 @@ export function FarmLibrary() {
                 {(f.size / 1024).toFixed(0)} kB · {f.grams !== null ? `${f.grams.toFixed(1)} g` : '—'} ·{' '}
                 {f.cost !== null ? `$${f.cost.toFixed(2)}` : '—'}
               </span>
-              <button
-                className="btn small"
-                disabled={busy || printers.length === 0}
-                onClick={() => void sendLibraryFile(f.id, activePrinterId || printers[0]?.id)}
-              >
+              <button className="btn small" disabled={busy || printers.length === 0} onClick={() => void onSend(f)}>
                 Send
               </button>
               <button

@@ -441,6 +441,20 @@ async function checkSecondCopy(tmp: string): Promise<void> {
   await killApp();
 }
 
+/** Unsaved work that cannot be opened after a crash stays on the disk. */
+async function checkDamagedRecovery(tmp: string): Promise<void> {
+  console.log('\nDamaged unsaved work');
+  const data = path.join(tmp, 'damaged');
+  await fs.mkdir(data, { recursive: true });
+  const text = '{"format":"meshslice-recovery","project":"cut in the mid';
+  await fs.writeFile(path.join(data, 'recovery.meshslice'), text);
+  await startApp(data);
+  const kept = await poll(async () => (await fs.readdir(data)).find((f) => f.startsWith('recovery-failed-')), 15_000);
+  check(!!kept && (await fs.readFile(path.join(data, kept), 'utf8')) === text, 'a copy that cannot be opened is kept', kept);
+  check(!!kept && !!(await poll(async () => (await notice()).includes(kept), 5000)), 'the app says where it is', await notice());
+  await killApp();
+}
+
 /** The app data folder on a disk that is full. macOS only: it uses a small disk image. */
 async function checkFullDisk(tmp: string): Promise<void> {
   if (process.platform !== 'darwin') return console.log('\nFull disk: skipped, it needs macOS disk images');
@@ -524,6 +538,7 @@ try {
   await checkCrashWhileSending(userData);
   await killApp();
   await checkSecondCopy(tmp);
+  await checkDamagedRecovery(tmp);
   await checkFullDisk(tmp);
   check(crashes.length === 0, 'no errors inside the app window', crashes.join(' | ').slice(0, 800));
 } catch (err) {

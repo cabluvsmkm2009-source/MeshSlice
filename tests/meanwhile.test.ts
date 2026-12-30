@@ -125,24 +125,99 @@ describe('the printer changes while a slice runs', () => {
     await slice();
   };
 
-  test('the file names the printer it was sliced for, and the other printer refuses it', async () => {
+  test('the finished file does not show, print or queue', async () => {
     await sliceAndChange(() => st().sliceNow());
-    expect(gcodeMachine(st().gcode ?? '')).toBe(H2D);
+    expect(st().gcode).toBeNull();
+    expect(st().busy).toBe(false);
+    expect(st().notice?.text).toContain('Slice again');
+    await st().sendPrint();
+    await st().enqueueCurrent('');
+    expect(printed).toEqual([]);
+    expect(st().printQueue).toEqual([]);
+  });
+
+  test('slicing all plates labels each one with the printer it was sliced for, and the other printer refuses it', async () => {
+    await sliceAndChange(() => st().sliceAllPlates());
+    const files = Object.values(st().plateSlices).map((s) => s.gcode ?? '');
+    expect(files.map(gcodeMachine)).toEqual([H2D]);
+    useStore.setState({ gcode: files[0] });
     await st().sendPrint();
     expect(printed).toEqual([]);
     expect(st().notice?.text).toContain(`sliced for ${H2D}`);
   });
+});
 
-  test('a queued file keeps that printer too', async () => {
-    api.librarySave = async (name: string) => ({ ok: true, file: { id: 'f1', name, savedAt: 1, size: 1, grams: null, cost: null } });
-    await sliceAndChange(() => st().sliceNow());
-    await st().enqueueCurrent('');
-    expect(st().printQueue[0].madeFor).toBe(H2D);
+describe('the plate changes while a slice runs', () => {
+  const CUBE = 'G28\nG1 X100 Y100 Z0.2 E0 F3000\nG1 X120 Y100 E1\n';
+  /** Set up one plate for an external slicer that finishes only after the change. */
+  const during = (change: () => unknown) => {
+    st().addShape('box');
+    useStore.setState((s) => ({ settings: { ...s.settings, engine: 'orca', externalPath: '/opt/orca' } }));
+    api.runSlicer = async () => {
+      await change();
+      return { ok: true, gcode: CUBE };
+    };
+  };
+  const old = () => {
+    expect(st().gcode).toBeNull();
+    expect(st().preview).toBeNull();
+    expect(st().mode).toBe('model');
+    expect(st().busy).toBe(false);
+    expect(st().notice?.text).toContain('Slice again');
+  };
+
+  test('a new setting makes the slice old', async () => {
+    during(() => st().setSettings({ layerHeight: 0.12 }));
+    await st().sliceNow();
+    old();
   });
-
-  test('slicing all plates labels each one the same way', async () => {
-    await sliceAndChange(() => st().sliceAllPlates());
-    expect(Object.values(st().plateSlices).map((s) => gcodeMachine(s.gcode ?? ''))).toEqual([H2D]);
+  test('an undo makes the slice old', async () => {
+    during(() => st().undo());
+    st().setSettings({ layerHeight: 0.12 });
+    await st().sliceNow();
+    old();
+  });
+  test('a moved model makes the slice old', async () => {
+    during(() =>
+      useStore.setState((s) => ({ objects: s.objects.map((o) => ({ ...o, position: [5, 5, 0] as [number, number, number] })) })),
+    );
+    await st().sliceNow();
+    old();
+  });
+  test('a quick preview becomes old too', async () => {
+    during(() => st().setSettings({ layerHeight: 0.12 }));
+    useStore.setState((s) => ({ settings: { ...s.settings, engine: 'builtin' } }));
+    await st().sliceNow('orca');
+    old();
+  });
+  test('without a change the slice shows', async () => {
+    during(() => {});
+    await st().sliceNow();
+    expect(st().gcode).toContain('G1 X120');
+    expect(st().mode).toBe('preview');
+  });
+  test('a change that was taken back leaves the slice valid', async () => {
+    during(() => {
+      st().setSettings({ layerHeight: 0.12 });
+      st().undo();
+    });
+    await st().sliceNow();
+    expect(st().gcode).toContain('G1 X120');
+  });
+  test('slicing all plates says which plate is old, and exports nothing', async () => {
+    let exported = 0;
+    api.saveFiles = async () => {
+      exported++;
+      return { count: 1, folder: '/tmp' };
+    };
+    during(() => st().setSettings({ layerHeight: 0.12 }));
+    await st().exportAllPlates();
+    expect(st().gcode).toBeNull();
+    expect(st().mode).toBe('model');
+    expect(st().notice?.kind).toBe('error');
+    expect(st().notice?.text).toContain('Sliced 0 of 1');
+    expect(st().notice?.text).toContain('Plate 1 changed');
+    expect(exported).toBe(0);
   });
 });
 

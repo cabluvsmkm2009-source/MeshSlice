@@ -66,6 +66,15 @@ export function readRecovery(userDataDir: string): Promise<string | null> {
   return enqueue(() => readRecoveryFile(userDataDir));
 }
 
+/** Move a copy that could not be opened out of the way, so it is not lost. Returns its new path. */
+export function keepFailedRecovery(userDataDir: string): Promise<string> {
+  return enqueue(async () => {
+    const kept = path.join(userDataDir, `recovery-failed-${Date.now()}.meshslice`);
+    await fs.rename(recoveryPath(userDataDir), kept);
+    return kept;
+  });
+}
+
 /** Remove the recovery copy. Safe when there is none. */
 export function clearRecovery(userDataDir: string): Promise<void> {
   return enqueue(() => removeRecovery(userDataDir));

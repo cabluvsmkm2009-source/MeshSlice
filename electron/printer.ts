@@ -43,17 +43,39 @@ function authHeaders(cfg: PrinterConfig): Record<string, string> {
   return cfg.apiKey?.trim() ? { 'X-Api-Key': cfg.apiKey.trim() } : {};
 }
 
+/** What to tell the user when the printer address answers with another address. */
+function redirectText(root: string, path: string, location: string | null): string {
+  let to = '';
+  try {
+    if (location) to = new URL(location, root + path).toString();
+  } catch {
+    // An address that cannot be read is not shown.
+  }
+  const start = `${root} sends MeshSlice Studio on to ${to || 'another address'}, so nothing reached the printer.`;
+  // The same path at another place: that place is the printer address. Anything else, such as a login page, is not.
+  return to.endsWith(path)
+    ? `${start} Enter ${to.slice(0, -path.length)} in the printer settings.`
+    : `${start} Check the address in the printer settings.`;
+}
+
 async function send(cfg: PrinterConfig, path: string, init: RequestInit = {}, timeoutMs = TEST_TIMEOUT_MS): Promise<Response> {
   const root = baseUrl(cfg);
+  let res: Response;
   try {
-    return await fetch(root + path, {
+    res = await fetch(root + path, {
       ...init,
+      // Following a redirect turns a command into a plain read and hands the key to the new address.
+      redirect: 'manual',
       headers: { ...authHeaders(cfg), ...((init.headers as Record<string, string> | undefined) ?? {}) },
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new Error(`Could not reach the printer at ${root}. Check the address and that the printer is on and on the same network.`);
   }
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(redirectText(root, path, res.headers.get('location')));
+  }
+  return res;
 }
 
 async function failText(cfg: PrinterConfig, res: Response): Promise<string> {

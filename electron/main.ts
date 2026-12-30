@@ -44,6 +44,8 @@ let mainWindow: BrowserWindow | null = null;
 let appTray: Tray | null = null;
 let trayStatus: TrayStatus = { printerName: '', text: '', watching: false, tone: 'off' };
 let quitting = false;
+/** The app was opened again: close the old window, then open a new one. */
+let reopenRequested = false;
 
 // Tokens are encrypted by the OS keychain before they reach the disk. On Linux the
 // basic_text backend is refused because it is not a real keyring.
@@ -122,19 +124,49 @@ function updateTray(status: TrayStatus): void {
   appTray.setContextMenu(trayMenu());
 }
 
+type CloseAnswer = 'close' | 'stay' | 'taskbar';
+type CloseKind = 'dirty' | 'window' | 'dirty-window';
+
 /** Stops waiting for the last answer about closing the window. */
 let endAsk: (() => void) | null = null;
+/** Number of the last question: a late answer to an earlier one does not count. */
+let askId = 0;
 
-/** Ask in the window whether to close with unsaved work. A page that does not react gets a system question instead. */
-function askClose(win: BrowserWindow, done: (close: boolean) => void): void {
+/**
+ * Ask in the window before it closes. 'dirty': unsaved work would be lost (quit or reopen). 'window': the X was clicked,
+ * ask whether to close or send the app to the taskbar. 'dirty-window': the same, with unsaved work.
+ * A page that does not react gets a system question instead.
+ */
+function askClose(win: BrowserWindow, kind: CloseKind, done: (answer: CloseAnswer) => void): void {
   endAsk?.();
+  const id = ++askId;
   if (win.isMinimized()) win.restore();
   win.show();
-  const finish = (close: boolean) => {
+  const finish = (answer: CloseAnswer) => {
     endAsk?.();
-    done(close);
+    done(answer);
   };
   const timer = setTimeout(() => {
+    endAsk?.();
+    if (win.isDestroyed()) return;
+    const keep = process.platform === 'darwin' ? 'Keep in menu bar' : 'Send to taskbar';
+    const where = process.platform === 'darwin' ? 'menu bar' : 'taskbar';
+    if (kind !== 'dirty') {
+      const choice = dialog.showMessageBoxSync(win, {
+        type: 'question',
+        buttons: kind === 'dirty-window' ? ['Close without saving', keep, 'Cancel'] : [keep, 'Close', 'Cancel'],
+        defaultId: kind === 'dirty-window' ? 1 : 0,
+        cancelId: 2,
+        title: 'MeshSlice Studio',
+        message: 'Close MeshSlice Studio?',
+        detail:
+          kind === 'dirty-window'
+            ? `You have unsaved changes. Send it to the ${where} to keep them, or close without saving.`
+            : `Send it to the ${where} to keep it open in the background, or close it.`,
+      });
+      done(choice === (kind === 'dirty-window' ? 1 : 0) ? 'taskbar' : choice === (kind === 'dirty-window' ? 0 : 1) ? 'close' : 'stay');
+      return;
+    }
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: ['Cancel', 'Close without saving'],
@@ -144,12 +176,18 @@ function askClose(win: BrowserWindow, done: (close: boolean) => void): void {
       message: 'You have unsaved changes.',
       detail: 'Close the window and lose your changes?',
     });
-    finish(choice === 1);
+    done(choice === 1 ? 'close' : 'stay');
   }, 2000);
-  const onAnswer = (e: IpcMainEvent, answer: unknown) => {
-    if (e.sender !== win.webContents) return;
-    clearTimeout(timer);
-    if (answer !== 'asking') finish(answer === 'close');
+  const onAnswer = (e: IpcMainEvent, answer: unknown, answerId: unknown) => {
+    if (e.sender !== win.webContents || answerId !== id) return;
+    if (answer === 'asking') {
+      clearTimeout(timer);
+      return;
+    }
+    if (answer === 'close' || answer === 'stay' || answer === 'taskbar') {
+      clearTimeout(timer);
+      finish(answer);
+    }
   };
   endAsk = () => {
     clearTimeout(timer);
@@ -157,7 +195,43 @@ function askClose(win: BrowserWindow, done: (close: boolean) => void): void {
     endAsk = null;
   };
   ipcMain.on('app:answer-close', onAnswer);
-  win.webContents.send('app:ask-close');
+  win.webContents.send('app:ask-close', kind, id);
+}
+
+/** The X was clicked: close the app, or keep it in the taskbar with the unsaved work. */
+function askWindowClose(win: BrowserWindow): void {
+  const askedDirty = dirty;
+  askClose(win, askedDirty ? 'dirty-window' : 'window', (answer) => {
+    if (win.isDestroyed()) return;
+    if (answer === 'taskbar') return win.hide();
+    if (answer !== 'close') return;
+    // Work that changed while the question was open was not named in it.
+    if (dirty && !askedDirty) return askWindowClose(win);
+    const end = () => {
+      forceClose = true;
+      app.quit();
+    };
+    // The user chose to drop the changes, so the recovery copy goes too.
+    if (dirty) void clearRecovery(app.getPath('userData')).finally(end);
+    else end();
+  });
+}
+
+/** Ask about unsaved work, then close the window for real. */
+function askDirtyClose(win: BrowserWindow): void {
+  askClose(win, 'dirty', (answer) => {
+    if (answer === 'close') {
+      forceClose = true;
+      // The user chose to drop the changes, so the recovery copy goes too.
+      void clearRecovery(app.getPath('userData')).finally(() => {
+        if (!win.isDestroyed()) win.close();
+      });
+      return;
+    }
+    // Stay: cancel a reopen or quit that waited for this close.
+    reopenRequested = false;
+    if (quitting) quitting = false;
+  });
 }
 
 function createWindow(): BrowserWindow {
@@ -207,29 +281,20 @@ function createWindow(): BrowserWindow {
   mainWindow = win;
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
+    if (reopenRequested) {
+      reopenRequested = false;
+      createWindow();
+    }
   });
 
-  // Ask before a window with unsaved work is closed.
+  // A confirmed close goes through. A quit and a reopen ask only about unsaved work; the X always asks.
   win.on('close', (e) => {
-    // With a printer set up, closing the window hides it to the tray so watching goes on.
-    if (!quitting && trayStatus.watching) {
-      e.preventDefault();
-      win.hide();
-      return;
-    }
-    if (forceClose || !dirty) return;
+    if (forceClose) return;
+    const leaving = quitting || reopenRequested;
+    if (leaving && !dirty) return;
     e.preventDefault();
-    askClose(win, (close) => {
-      if (close) {
-        forceClose = true;
-        // The user chose to drop the changes, so the recovery copy goes too.
-        void clearRecovery(app.getPath('userData')).finally(() => {
-          if (!win.isDestroyed()) win.close();
-        });
-      } else if (quitting) {
-        quitting = false;
-      }
-    });
+    if (leaving) askDirtyClose(win);
+    else askWindowClose(win);
   });
 
   return win;
@@ -277,12 +342,16 @@ function buildAppMenu(): void {
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
 // One copy of the app for one data folder. A second one could not save: the first has the settings locked.
-// So it only tells the first one, which may be hidden in the tray, to show its window.
+// So it only tells the first one, which may be hidden in the tray, to show its window and ask about replacing it.
 const onlyCopy = app.requestSingleInstanceLock();
 if (!onlyCopy) app.quit();
 app.on('second-instance', () => {
   // After the last window has closed on the way out, there is nothing left to show.
-  if (!quitting || mainWindow) showMainWindow();
+  if (quitting && !mainWindow) return;
+  // A window that was hidden or minimized only comes back. One that was already on screen asks if it should be replaced.
+  const onScreen = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized();
+  showMainWindow();
+  if (onScreen && !quitting) mainWindow?.webContents.send('app:second-instance');
 });
 
 /** The last update did not work, and this is still the old version. */
@@ -337,8 +406,8 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-  // Keep the app in the tray while it watches a printer in the background.
-  if (trayStatus.watching && !quitting) return;
+  // A new window opened at once (the app was opened again): keep running.
+  if (reopenRequested || BrowserWindow.getAllWindows().length > 0) return;
   if (process.platform !== 'darwin') app.quit();
 });
 
@@ -366,5 +435,13 @@ function registerIpc(): void {
     // The renderer asked about unsaved work already; close without the close prompt.
     forceClose = true;
     app.quit();
+  });
+  ipcMain.on('app:answer-second-instance', (e, openNew: unknown) => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+    if (openNew === true) {
+      reopenRequested = true;
+      win.close();
+    }
   });
 }

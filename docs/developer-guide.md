@@ -62,7 +62,7 @@ The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the rea
 
 **`ui-check`** checks that every panel opens, typed settings, dropped files, settings search, keys, text size and contrast in both themes, printer setup, layout, slicing of all plates, phone alerts, maintenance, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
 
-**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, unsaved work that is damaged, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
+**`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. It answers the question about closing the window, and opens the app a second time. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, unsaved work that is damaged, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
 
 **`speed-check`** fails when an import of 500,000 triangles takes over 5 s, the window stops for over 0.2 s, or the app needs over 2.5 GB.
 

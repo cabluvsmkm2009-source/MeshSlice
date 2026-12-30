@@ -10,7 +10,12 @@ export function QuestionDialog() {
       <div className="question-actions">
         {!q.info && (
           <button className="btn" onClick={() => q.answer(false)}>
-            Go back
+            {q.cancel ?? 'Go back'}
+          </button>
+        )}
+        {q.other && (
+          <button className={`btn ${q.other.danger ? 'danger' : ''}`} onClick={() => q.other?.run()}>
+            {q.other.label}
           </button>
         )}
         <button className={`btn ${q.danger ? 'danger' : 'primary'}`} onClick={() => q.answer(true)}>

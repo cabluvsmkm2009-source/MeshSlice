@@ -1,4 +1,4 @@
-import { ask } from './ask';
+import { ask, choose } from './ask';
 import { TopBar } from './components/TopBar';
 import { StatusBar } from './components/StatusBar';
 import { useEffect, useRef, useState } from 'react';
@@ -29,6 +29,7 @@ import { warnIfStorageIsLost } from './storage-check';
 import { applyTheme } from './theme';
 import { getViewport } from './viewport/instance';
 
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 /** Below this width the Model panel, the preview panel and the settings leave too little room for the view. */
 const NARROW = 1400;
 /** At this width and below, only one side panel is open at a time. */
@@ -62,15 +63,55 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window.api.onAskClose !== 'function') return;
-    return window.api.onAskClose(async () => {
-      window.api.answerClose('asking');
+    return window.api.onAskClose(async (kind, id) => {
+      window.api.answerClose('asking', id);
+      if (kind !== 'dirty') {
+        const st = useStore.getState();
+        const dirty = kind === 'dirty-window';
+        const watching = st.printWatching && !!st.printers.find((p) => p.id === st.activePrinterId);
+        const where = IS_MAC ? 'menu bar' : 'taskbar';
+        const keep = IS_MAC ? 'Keep in menu bar' : 'Send to taskbar';
+        let text: string;
+        if (dirty) {
+          text = watching
+            ? `You have unsaved changes. Send MeshSlice Studio to the ${where} to keep them and keep watching the printer, or close without saving.`
+            : `You have unsaved changes. Send MeshSlice Studio to the ${where} to keep them, or close without saving.`;
+        } else {
+          text = watching
+            ? `MeshSlice Studio keeps watching the printer while it stays in the ${where}. Close it to stop watching.`
+            : `Send MeshSlice Studio to the ${where} to leave it open in the background, or close it. Click its icon there, or open the app again, to bring it back.`;
+        }
+        const answer = await choose({
+          title: 'Close MeshSlice Studio?',
+          text,
+          action: keep,
+          other: { label: dirty ? 'Close without saving' : 'Close', danger: dirty },
+          cancel: 'Cancel',
+        });
+        window.api.answerClose(answer === true ? 'taskbar' : answer === 'other' ? 'close' : 'stay', id);
+        return;
+      }
       const close = await ask({
         title: 'Close without saving?',
         text: 'The changes since the last save cannot be restored.',
         action: 'Close without saving',
         danger: true,
       });
-      window.api.answerClose(close ? 'close' : 'stay');
+      window.api.answerClose(close ? 'close' : 'stay', id);
+    });
+  }, []);
+
+  // Opened a second time: warn that the app is already open and ask whether to replace the window.
+  useEffect(() => {
+    if (typeof window.api.onSecondInstance !== 'function') return;
+    return window.api.onSecondInstance(async () => {
+      const open = await ask({
+        title: 'MeshSlice Studio is already open',
+        text: 'Do you want to close the previous window and open a new one?',
+        action: 'Close it and open a new one',
+        cancel: 'Keep the open window',
+      });
+      window.api.answerSecondInstance(open);
     });
   }, []);
 

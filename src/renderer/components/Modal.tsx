@@ -54,8 +54,10 @@ export function Modal(props: {
   }, []);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a click beside the window closes it; Escape and the close button do the same.
     <div
       className="modal-overlay"
+      role="presentation"
       onMouseDown={(e) => {
         if (!stay && e.target === e.currentTarget) close.current();
       }}

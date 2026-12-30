@@ -1179,6 +1179,21 @@ async function run(): Promise<void> {
     JSON.stringify(printMin),
   );
   await shot('15-print-min-window.png');
+  const bar = await evaluate<any>(`(async () => {
+    // The widest state: a busy printer adds its progress and Emergency stop.
+    const st = window.__store.getState();
+    const id = st.activePrinterId;
+    const before = st.printerStatuses;
+    window.__store.setState({ printerStatuses: { ...before, [id]: { ...before[id], state: 'printing', busy: true, progress: 1 } } });
+    await new Promise((r) => setTimeout(r, 80));
+    const estop = !!document.querySelector('.topbar .estop-btn');
+    const parts = [...document.querySelectorAll('.topbar button, .topbar select, .topbar .brand')].filter((e) => e.offsetParent).map((e) => ({ name: e.textContent.slice(0, 20), r: e.getBoundingClientRect() }));
+    const cut = parts.filter((p) => p.r.right > innerWidth + 1 || p.r.left < 0 || p.r.bottom > 56).map((p) => p.name);
+    const over = parts.filter((p, i) => parts.some((q, j) => j > i && p.r.left < q.r.right - 1 && q.r.left < p.r.right - 1 && p.r.top < q.r.bottom && q.r.top < p.r.bottom)).map((p) => p.name);
+    window.__store.setState({ printerStatuses: before });
+    return { cut, over, estop };
+  })()`);
+  check(bar.estop && bar.cut.length === 0 && bar.over.length === 0, 'the top bar fits at 1100x700', JSON.stringify(bar));
   await resizeWindow(null);
   await sleep(250);
 

@@ -38,7 +38,7 @@ On older macOS, right-click the app and choose **Open**.
 ## Your first print
 
 1. **Set up slicing.** On the first start, a window downloads OrcaSlicer or finds your copy, and asks for your printer. This needs internet once.
-2. **Import a model** with **File › Import model…**.
+2. **Import a model.** Drop its file anywhere on the window, or click **Import**.
 3. **Place it.** Use **Move**, **Rotate** and **Scale** at the top left of the view, or type exact numbers next to them.
 4. **Slice.** Check the layers in the preview.
 5. **Print.** Click **Print…**, add your printer, click **Test connection**, then **Upload and print**.
@@ -47,17 +47,30 @@ Stay at the printer for the first prints. MeshSlice Studio has been tested with 
 
 ## The window
 
-- **Top bar:** Undo, Redo, recent projects, Model and Preview, the printer status, Farm, Print and Slice.
+- **Top bar:** Import, Undo, Redo, recent projects, Model and Preview, the printer status, Farm, Print and Slice. **Emergency stop** shows there while an OctoPrint or Klipper printer is busy.
 - **Left menu:** four tiles, **Scene**, **Add**, **Edit** and **CAD**. Click a tile to see its items. The tab at the edge hides the menu.
-- **Right menu:** the slicer settings, one tile for each group.
+- **Right menu:** the slicer settings, one tile for each group. Type a name in **Search settings** to find one in any group.
+- **Bottom bar:** mouse help, the list of shortcuts, and the window colors: dark, light, or the same as your computer. Messages show here too. An error stays until you close it.
 - **File menu:** import, open, save and export. **Help menu:** the version and updates.
 
 In the view, left-drag turns, right-drag pans and the wheel zooms.
 
+In a small window, the left menu closes while you look at the preview.
+
 A tool turns on when you click it. Click it again, press Escape or pick another tool to stop it. Its settings show in the menu and in the bar at the bottom of the view.
+
+Press **?** to see all keys in the app. They rest while a window is open or you type.
 
 | Key | Does |
 | --- | --- |
+| Ctrl/Cmd+I, Ctrl/Cmd+O, Ctrl/Cmd+S | Import models, open a project, save the project |
+| Ctrl/Cmd+Enter | Slice the plate |
+| P | Switch between Model and Preview |
+| Ctrl/Cmd+P, Ctrl/Cmd+Shift+P | Open the Print window, the Farm window |
+| M, R, S | Move, Rotate, Scale |
+| Ctrl/Cmd+F | Search the slicer settings |
+| Ctrl/Cmd+A | Select all models |
+| Home | Reset the view |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z | Undo, redo (up to 60 steps) |
 | Ctrl/Cmd+D | Copy the selected models |
 | Delete | Remove the selected models |
@@ -166,7 +179,7 @@ Move through the layers with the slider, or type a layer number. Click a line ty
 
 ## Print
 
-Click **Print…** and add a printer.
+Click **Print…** and add a printer. The window has four sections: **Print**, **Controls**, **Spools** and **History**.
 
 | Printer | You need | Notes |
 | --- | --- | --- |
@@ -179,7 +192,7 @@ Keys are kept in the keychain of your system, not in the project.
 
 **Watching a print.** The status updates every 4 seconds, also when the Print window is closed. Closing the main window hides it to the tray while a printer is watched. You get a notice when a print ends, stops, stalls for 5 minutes, cools down by accident or loses its connection.
 
-**Controls.** You can set temperatures, fan and speed, move, home, calibrate, restart the firmware and use **Emergency stop**. Moves and calibration are locked during a print. PrusaLink and Bambu Lab do not take these commands.
+**Controls.** You can set temperatures, fan and speed, move, home, calibrate, restart the firmware and use **Emergency stop**. Emergency stop acts at once, without a question. Moves and calibration are locked during a print. PrusaLink and Bambu Lab do not take these commands.
 
 **Camera.** Enter a snapshot address and, for live video, an MJPEG stream address. RTSP, WebRTC and HLS do not work. A live picture that freezes later is not noticed.
 
@@ -195,7 +208,7 @@ Keys are kept in the keychain of your system, not in the project.
 
 ## Print farm and queue
 
-**Farm…** shows every printer, the queue, the saved G-code files and statistics.
+**Farm…** has a section for the printers, the queue, the saved G-code files, statistics and the phone view.
 
 - **A job starts by itself only when** you turned that on, the printer is idle, its model matches the file, its spool has enough filament, and you clicked **Bed is clear**. Each click allows one job. The queue shows why a job waits.
 - **Start now** sends one job, and first asks if the bed is clear.

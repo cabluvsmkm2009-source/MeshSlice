@@ -24,9 +24,7 @@
       "a11y": {
         "noAutofocus": "off",
         "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["NumberInput"] } },
-        "noStaticElementInteractions": "off",
         "useButtonType": "off",
-        "useKeyWithClickEvents": "off",
         "useSemanticElements": "off"
       }
     }

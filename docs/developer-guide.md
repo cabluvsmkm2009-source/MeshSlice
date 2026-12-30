@@ -59,7 +59,7 @@ The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the rea
 
 **`smoke`** slices a box, checks the G-code and preview, draws a CAD bracket with the mouse, changes its first sketch, exports STEP and reads that file back.
 
-**`ui-check`** checks printer setup, layout, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
+**`ui-check`** checks that every panel opens, typed settings, dropped files, settings search, keys, text size and contrast in both themes, printer setup, layout, the queue, automatic start, history Retry, locked controls, live-stream errors and token storage against a local mock server. `-- --keep-shots` keeps the screenshots in a temporary folder, `-- --shots <dir>` in one you choose.
 
 **`path-check`** imports (bad files too), repairs, slices, queues, sends, watches, pauses and stops with three simulated printers. Then it breaks things: a lost connection, an upload cut in the middle, the app killed during a print and during an upload, and a full disk (macOS only). `-- --slicer <program>` slices with your OrcaSlicer. `-- --download-orca` gets OrcaSlicer through the setup window first (about 400 MB, into a temporary folder).
 

@@ -91,13 +91,14 @@ export function ObjectsSection({ active }: { active: boolean }) {
       {objects.length === 0 && <p className="muted small">No models yet. Import a file or add a shape.</p>}
       <ul className="object-list">
         {objects.map((o) => (
-          <li
-            key={o.id}
-            className={`object-row ${selectedIds.includes(o.id) ? 'selected' : ''}`}
-            onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
-          >
+          <li key={o.id} className={`object-row ${selectedIds.includes(o.id) ? 'selected' : ''}`}>
             <span className="dot" style={{ background: o.color }} />
-            <button type="button" className="object-meta" aria-pressed={selectedIds.includes(o.id)}>
+            <button
+              type="button"
+              className="object-meta"
+              aria-pressed={selectedIds.includes(o.id)}
+              onClick={(e) => select(o.id, e.shiftKey || e.metaKey || e.ctrlKey)}
+            >
               <span className="object-name" title={o.name}>
                 {o.name}
               </span>
@@ -109,7 +110,7 @@ export function ObjectsSection({ active }: { active: boolean }) {
                 {o.fuzzyPaint?.length ? ' · fuzzy paint' : ''}
               </span>
             </button>
-            <div className="object-actions" onClick={(e) => e.stopPropagation()}>
+            <div className="object-actions">
               <button className="icon-btn" title={o.visible ? 'Hide' : 'Show'} onClick={() => toggleVisible(o.id)}>
                 {o.visible ? '◉' : '○'}
               </button>

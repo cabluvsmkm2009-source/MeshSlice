@@ -133,8 +133,18 @@ describe('resin slicing', () => {
     const grid = maskGrid(10, 10, 1);
     const bits = new Uint8Array(grid.stride * grid.height);
     // Outer 8x8 square with a 4x4 hole, in world mm.
-    const outer: [number, number][] = [[1, 1], [9, 1], [9, 9], [1, 9]];
-    const hole: [number, number][] = [[3, 3], [7, 3], [7, 7], [3, 7]];
+    const outer: [number, number][] = [
+      [1, 1],
+      [9, 1],
+      [9, 9],
+      [1, 9],
+    ];
+    const hole: [number, number][] = [
+      [3, 3],
+      [7, 3],
+      [7, 7],
+      [3, 7],
+    ];
     rasterizeToMask([outer, hole], grid, bits);
     const n = whiteCount(bits);
     expect(n).toBe(64 - 16);

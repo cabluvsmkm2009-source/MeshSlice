@@ -49,7 +49,23 @@ export {
   SHAPE_LABELS,
 } from './scene';
 export type { ShapeKind } from './scene';
-export type { AppState, BoolOp, DirectFeature, DirectEditOp, DirectSelection, CutKeep, GizmoMode, Notice, PatternOptions, PendingXform, PlateRecord, SceneObject, Snapshot, Tool, TransformUpdate } from './store-types';
+export type {
+  AppState,
+  BoolOp,
+  DirectFeature,
+  DirectEditOp,
+  DirectSelection,
+  CutKeep,
+  GizmoMode,
+  Notice,
+  PatternOptions,
+  PendingXform,
+  PlateRecord,
+  SceneObject,
+  Snapshot,
+  Tool,
+  TransformUpdate,
+} from './store-types';
 export { PALETTE, DEG, uid, plateUid } from './store-types';
 export { pickExportModels } from './store-helpers';
 import { storedPart, storedPartChanged } from './store-stored';
@@ -282,11 +298,7 @@ if (typeof window !== 'undefined' && window.api && typeof window.api.secretsLoad
       typeof window.api.secretsSave === 'function'
         ? (id: string, secrets: { apiKey?: string; obicoToken?: string }) => window.api.secretsSave(id, secrets)
         : undefined;
-    const res = await migratePrinterSecrets(
-      pagePrinters,
-      loaded as Record<string, { apiKey?: string; obicoToken?: string }> | null,
-      save,
-    );
+    const res = await migratePrinterSecrets(pagePrinters, loaded as Record<string, { apiKey?: string; obicoToken?: string }> | null, save);
     if (!res.migrated) {
       // Keep the page tokens in memory and in page storage; a later start can try again.
       setLegacyTokenPageStorage(true);
@@ -404,4 +416,3 @@ setRecoveryStore(useStore);
 if (typeof window !== 'undefined' && window.api && typeof window.api.recoverySave === 'function') {
   attachRecoveryAutosave();
 }
-

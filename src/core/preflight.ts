@@ -307,7 +307,13 @@ function meshChecks(pos: Float32Array, objectId?: string, objectName?: string): 
   const parts = meshProblemParts(r);
   if (!r.ok || parts.length > 0) {
     const countIssues =
-      r.holes + r.boundaryEdges + r.nonManifoldEdges + r.duplicateTriangles + r.degenerateTriangles + (r.insideOut ? 1 : 0) + (r.inconsistentEdges > 0 ? 1 : 0);
+      r.holes +
+      r.boundaryEdges +
+      r.nonManifoldEdges +
+      r.duplicateTriangles +
+      r.degenerateTriangles +
+      (r.insideOut ? 1 : 0) +
+      (r.inconsistentEdges > 0 ? 1 : 0);
     issues.push({
       kind: 'mesh',
       label: 'Mesh problems',
@@ -331,12 +337,7 @@ function meshChecks(pos: Float32Array, objectId?: string, objectName?: string): 
 }
 
 /** Run all geometry checks on one mesh (world-space triangles). */
-export function preflightMesh(
-  pos: Float32Array,
-  settings: PreflightSettings,
-  objectId?: string,
-  objectName?: string,
-): PreflightReport {
+export function preflightMesh(pos: Float32Array, settings: PreflightSettings, objectId?: string, objectName?: string): PreflightReport {
   const triangles = Math.floor(pos.length / 9);
   const issues: PreflightIssue[] = [];
   if (triangles === 0) return { ok: true, issueCount: 0, issues, triangles: 0 };
@@ -388,11 +389,7 @@ function rotateVec(v: Vec3, q: [number, number, number, number]): Vec3 {
   const tx = 2 * (y * v[2] - z * v[1]);
   const ty = 2 * (z * v[0] - x * v[2]);
   const tz = 2 * (x * v[1] - y * v[0]);
-  return [
-    v[0] + w * tx + (y * tz - z * ty),
-    v[1] + w * ty + (z * tx - x * tz),
-    v[2] + w * tz + (x * ty - y * tx),
-  ];
+  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
 }
 
 export interface OrientChoice {
@@ -463,7 +460,14 @@ export function chooseOrientation(pos: Float32Array, overhangAngleDeg = 50, maxH
   const centre = heavy.map((v) => v / (volume || 1)) as Vec3;
   // Bases: resting faces, and the six axis directions for models with a round hull.
   const bases = restingFaces(pos, Math.max(1, Math.floor(count / 50_000))).slice(0, 60);
-  for (const n of [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]] as Vec3[]) {
+  for (const n of [
+    [0, 0, -1],
+    [0, 0, 1],
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+  ] as Vec3[]) {
     if (!bases.some((b) => dot(b.n, n) > 0.99995)) bases.push({ n, area: 0, tris: [] });
   }
 
@@ -511,7 +515,6 @@ export function chooseOrientation(pos: Float32Array, overhangAngleDeg = 50, maxH
   }
   return best && { normal: best.normal, overhangArea: best.overhangArea, height: best.height };
 }
-
 
 // ---- Analysis maps: overhang and wall thickness colors for the pre-slice view. ----
 

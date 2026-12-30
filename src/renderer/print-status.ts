@@ -2,11 +2,7 @@
 import type { PrinterConfig, PrinterStatus, TrayStatus } from '../shared/api';
 
 /** Build the tray/top-bar summary from the active printer and its last status. */
-export function trayStatusOf(
-  printer: PrinterConfig | undefined,
-  status: PrinterStatus | null,
-  watching: boolean,
-): TrayStatus {
+export function trayStatusOf(printer: PrinterConfig | undefined, status: PrinterStatus | null, watching: boolean): TrayStatus {
   if (!printer) return { printerName: '', text: '', watching: false, tone: 'off' };
   const pct = Math.max(0, Math.min(100, Math.round(status?.progress ?? 0)));
   if (!status) {

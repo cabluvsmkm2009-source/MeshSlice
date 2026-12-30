@@ -14,7 +14,10 @@ export class SimMachine {
   changed: () => void = () => undefined;
 
   /** clearsItself: the clearing G-code really removes the part. */
-  constructor(readonly model: string, readonly clearsItself = false) {}
+  constructor(
+    readonly model: string,
+    readonly clearsItself = false,
+  ) {}
 
   start(file: string, gcode: string): void {
     if (this.state === 'printing' || this.state === 'paused') this.mistakes.push(`${file} started during ${this.file}`);

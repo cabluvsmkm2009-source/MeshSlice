@@ -124,7 +124,10 @@ function coplanarOverlap(A: V3[], B: V3[], n: V3): boolean {
   }
   for (const [x, y] of axes) {
     if (Math.hypot(x, y) < 1e-12) continue;
-    let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+    let minA = Infinity,
+      maxA = -Infinity,
+      minB = Infinity,
+      maxB = -Infinity;
     for (const p of a2) {
       const v = p[0] * x + p[1] * y;
       minA = Math.min(minA, v);
@@ -150,17 +153,9 @@ function triTriIntersect(A: V3[], B: V3[]): boolean {
   const epsA = 1e-9 * lenA;
   const epsB = 1e-9 * lenB;
   const distA = B.map((p) => dot3(nA, sub3(p, A[0])));
-  if (
-    (distA[0] > epsA && distA[1] > epsA && distA[2] > epsA) ||
-    (distA[0] < -epsA && distA[1] < -epsA && distA[2] < -epsA)
-  )
-    return false;
+  if ((distA[0] > epsA && distA[1] > epsA && distA[2] > epsA) || (distA[0] < -epsA && distA[1] < -epsA && distA[2] < -epsA)) return false;
   const distB = A.map((p) => dot3(nB, sub3(p, B[0])));
-  if (
-    (distB[0] > epsB && distB[1] > epsB && distB[2] > epsB) ||
-    (distB[0] < -epsB && distB[1] < -epsB && distB[2] < -epsB)
-  )
-    return false;
+  if ((distB[0] > epsB && distB[1] > epsB && distB[2] > epsB) || (distB[0] < -epsB && distB[1] < -epsB && distB[2] < -epsB)) return false;
   if (Math.abs(distA[0]) <= epsA && Math.abs(distA[1]) <= epsA && Math.abs(distA[2]) <= epsA) {
     return coplanarOverlap(A, B, nA);
   }
@@ -176,11 +171,21 @@ const MAX_PAIRS = 2000;
 
 /** True when all of triangle b lies on one side of the plane of triangle a. Most neighbors do, so this comes first. */
 function apart(verts: ArrayLike<number>, tris: ArrayLike<number>, a: number, b: number): boolean {
-  const p = tris[a * 3] * 3, q = tris[a * 3 + 1] * 3, r = tris[a * 3 + 2] * 3;
-  const px = verts[p], py = verts[p + 1], pz = verts[p + 2];
-  const ux = verts[q] - px, uy = verts[q + 1] - py, uz = verts[q + 2] - pz;
-  const vx = verts[r] - px, vy = verts[r + 1] - py, vz = verts[r + 2] - pz;
-  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const p = tris[a * 3] * 3,
+    q = tris[a * 3 + 1] * 3,
+    r = tris[a * 3 + 2] * 3;
+  const px = verts[p],
+    py = verts[p + 1],
+    pz = verts[p + 2];
+  const ux = verts[q] - px,
+    uy = verts[q + 1] - py,
+    uz = verts[q + 2] - pz;
+  const vx = verts[r] - px,
+    vy = verts[r + 1] - py,
+    vz = verts[r + 2] - pz;
+  const nx = uy * vz - uz * vy,
+    ny = uz * vx - ux * vz,
+    nz = ux * vy - uy * vx;
   const eps = 1e-9 * Math.sqrt(nx * nx + ny * ny + nz * nz);
   let above = 0;
   let under = 0;
@@ -201,8 +206,12 @@ function findSelfIntersections(verts: ArrayLike<number>, tris: ArrayLike<number>
   const byX = (a: number, b: number) => low(a) - low(b) || a - b;
   const firstPairs = () => pairs.sort((a, b) => byX(a[0], b[0]) || byX(a[1], b[1])).slice(0, MAX_PAIRS);
   overlappingBoxes(verts, tris, (a, b) => {
-    const a0 = tris[a * 3], a1 = tris[a * 3 + 1], a2 = tris[a * 3 + 2];
-    const b0 = tris[b * 3], b1 = tris[b * 3 + 1], b2 = tris[b * 3 + 2];
+    const a0 = tris[a * 3],
+      a1 = tris[a * 3 + 1],
+      a2 = tris[a * 3 + 2];
+    const b0 = tris[b * 3],
+      b1 = tris[b * 3 + 1],
+      b2 = tris[b * 3 + 2];
     if (a0 === b0 || a0 === b1 || a0 === b2 || a1 === b0 || a1 === b1 || a1 === b2 || a2 === b0 || a2 === b1 || a2 === b2) return;
     if (apart(verts, tris, a, b) || apart(verts, tris, b, a)) return;
     const [i, j] = byX(a, b) > 0 ? [a, b] : [b, a];
@@ -221,9 +230,20 @@ function findSelfIntersections(verts: ArrayLike<number>, tris: ArrayLike<number>
  */
 export function analyzeMesh(positions: Float32Array): MeshReport {
   const empty = (): MeshReport => ({
-    triangles: 0, vertices: 0, boundaryEdges: 0, holes: 0, nonManifoldEdges: 0, selfIntersections: 0,
-    duplicateTriangles: 0, degenerateTriangles: 0, inconsistentEdges: 0, shells: 0,
-    insideOut: false, watertight: false, normalsOk: false, ok: false,
+    triangles: 0,
+    vertices: 0,
+    boundaryEdges: 0,
+    holes: 0,
+    nonManifoldEdges: 0,
+    selfIntersections: 0,
+    duplicateTriangles: 0,
+    degenerateTriangles: 0,
+    inconsistentEdges: 0,
+    shells: 0,
+    insideOut: false,
+    watertight: false,
+    normalsOk: false,
+    ok: false,
   });
   if (positions.length < 9 || positions.length % 9 !== 0) return empty();
   const { verts, tris, duplicates: duplicateTriangles, degenerate: degenerateTriangles } = indexTriangles(positions);
@@ -231,9 +251,15 @@ export function analyzeMesh(positions: Float32Array): MeshReport {
   if (triCount === 0) return empty();
   let volume6 = 0;
   for (let t = 0; t < triCount; t++) {
-    const a = tris[t * 3] * 3, b = tris[t * 3 + 1] * 3, c = tris[t * 3 + 2] * 3;
-    const bx = verts[b], by = verts[b + 1], bz = verts[b + 2];
-    const cx = verts[c], cy = verts[c + 1], cz = verts[c + 2];
+    const a = tris[t * 3] * 3,
+      b = tris[t * 3 + 1] * 3,
+      c = tris[t * 3 + 2] * 3;
+    const bx = verts[b],
+      by = verts[b + 1],
+      bz = verts[b + 2];
+    const cx = verts[c],
+      cy = verts[c + 1],
+      cz = verts[c + 2];
     volume6 += verts[a] * (by * cz - bz * cy) + verts[a + 1] * (bz * cx - bx * cz) + verts[a + 2] * (bx * cy - by * cx);
   }
 
@@ -351,12 +377,18 @@ function triangulateHole(loop: [number, number][], verts: number[]): [number, nu
   if (n < 3) return null;
   const ids = loop.map(([u]) => u);
   // Newell normal of the loop polygon.
-  let nx = 0, ny = 0, nz = 0;
+  let nx = 0,
+    ny = 0,
+    nz = 0;
   for (let i = 0; i < n; i++) {
     const ida = ids[i];
     const idb = ids[(i + 1) % n];
-    const ax = verts[ida * 3], ay = verts[ida * 3 + 1], az = verts[ida * 3 + 2];
-    const bx = verts[idb * 3], by = verts[idb * 3 + 1], bz = verts[idb * 3 + 2];
+    const ax = verts[ida * 3],
+      ay = verts[ida * 3 + 1],
+      az = verts[ida * 3 + 2];
+    const bx = verts[idb * 3],
+      by = verts[idb * 3 + 1],
+      bz = verts[idb * 3 + 2];
     nx += (ay - by) * (az + bz);
     ny += (az - bz) * (ax + bx);
     nz += (ax - bx) * (ay + by);
@@ -382,12 +414,15 @@ function triangulateHole(loop: [number, number][], verts: number[]): [number, nu
   const e2y = nz * e1x - nx * e1z;
   const e2z = nx * e1y - ny * e1x;
   const pts: Pt2[] = ids.map((id) => {
-    const x = verts[id * 3], y = verts[id * 3 + 1], z = verts[id * 3 + 2];
+    const x = verts[id * 3],
+      y = verts[id * 3 + 1],
+      z = verts[id * 3 + 2];
     return [x * e1x + y * e1y + z * e1z, x * e2x + y * e2y + z * e2z];
   });
   let area2 = 0;
   for (let i = 0; i < n; i++) {
-    const a = pts[i], b = pts[(i + 1) % n];
+    const a = pts[i],
+      b = pts[(i + 1) % n];
     area2 += a[0] * b[1] - b[0] * a[1];
   }
   if (Math.abs(area2) < 1e-12) return null;
@@ -402,7 +437,9 @@ function triangulateHole(loop: [number, number][], verts: number[]): [number, nu
       const ia = remaining[(i - 1 + m) % m];
       const ib = remaining[i];
       const ic = remaining[(i + 1) % m];
-      const a = pts[ia], b = pts[ib], c = pts[ic];
+      const a = pts[ia],
+        b = pts[ib],
+        c = pts[ic];
       if (cross2(a, b, c) * sign <= 1e-12) continue;
       let contains = false;
       for (const j of remaining) {
@@ -473,9 +510,15 @@ export function repairTriangleSoup(positions: Float32Array): RepairResult | null
   // leaves are closed below.
   if ([...edges.values()].some((list) => list.length > 2)) {
     const normals: [number, number, number][] = tris.map(([a, b, c]) => {
-      const ax = verts[a * 3], ay = verts[a * 3 + 1], az = verts[a * 3 + 2];
-      const ux = verts[b * 3] - ax, uy = verts[b * 3 + 1] - ay, uz = verts[b * 3 + 2] - az;
-      const vx = verts[c * 3] - ax, vy = verts[c * 3 + 1] - ay, vz = verts[c * 3 + 2] - az;
+      const ax = verts[a * 3],
+        ay = verts[a * 3 + 1],
+        az = verts[a * 3 + 2];
+      const ux = verts[b * 3] - ax,
+        uy = verts[b * 3 + 1] - ay,
+        uz = verts[b * 3 + 2] - az;
+      const vx = verts[c * 3] - ax,
+        vy = verts[c * 3 + 1] - ay,
+        vz = verts[c * 3 + 2] - az;
       const nx = uy * vz - uz * vy;
       const ny = uz * vx - ux * vz;
       const nz = ux * vy - uy * vx;
@@ -605,7 +648,9 @@ export function repairTriangleSoup(positions: Float32Array): RepairResult | null
       continue;
     }
     // Fallback for a loop that cannot be triangulated in its plane: fan to the loop centre.
-    let cx = 0, cy = 0, cz = 0;
+    let cx = 0,
+      cy = 0,
+      cz = 0;
     for (const [u] of loop) {
       cx += verts[u * 3];
       cy += verts[u * 3 + 1];
@@ -815,8 +860,7 @@ export function weldSoup(positions: Float32Array, reach: number): Float32Array {
     const out: number[] = [];
     const [x, y, z] = p.map(cellOf);
     for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++)
-        for (let k = -1; k <= 1; k++) out.push(...(cells.get(`${x + i},${y + j},${z + k}`) ?? []));
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) out.push(...(cells.get(`${x + i},${y + j},${z + k}`) ?? []));
     return out;
   };
   const distance = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

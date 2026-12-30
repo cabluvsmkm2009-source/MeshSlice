@@ -38,9 +38,7 @@ export function RecoveryPrompt() {
               Discard
             </button>
           </div>
-          <p className="muted small">
-            Recovered work stays unsaved until you save the project. If you discard it, it cannot be restored.
-          </p>
+          <p className="muted small">Recovered work stays unsaved until you save the project. If you discard it, it cannot be restored.</p>
         </div>
       </div>
     </div>

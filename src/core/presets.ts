@@ -1,9 +1,4 @@
-import {
-  FLAVOR_END_GCODE,
-  FLAVOR_START_GCODE,
-  type GcodeFlavor,
-  type PrintSettings,
-} from './types';
+import { FLAVOR_END_GCODE, FLAVOR_START_GCODE, type GcodeFlavor, type PrintSettings } from './types';
 import { BRAND_START_GCODE } from './brandTemplates';
 import { PRUSA_END_GCODE, PRUSA_PRESET_NOTES, PRUSA_START_GCODE } from './prusaTemplates';
 
@@ -29,14 +24,23 @@ export interface MaterialPreset {
 }
 
 /** Last column: a G-code flavor when it is not Marlin. This list is filament printers only. */
-type PrinterRow = [id: string, name: string, group: string, bedX: number, bedY: number, bedZ: number, option?: 'klipper' | 'reprap' | 'resin'];
+type PrinterRow = [
+  id: string,
+  name: string,
+  group: string,
+  bedX: number,
+  bedY: number,
+  bedZ: number,
+  option?: 'klipper' | 'reprap' | 'resin',
+];
 
 /**
  * Brands whose printers do not take a plain MeshSlice G-code file from this app.
  * The preset still fills in the bed, but the note under the printer fields says so.
  */
 const PROPRIETARY_NOTES: Record<string, string> = {
-  'Bambu Lab': 'Bambu Lab printers print jobs made in Bambu Studio or OrcaSlicer. Plain MeshSlice G-code may not start from the printer screen or the cloud. This preset sets the bed size and layout only.',
+  'Bambu Lab':
+    'Bambu Lab printers print jobs made in Bambu Studio or OrcaSlicer. Plain MeshSlice G-code may not start from the printer screen or the cloud. This preset sets the bed size and layout only.',
   MakerBot: 'MakerBot printers print .makerbot files from MakerBot Print or UltiMaker Cura. This preset sets the bed size and layout only.',
   UltiMaker: 'UltiMaker S-series printers print .ufp job files from UltiMaker Cura. This preset sets the bed size and layout only.',
 };
@@ -194,11 +198,12 @@ function printerPreset([id, name, group, bedX, bedY, bedZ, option]: PrinterRow):
   const flavor: GcodeFlavor = option === 'klipper' || option === 'reprap' ? option : 'marlin';
   const note = isResin
     ? 'Resin printer: the built-in resin slicer makes a generic mask job (.resin.zip) with 1-bit PNG layers and manifest.json. Encrypted printer files (CTB, PWMA, VS3) and resin support tips are not supported. Set layer height, exposure and pixel size in Resin.'
-    : PROPRIETARY_NOTES[group] ?? PRUSA_PRESET_NOTES[id];
+    : (PROPRIETARY_NOTES[group] ?? PRUSA_PRESET_NOTES[id]);
   // Klipper printers show it in the name (Voron rows already say Klipper), so a search for "klipper" lists them all.
-  const shownName = flavor === 'klipper' && !name.includes('(Klipper)')
-    ? name.replace(' (round bed)', ' (Klipper, round bed)') + (name.includes('(round bed)') ? '' : ' (Klipper)')
-    : name;
+  const shownName =
+    flavor === 'klipper' && !name.includes('(Klipper)')
+      ? name.replace(' (round bed)', ' (Klipper, round bed)') + (name.includes('(round bed)') ? '' : ' (Klipper)')
+      : name;
   return {
     id,
     label: `${shownName} ${bedX} × ${bedY} × ${bedZ}`,
@@ -206,7 +211,11 @@ function printerPreset([id, name, group, bedX, bedY, bedZ, option]: PrinterRow):
     brand: group,
     ...(note ? { note } : {}),
     patch: {
-      bedX, bedY, bedZ, nozzle: 0.4, filamentDiameter: 1.75,
+      bedX,
+      bedY,
+      bedZ,
+      nozzle: 0.4,
+      filamentDiameter: 1.75,
       printerType: isResin ? 'resin' : 'fdm',
       flavor,
       startGcode: START_TEMPLATES[id] ?? FLAVOR_START_GCODE[flavor],
@@ -243,22 +252,62 @@ export const MATERIAL_PRESETS: MaterialPreset[] = [
   {
     id: 'pla',
     label: 'PLA',
-    patch: { nozzleTemp: 215, bedTemp: 60, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 35, zHop: 0.2, fanPercent: 100, maxVolumetricSpeed: 12 },
+    patch: {
+      nozzleTemp: 215,
+      bedTemp: 60,
+      flow: 100,
+      retract: true,
+      retractLength: 0.8,
+      retractSpeed: 35,
+      zHop: 0.2,
+      fanPercent: 100,
+      maxVolumetricSpeed: 12,
+    },
   },
   {
     id: 'petg',
     label: 'PETG',
-    patch: { nozzleTemp: 240, bedTemp: 80, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 30, zHop: 0.2, fanPercent: 50, maxVolumetricSpeed: 10 },
+    patch: {
+      nozzleTemp: 240,
+      bedTemp: 80,
+      flow: 100,
+      retract: true,
+      retractLength: 0.8,
+      retractSpeed: 30,
+      zHop: 0.2,
+      fanPercent: 50,
+      maxVolumetricSpeed: 10,
+    },
   },
   {
     id: 'abs',
     label: 'ABS',
-    patch: { nozzleTemp: 250, bedTemp: 100, flow: 100, retract: true, retractLength: 0.8, retractSpeed: 35, zHop: 0.2, fanPercent: 20, maxVolumetricSpeed: 12 },
+    patch: {
+      nozzleTemp: 250,
+      bedTemp: 100,
+      flow: 100,
+      retract: true,
+      retractLength: 0.8,
+      retractSpeed: 35,
+      zHop: 0.2,
+      fanPercent: 20,
+      maxVolumetricSpeed: 12,
+    },
   },
   {
     id: 'tpu',
     label: 'TPU (flex)',
-    patch: { nozzleTemp: 225, bedTemp: 45, flow: 100, retract: true, retractLength: 0.4, retractSpeed: 20, zHop: 0, fanPercent: 40, maxVolumetricSpeed: 3.2 },
+    patch: {
+      nozzleTemp: 225,
+      bedTemp: 45,
+      flow: 100,
+      retract: true,
+      retractLength: 0.4,
+      retractSpeed: 20,
+      zHop: 0,
+      fanPercent: 40,
+      maxVolumetricSpeed: 3.2,
+    },
   },
 ];
 

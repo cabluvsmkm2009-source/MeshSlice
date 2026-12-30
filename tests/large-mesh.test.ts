@@ -42,9 +42,18 @@ const TRIANGLES = 2 * SIDE * (SIDE - 1);
 /** Run TypeScript in Electron's own Node mode and return what it prints. Imports start at the project root. */
 async function inElectron(name: string, code: string): Promise<string> {
   const outfile = path.join(dir, `${name}.cjs`);
-  await build({ stdin: { contents: BALL + code, resolveDir: root, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'silent' });
+  await build({
+    stdin: { contents: BALL + code, resolveDir: root, loader: 'ts' },
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    outfile,
+    logLevel: 'silent',
+  });
   try {
-    const { stdout } = await promisify(execFile)(await resolveElectron(), [outfile], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    const { stdout } = await promisify(execFile)(await resolveElectron(), [outfile], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
     return stdout.trim();
   } catch (err) {
     // The bundle is one long line of source, so report only the reason.
@@ -54,7 +63,9 @@ async function inElectron(name: string, code: string): Promise<string> {
 
 for (const engine of ['orca', 'prusaslicer'] as const) {
   test(`a plate file for ${engine} holds every triangle of a very detailed model`, async () => {
-    const out = await inElectron(engine, `
+    const out = await inElectron(
+      engine,
+      `
       import { inflateRawSync } from 'node:zlib';
       import { buildPlate3mf } from './electron/three-mf';
       import { DEFAULT_SETTINGS } from './src/core/types';
@@ -69,13 +80,16 @@ for (const engine of ['orca', 'prusaslicer'] as const) {
       const raw = zip.subarray(start, start + zip.readUInt32LE(head + 18));
       const xml = (zip.readUInt16LE(head + 8) === 8 ? inflateRawSync(raw) : raw).toString('utf8');
       console.log(xml.split('<triangle ').length - 1 === TRIANGLES ? 'all there' : 'triangles are missing');
-    `);
+    `,
+    );
     expect(out).toBe('all there');
   });
 }
 
 test('a very detailed model with an extra flap is repaired', async () => {
-  const out = await inElectron('repair', `
+  const out = await inElectron(
+    'repair',
+    `
     import { analyzeMesh, meshProblemParts, repairTriangleSoup } from './src/core/repair';
     const soup = ball(SIDE);
     const mid = 9 * SIDE * SIDE;
@@ -88,6 +102,7 @@ test('a very detailed model with an extra flap is repaired', async () => {
     // The flap goes, and the hole it can leave is filled, so no part of the ball is lost.
     const whole = fixed && fixed.positions.length / 9 >= TRIANGLES && meshProblemParts(analyzeMesh(fixed.positions)).length === 0;
     console.log(whole && fixed.removedTriangles === 1 ? 'repaired' : JSON.stringify({ ...fixed, positions: 0 }));
-  `);
+  `,
+  );
   expect(out).toBe('repaired');
 });

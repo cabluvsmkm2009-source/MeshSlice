@@ -171,10 +171,7 @@ export function evaluateExpression(source: string, values: TemplateValues): Temp
         pos++;
         const i = toNumber(parseTernary());
         expect(']');
-        base =
-          Array.isArray(base) && i !== undefined && Number.isInteger(i) && i >= 0 && i < base.length
-            ? base[i]
-            : undefined;
+        base = Array.isArray(base) && i !== undefined && Number.isInteger(i) && i >= 0 && i < base.length ? base[i] : undefined;
       }
       return base;
     }

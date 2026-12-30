@@ -70,9 +70,27 @@ export function EditModelSection({ active }: { active: boolean }) {
   // Amount settings for the Hollow, Round and Chamfer tiles: one settings box for all three.
   const amountAction =
     modelAction === 'round'
-      ? { label: 'Round', field: 'Radius (mm)', title: 'Radius in mm', value: roundRadius, min: 0.2, tip: 'Round the sharp outer edges', onChange: setRoundRadius, run: (id: string, v: number) => fillet(id, v) }
+      ? {
+          label: 'Round',
+          field: 'Radius (mm)',
+          title: 'Radius in mm',
+          value: roundRadius,
+          min: 0.2,
+          tip: 'Round the sharp outer edges',
+          onChange: setRoundRadius,
+          run: (id: string, v: number) => fillet(id, v),
+        }
       : modelAction === 'chamfer'
-        ? { label: 'Chamfer', field: 'Size (mm)', title: 'Chamfer size in mm', value: bevel, min: 0.2, tip: 'Cut the sharp outer edges at 45 degrees', onChange: setBevel, run: (id: string, v: number) => chamfer(id, v) }
+        ? {
+            label: 'Chamfer',
+            field: 'Size (mm)',
+            title: 'Chamfer size in mm',
+            value: bevel,
+            min: 0.2,
+            tip: 'Cut the sharp outer edges at 45 degrees',
+            onChange: setBevel,
+            run: (id: string, v: number) => chamfer(id, v),
+          }
         : null;
 
   if (!active) return null;
@@ -84,12 +102,48 @@ export function EditModelSection({ active }: { active: boolean }) {
       </div>
       {!hasSelection && <p className="muted small">Select an object to edit it.</p>}
       <div className="tool-grid">
-        <ActionTile icon="split" label="Split parts" title="Split the model into one object for each separate piece" disabled={!canEdit} onClick={() => selectedId && splitParts(selectedId)} />
-        <ActionTile icon="smooth" label="Smooth" title="Soften the surface" disabled={!canEdit} onClick={() => selectedId && smooth(selectedId)} />
-        <ActionTile icon="simplify" label="Simplify" title="Reduce triangle count" disabled={!canEdit} onClick={() => selectedId && simplify(selectedId)} />
-        <ActionTile icon="repair" label="Repair" title="Check the mesh, close holes, fix flipped normals, remove bad triangles and clean self-intersections" disabled={!canEdit} onClick={() => selectedId && repairMesh(selectedId)} />
-        <ActionTile icon="drop" label="Drop to bed" title="Move the model down onto the bed" disabled={!canEdit} onClick={() => selectedId && dropToBed(selectedId)} />
-        <ActionTile icon="center" label="Center" title="Move the model to the middle of the plate" disabled={!canEdit} onClick={() => selectedId && centerOnPlate(selectedId)} />
+        <ActionTile
+          icon="split"
+          label="Split parts"
+          title="Split the model into one object for each separate piece"
+          disabled={!canEdit}
+          onClick={() => selectedId && splitParts(selectedId)}
+        />
+        <ActionTile
+          icon="smooth"
+          label="Smooth"
+          title="Soften the surface"
+          disabled={!canEdit}
+          onClick={() => selectedId && smooth(selectedId)}
+        />
+        <ActionTile
+          icon="simplify"
+          label="Simplify"
+          title="Reduce triangle count"
+          disabled={!canEdit}
+          onClick={() => selectedId && simplify(selectedId)}
+        />
+        <ActionTile
+          icon="repair"
+          label="Repair"
+          title="Check the mesh, close holes, fix flipped normals, remove bad triangles and clean self-intersections"
+          disabled={!canEdit}
+          onClick={() => selectedId && repairMesh(selectedId)}
+        />
+        <ActionTile
+          icon="drop"
+          label="Drop to bed"
+          title="Move the model down onto the bed"
+          disabled={!canEdit}
+          onClick={() => selectedId && dropToBed(selectedId)}
+        />
+        <ActionTile
+          icon="center"
+          label="Center"
+          title="Move the model to the middle of the plate"
+          disabled={!canEdit}
+          onClick={() => selectedId && centerOnPlate(selectedId)}
+        />
         {AXES.map((label, i) => (
           <ActionTile
             key={label}
@@ -100,7 +154,13 @@ export function EditModelSection({ active }: { active: boolean }) {
             onClick={() => selectedId && mirror(selectedId, i as 0 | 1 | 2)}
           />
         ))}
-        <ActionTile icon="arrange" label="Auto-arrange" title="Lay objects out on the plate" disabled={objects.length < 2 || toolActive} onClick={autoArrange} />
+        <ActionTile
+          icon="arrange"
+          label="Auto-arrange"
+          title="Lay objects out on the plate"
+          disabled={objects.length < 2 || toolActive}
+          onClick={autoArrange}
+        />
         {MODEL_ACTIONS.map((a) => {
           // While a combined shape is being placed, the Combine tile stays lit and a click on it stops the tool.
           const combineRunning = a.id === 'combine' && tool?.kind === 'boolean';
@@ -236,16 +296,14 @@ export function EditModelSection({ active }: { active: boolean }) {
             onChange={setDrainCount}
           />
           <p className="muted small">
-            Drain holes go through the bottom wall into the inside, so liquid resin or loose powder can run out. Set the diameter to 0 for no holes.
+            Drain holes go through the bottom wall into the inside, so liquid resin or loose powder can run out. Set the diameter to 0 for
+            no holes.
           </p>
           <button
             type="button"
             className="btn primary wide"
             title="Remove the inside, keep this wall, and add the drain holes"
-            onClick={() =>
-              selectedId &&
-              hollow(selectedId, wall, drainDia > 0 ? { diameter: drainDia, count: drainCount } : undefined)
-            }
+            onClick={() => selectedId && hollow(selectedId, wall, drainDia > 0 ? { diameter: drainDia, count: drainCount } : undefined)}
           >
             Apply
           </button>
@@ -258,12 +316,7 @@ export function EditModelSection({ active }: { active: boolean }) {
           </div>
           <div className="seg">
             {OPS.map((o) => (
-              <button
-                key={o.id}
-                className={`seg-btn ${op === o.id ? 'active' : ''}`}
-                onClick={() => setOp(o.id)}
-                disabled={toolActive}
-              >
+              <button key={o.id} className={`seg-btn ${op === o.id ? 'active' : ''}`} onClick={() => setOp(o.id)} disabled={toolActive}>
                 {o.label}
               </button>
             ))}
@@ -292,12 +345,7 @@ export function EditModelSection({ active }: { active: boolean }) {
               <div className="row-label">Shape</div>
               <div className="seg">
                 {SHAPES.map((k) => (
-                  <button
-                    key={k}
-                    className={`seg-btn ${shape === k ? 'active' : ''}`}
-                    onClick={() => setShape(k)}
-                    disabled={toolActive}
-                  >
+                  <button key={k} className={`seg-btn ${shape === k ? 'active' : ''}`} onClick={() => setShape(k)} disabled={toolActive}>
                     {SHAPE_LABELS[k]}
                   </button>
                 ))}
@@ -405,7 +453,10 @@ export function EditModelSection({ active }: { active: boolean }) {
             />
           )}
           <p className="muted small">
-            Cuts the selected model into parts that fit your {patternBedX} × {patternBedY} × {bedZ} mm bed, along the axes that are too long. A model that already fits an axis is not cut on it. Flat = plain cut faces. Pins = round pins in matching holes. Tabs = square tabs in matching slots. Plug, dowel and snap add the named connectors. The parts are arranged on the plate (turned 90° when that helps them fit). Paint stays on the parts that own it. One undo step. Plane cut has dovetail connectors too.
+            Cuts the selected model into parts that fit your {patternBedX} × {patternBedY} × {bedZ} mm bed, along the axes that are too
+            long. A model that already fits an axis is not cut on it. Flat = plain cut faces. Pins = round pins in matching holes. Tabs =
+            square tabs in matching slots. Plug, dowel and snap add the named connectors. The parts are arranged on the plate (turned 90°
+            when that helps them fit). Paint stays on the parts that own it. One undo step. Plane cut has dovetail connectors too.
           </p>
           <button
             type="button"
@@ -518,8 +569,8 @@ export function EditModelSection({ active }: { active: boolean }) {
                 onChange={setPatternCy}
               />
               <p className="muted small">
-                Copies turn around the center point. 360 ÷ items gives an even full circle; a smaller spacing makes part of a
-                circle. Negative spacing turns the other way. The model keeps its own place and turn.
+                Copies turn around the center point. 360 ÷ items gives an even full circle; a smaller spacing makes part of a circle.
+                Negative spacing turns the other way. The model keeps its own place and turn.
               </p>
             </>
           )}
@@ -539,9 +590,7 @@ export function EditModelSection({ active }: { active: boolean }) {
                 dy: patternDy,
                 dz: patternDz,
                 angle: patternAngle,
-                ...(patternMode === 'circular'
-                  ? { cx: patternCx ?? patternBedX / 2, cy: patternCy ?? patternBedY / 2 }
-                  : {}),
+                ...(patternMode === 'circular' ? { cx: patternCx ?? patternBedX / 2, cy: patternCy ?? patternBedY / 2 } : {}),
               })
             }
           >
@@ -550,7 +599,8 @@ export function EditModelSection({ active }: { active: boolean }) {
         </div>
       )}
       <p className="muted small">
-        Hollow, round, chamfer, combine and pattern work on one model. Round and chamfer change the outer edges. Split parts makes one object for each separate piece.
+        Hollow, round, chamfer, combine and pattern work on one model. Round and chamfer change the outer edges. Split parts makes one
+        object for each separate piece.
       </p>
     </section>
   );

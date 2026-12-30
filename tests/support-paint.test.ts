@@ -52,27 +52,40 @@ const TRI_B = new Float32Array([20, 0, 0, 30, 0, 0, 20, 10, 10]);
 
 /** X/Y/Z bounds of extruding moves inside one ";TYPE:" block. */
 function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: number; minZ: number; maxZ: number } {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  let x = 0, y = 0, z = 0;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
+  let x = 0,
+    y = 0,
+    z = 0;
   let type = '';
   for (const line of gcode.split('\n')) {
-    if (line.startsWith(';TYPE:')) { type = line.slice(6).trim(); continue; }
+    if (line.startsWith(';TYPE:')) {
+      type = line.slice(6).trim();
+      continue;
+    }
     const m = /^G[01] .*X([-\d.]+) Y([-\d.]+)/.exec(line);
-    if (!m) { const zz = /^G[01] .*Z([-\d.]+)/.exec(line); if (zz) z = parseFloat(zz[1]); continue; }
+    if (!m) {
+      const zz = /^G[01] .*Z([-\d.]+)/.exec(line);
+      if (zz) z = parseFloat(zz[1]);
+      continue;
+    }
     x = parseFloat(m[1]);
     y = parseFloat(m[2]);
     if (typeFilter && type !== typeFilter) continue;
     if (line.includes(' E')) {
-      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
     }
   }
   return { minX, maxX, minZ, maxZ };
 }
 
 describe('support paint (enforce and block)', () => {
-  const cube = (size: [number, number, number], at: [number, number, number]) =>
-    getKernel().Manifold.cube(size, true).translate(at);
+  const cube = (size: [number, number, number], at: [number, number, number]) => getKernel().Manifold.cube(size, true).translate(at);
   // A pillar with a wide cap: the cap overhangs on both sides.
   const part = () => cube([12, 12, 20], [110, 110, 10]).add(cube([46, 12, 8], [110, 110, 24]));
   const supportSettings = {
@@ -88,10 +101,7 @@ describe('support paint (enforce and block)', () => {
 
   test('blocking the overhang underside removes its supports', () => {
     // The two triangles of the cap underside at z = 20 mm, x = 87..133, y = 104..116.
-    const under = new Float32Array([
-      87, 104, 20, 133, 104, 20, 133, 116, 20,
-      87, 104, 20, 133, 116, 20, 87, 116, 20,
-    ]);
+    const under = new Float32Array([87, 104, 20, 133, 104, 20, 133, 116, 20, 87, 104, 20, 133, 116, 20, 87, 116, 20]);
     const plain = slice([{ id: 'a', name: 'part', manifold: part() }], supportSettings);
     expect(plain.gcode).toContain(';TYPE:Support');
     const blocked = slice(
@@ -119,10 +129,22 @@ describe('support paint (enforce and block)', () => {
     const { positions, indices } = manifoldPositions(cone);
     const tris: number[] = [];
     for (let i = 0; i + 2 < indices.length; i += 3) {
-      const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+      const a = indices[i] * 3,
+        b = indices[i + 1] * 3,
+        c = indices[i + 2] * 3;
       const zs = [positions[a + 2], positions[b + 2], positions[c + 2]];
       if (Math.max(...zs) - Math.min(...zs) <= 1) continue;
-      tris.push(positions[a], positions[a + 1], positions[a + 2], positions[b], positions[b + 1], positions[b + 2], positions[c], positions[c + 1], positions[c + 2]);
+      tris.push(
+        positions[a],
+        positions[a + 1],
+        positions[a + 2],
+        positions[b],
+        positions[b + 1],
+        positions[b + 2],
+        positions[c],
+        positions[c + 1],
+        positions[c + 2],
+      );
     }
     expect(tris.length).toBeGreaterThan(0);
     const enforced = slice(

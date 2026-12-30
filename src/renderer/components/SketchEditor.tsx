@@ -33,11 +33,21 @@ type DrawTool = 'select' | 'line' | 'rectangle' | 'circle' | 'arc' | 'spline';
 
 const TOOLS: { id: DrawTool; label: string; key: string; hint: string }[] = [
   { id: 'select', label: 'Select', key: 'v', hint: 'Click lines or points to pick them. Drag to move them. Click a size to change it.' },
-  { id: 'line', label: 'Line', key: 'l', hint: 'Click the corners one after another. Click the first corner to close the outline. Press Esc to stop.' },
+  {
+    id: 'line',
+    label: 'Line',
+    key: 'l',
+    hint: 'Click the corners one after another. Click the first corner to close the outline. Press Esc to stop.',
+  },
   { id: 'rectangle', label: 'Rectangle', key: 'r', hint: 'Click two opposite corners.' },
   { id: 'circle', label: 'Circle', key: 'c', hint: 'Click the centre, then the edge.' },
   { id: 'arc', label: 'Arc', key: 'a', hint: 'Click the start, the end, and a place on the arc.' },
-  { id: 'spline', label: 'Curve', key: 's', hint: 'Click places on the curve. Press Enter to finish, or click the first place to close it.' },
+  {
+    id: 'spline',
+    label: 'Curve',
+    key: 's',
+    hint: 'Click places on the curve. Press Enter to finish, or click the first place to close it.',
+  },
 ];
 
 const RULES: { kind: SketchConstraint['kind']; label: string; sign: string; lines: 1 | 2; title: string }[] = [
@@ -82,7 +92,9 @@ export function SketchEditor() {
   const [error, setError] = useState<string | null>(null);
   const [past, setPast] = useState<Sketch[]>([]);
   const [future, setFuture] = useState<Sketch[]>([]);
-  const dragging = useRef<{ id: string; from: Pt2; start: Sketch; moved: boolean } | { pan: Pt2; view: { x: number; y: number } } | null>(null);
+  const dragging = useRef<{ id: string; from: Pt2; start: Sketch; moved: boolean } | { pan: Pt2; view: { x: number; y: number } } | null>(
+    null,
+  );
 
   const commit = useCallback(
     (next: Sketch) => {
@@ -134,7 +146,10 @@ export function SketchEditor() {
   const snap = (raw: Pt2): Spot => {
     const reach = 9 * mm;
     const byDistance = <T,>(list: T[], at: (t: T) => Pt2) =>
-      list.map((t) => ({ t, d: near(at(t), raw) })).filter((x) => x.d < reach).sort((a, b) => a.d - b.d)[0]?.t;
+      list
+        .map((t) => ({ t, d: near(at(t), raw) }))
+        .filter((x) => x.d < reach)
+        .sort((a, b) => a.d - b.d)[0]?.t;
     // Places of the shape that is being drawn come first, so an outline can close on its first corner.
     const own = byDistance(spots, (s) => s.at);
     if (own) return own;
@@ -406,7 +421,9 @@ export function SketchEditor() {
     const m: Pt2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const l = near(a, b) || 1;
     // Outside of the sketch, as seen from the middle of all points.
-    const mid = sketch.points.reduce((s, p) => [s[0] + p.x / sketch.points.length, s[1] + p.y / sketch.points.length] as Pt2, [0, 0] as Pt2);
+    const mid = sketch.points.reduce((s, p) => [s[0] + p.x / sketch.points.length, s[1] + p.y / sketch.points.length] as Pt2, [
+      0, 0,
+    ] as Pt2);
     const n: Pt2 = c.kind === 'hdistance' ? [0, 1] : c.kind === 'vdistance' ? [1, 0] : [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
     const side = n[0] * (m[0] - mid[0]) + n[1] * (m[1] - mid[1]) < 0 ? -1 : 1;
     return [m[0] + n[0] * side * 18 * mm, m[1] + n[1] * side * 18 * mm];
@@ -451,9 +468,15 @@ export function SketchEditor() {
               </button>
             ))}
           </div>
-          <button type="button" className="btn" disabled={!past.length} onClick={undo}>Undo</button>
-          <button type="button" className="btn" disabled={!future.length} onClick={redo}>Redo</button>
-          <button type="button" className="btn" onClick={fit}>Fit view</button>
+          <button type="button" className="btn" disabled={!past.length} onClick={undo}>
+            Undo
+          </button>
+          <button type="button" className="btn" disabled={!future.length} onClick={redo}>
+            Redo
+          </button>
+          <button type="button" className="btn" onClick={fit}>
+            Fit view
+          </button>
         </div>
         <svg
           ref={svgRef}
@@ -504,7 +527,9 @@ export function SketchEditor() {
             return ['other' in c ? c.other : null, c.entity].map((id) => {
               if (!id) return null;
               // Several signs on one line stand next to each other.
-              const before = sketch.constraints.slice(0, sketch.constraints.indexOf(c)).filter((x) => !isDimension(x) && 'entity' in x && (x.entity === id || ('other' in x && x.other === id))).length;
+              const before = sketch.constraints
+                .slice(0, sketch.constraints.indexOf(c))
+                .filter((x) => !isDimension(x) && 'entity' in x && (x.entity === id || ('other' in x && x.other === id))).length;
               const m = along(id, 0.25);
               return (
                 <text
@@ -564,34 +589,96 @@ export function SketchEditor() {
         <div className="sketch-status">
           <span className={freedom === 0 && profiles.length ? 'ok' : ''}>{status}</span>
           <span className="muted">{TOOLS.find((t) => t.id === tool)!.hint}</span>
-          {cursor && <span className="muted">X {clean(cursor.at[0])} · Y {clean(cursor.at[1])}</span>}
+          {cursor && (
+            <span className="muted">
+              X {clean(cursor.at[0])} · Y {clean(cursor.at[1])}
+            </span>
+          )}
         </div>
       </div>
       <aside className="sketch-side">
         <h3>{draft.edit ? `Edit: ${featureLabel(draft.step)}` : draft.objectId ? 'New step' : 'New CAD part'}</h3>
-        {wrong && <p className="notice error small" role="alert">{wrong}</p>}
+        {wrong && (
+          <p className="notice error small" role="alert">
+            {wrong}
+          </p>
+        )}
         <div className="field-label">Size</div>
         <div className="row-actions">
-          <button type="button" className="btn" onClick={() => addSize()} title="Length of a line, radius of a circle, or distance of two points (D)">Size</button>
-          <button type="button" className="btn" onClick={() => addSize('hdistance')} title="Distance along X only">Across</button>
-          <button type="button" className="btn" onClick={() => addSize('vdistance')} title="Distance along Y only">Up</button>
-          <button type="button" className="btn" disabled={lines.length !== 1} onClick={() => addSize('angle')} title="Angle of a line, measured from level">Angle</button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => addSize()}
+            title="Length of a line, radius of a circle, or distance of two points (D)"
+          >
+            Size
+          </button>
+          <button type="button" className="btn" onClick={() => addSize('hdistance')} title="Distance along X only">
+            Across
+          </button>
+          <button type="button" className="btn" onClick={() => addSize('vdistance')} title="Distance along Y only">
+            Up
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={lines.length !== 1}
+            onClick={() => addSize('angle')}
+            title="Angle of a line, measured from level"
+          >
+            Angle
+          </button>
         </div>
         <div className="field-label">Rules</div>
         <div className="row-actions">
           {RULES.map((r) => (
-            <button key={r.kind} type="button" className="btn" disabled={r.lines === 2 ? lines.length !== 2 : !lines.length} title={r.title} onClick={() => addRule(r)}>
+            <button
+              key={r.kind}
+              type="button"
+              className="btn"
+              disabled={r.lines === 2 ? lines.length !== 2 : !lines.length}
+              title={r.title}
+              onClick={() => addRule(r)}
+            >
               {r.label}
             </button>
           ))}
-          <button type="button" className="btn" disabled={points.length !== 2} title="Pick two points to make one point of them" onClick={join}>Join</button>
-          <button type="button" className="btn" disabled={!points.length} title="Hold the picked points in place, or let them go" onClick={pinPoints}>Pin</button>
-          <button type="button" className="btn" disabled={!lines.length} title="Use the picked lines only as a guide, not as part of the shape" onClick={patchPicked}>Guide</button>
-          <button type="button" className="btn" disabled={!picked.length} onClick={remove}>Delete</button>
+          <button
+            type="button"
+            className="btn"
+            disabled={points.length !== 2}
+            title="Pick two points to make one point of them"
+            onClick={join}
+          >
+            Join
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!points.length}
+            title="Hold the picked points in place, or let them go"
+            onClick={pinPoints}
+          >
+            Pin
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!lines.length}
+            title="Use the picked lines only as a guide, not as part of the shape"
+            onClick={patchPicked}
+          >
+            Guide
+          </button>
+          <button type="button" className="btn" disabled={!picked.length} onClick={remove}>
+            Delete
+          </button>
         </div>
         <SketchStepFields draft={draft} setStep={setDraft} />
         <div className="sketch-finish">
-          <button type="button" className="btn" onClick={closeSketch}>Cancel</button>
+          <button type="button" className="btn" onClick={closeSketch}>
+            Cancel
+          </button>
           <button type="button" className="btn primary" disabled={busy || !profiles.length} onClick={() => void finishSketch()}>
             {busy ? 'Building…' : 'Finish'}
           </button>

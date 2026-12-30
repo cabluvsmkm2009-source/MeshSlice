@@ -43,8 +43,16 @@ describe('a solid that waits for the kernel', () => {
   test('works in edits together with plain solids, and a mirror image stays closed', () => {
     const { Manifold } = getKernel();
     const cut = lazyPart().subtract(Manifold.cube([4, 40, 40]));
-    expect(cut.volume()).toBeCloseTo(part().subtract(Manifold.cube([4, 40, 40])).volume(), 2);
-    expect(Manifold.union([lazyPart(), Manifold.cube([1, 1, 90])]).volume()).toBeCloseTo(Manifold.union([part(), Manifold.cube([1, 1, 90])]).volume(), 2);
+    expect(cut.volume()).toBeCloseTo(
+      part()
+        .subtract(Manifold.cube([4, 40, 40]))
+        .volume(),
+      2,
+    );
+    expect(Manifold.union([lazyPart(), Manifold.cube([1, 1, 90])]).volume()).toBeCloseTo(
+      Manifold.union([part(), Manifold.cube([1, 1, 90])]).volume(),
+      2,
+    );
     const mirrored = lazyPart().transform([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     expect(mirrored.volume()).toBeCloseTo(part().volume(), 2);
     expect(mirrored instanceof Manifold).toBe(true);
@@ -83,10 +91,21 @@ describe('jobs for the background worker', () => {
 
   test('a project goes through the worker and back, and copies still share one solid', () => {
     const solid = part();
-    const object = { id: 'a', name: 'A', color: '#ffffff', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, manifold: solid };
+    const object = {
+      id: 'a',
+      name: 'A',
+      color: '#ffffff',
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      scale: [1, 1, 1],
+      visible: true,
+      manifold: solid,
+    };
     const packed = packSolids({ objects: [object, { ...object, id: 'b' }] } as never) as { objects: { manifold: unknown }[] };
     const extra = {} as never;
-    const text = new TextDecoder().decode(runMeshJob({ kind: 'save', project: structuredClone({ objects: packed.objects, settings: DEFAULT_SETTINGS, extra }) as never }));
+    const text = new TextDecoder().decode(
+      runMeshJob({ kind: 'save', project: structuredClone({ objects: packed.objects, settings: DEFAULT_SETTINGS, extra }) as never }),
+    );
     const opened = unpackSolids(structuredClone(runMeshJob({ kind: 'open', text }).project));
     expect(opened.objects.map((o) => o.name)).toEqual(['A', 'A']);
     expect(opened.objects[1].manifold.volume()).toBeCloseTo(solid.volume(), 1);
@@ -96,7 +115,26 @@ describe('jobs for the background worker', () => {
 });
 
 test('numbers in G-code are read like parseFloat', () => {
-  const texts = ['12.5', '-0.04', '+3', '.5', '5.', '1e3', '1.5E-2', '123456789012345678', '0.1234567890123456789', '', '-', 'abc', '12abc', '1.2.3', '--4', '12.345', '-.25', '0.00001'];
+  const texts = [
+    '12.5',
+    '-0.04',
+    '+3',
+    '.5',
+    '5.',
+    '1e3',
+    '1.5E-2',
+    '123456789012345678',
+    '0.1234567890123456789',
+    '',
+    '-',
+    'abc',
+    '12abc',
+    '1.2.3',
+    '--4',
+    '12.345',
+    '-.25',
+    '0.00001',
+  ];
   for (const text of texts) expect(readNumber(`X${text}`, 1, text.length + 1)).toBe(parseFloat(text));
 });
 
@@ -119,7 +157,8 @@ test('long lists and texts grow without losing anything', () => {
 
 test('a plate from shared corners is the same file as one from STL', () => {
   for (const engine of ['orca', 'prusaslicer'] as const) {
-    const plate = (stl: never) => buildPlate3mf({ engine, objects: [{ name: 'part', stl }], blockers: [], settings: DEFAULT_SETTINGS }).toString('base64');
+    const plate = (stl: never) =>
+      buildPlate3mf({ engine, objects: [{ name: 'part', stl }], blockers: [], settings: DEFAULT_SETTINGS }).toString('base64');
     expect(plate(manifoldPositions(part()) as never)).toBe(plate(manifoldsToBinarySTL([part()]) as never));
   }
 });

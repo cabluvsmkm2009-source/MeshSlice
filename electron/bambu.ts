@@ -64,12 +64,21 @@ export function bambuSlots(r: Json): BambuSlot[] {
   const units = isObj(r.ams) && Array.isArray(r.ams.ams) ? r.ams.ams.filter(isObj) : [];
   return units.flatMap((unit) =>
     (Array.isArray(unit.tray) ? unit.tray.filter(isObj) : []).flatMap((t) => {
-      const material = String(t.tray_type ?? '').trim().slice(0, 30);
+      const material = String(t.tray_type ?? '')
+        .trim()
+        .slice(0, 30);
       const slot = (num(unit.id) ?? 0) * 4 + (num(t.id) ?? 0);
       if (!material || slot < 0 || slot > 15) return [];
       const color = String(t.tray_color ?? '').slice(0, 6);
       const left = num(t.remain);
-      return [{ slot, material, colorHex: /^[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : '', leftPercent: left !== null && left >= 0 && left <= 100 ? left : null }];
+      return [
+        {
+          slot,
+          material,
+          colorHex: /^[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : '',
+          leftPercent: left !== null && left >= 0 && left <= 100 ? left : null,
+        },
+      ];
     }),
   );
 }
@@ -156,7 +165,10 @@ class BambuLink {
   private opening: Promise<void> | null = null;
   private stopped = false;
 
-  constructor(private cfg: PrinterConfig, readonly key: string) {}
+  constructor(
+    private cfg: PrinterConfig,
+    readonly key: string,
+  ) {}
 
   /** Connect when needed, and wait for the first report. Sets error instead of throwing. */
   async ready(): Promise<boolean> {
@@ -278,7 +290,8 @@ class BambuLink {
       return { ok: false, error: connectError(this.cfg, '') };
     }
     const answered = await wait;
-    if (refused) return { ok: false, error: /verif|auth/i.test(refused) ? DEV_MODE : `The printer refused the command: ${refused.slice(0, 160)}` };
+    if (refused)
+      return { ok: false, error: /verif|auth/i.test(refused) ? DEV_MODE : `The printer refused the command: ${refused.slice(0, 160)}` };
     if (!answered) return { ok: false, error: 'The printer did not confirm the command. Check it on the printer.' };
     return { ok: true };
   }
@@ -381,7 +394,11 @@ export async function bambuPrint(cfg: PrinterConfig, fileName: string, gcode: st
   if (cfg.bambuMode !== 'developer') return handOff(name, data);
 
   if (gcodeFilaments(gcode).length > 1) {
-    return { ok: false, error: 'This print uses more than one filament. Set the printer to start prints with Bambu Connect, where you can match them to the AMS slots.' };
+    return {
+      ok: false,
+      error:
+        'This print uses more than one filament. Set the printer to start prints with Bambu Connect, where you can match them to the AMS slots.',
+    };
   }
   const l = link(cfg);
   if (!(await l.ready())) return { ok: false, error: l.error || connectError(cfg, '') };
@@ -430,9 +447,10 @@ export async function bambuPrint(cfg: PrinterConfig, fileName: string, gcode: st
   const code = bambuErrorCode(l.report.print_error);
   return {
     ok: false,
-    error: started && code
-      ? `The file was uploaded, but the printer did not start it (error ${code}).`
-      : 'The file was uploaded, but the printer did not report a start. Look at the printer before you send it again.',
+    error:
+      started && code
+        ? `The file was uploaded, but the printer did not start it (error ${code}).`
+        : 'The file was uploaded, but the printer did not report a start. Look at the printer before you send it again.',
   };
 }
 

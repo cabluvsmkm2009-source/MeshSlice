@@ -35,7 +35,11 @@ test('shared corners and edges match a plain search on many corners', () => {
   for (let t = 0; t < tris.length; t += 3) {
     const [a, b, c] = tris.subarray(t, t + 3);
     seen.add([a, b, c].sort((x, y) => x - y).join());
-    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+    for (const [p, q] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ]) {
       const key = [Math.min(p, q), Math.max(p, q)].join();
       edges.set(key, (edges.get(key) ?? 0) + 1);
     }
@@ -61,7 +65,8 @@ test('every pair of touching boxes is found once', () => {
   const expected: string[] = [];
   for (let a = 0; a < n; a++)
     for (let b = a + 1; b < n; b++)
-      if ([0, 1, 2].every((k) => boxes[a * 6 + k] <= boxes[b * 6 + 3 + k] && boxes[b * 6 + k] <= boxes[a * 6 + 3 + k])) expected.push([a, b].join());
+      if ([0, 1, 2].every((k) => boxes[a * 6 + k] <= boxes[b * 6 + 3 + k] && boxes[b * 6 + k] <= boxes[a * 6 + 3 + k]))
+        expected.push([a, b].join());
   expect(expected.length).toBeGreaterThan(500);
   expect(found.sort()).toEqual(expected.sort());
 });

@@ -7,12 +7,7 @@ export type Seg = [Pt, Pt];
  * global grid (phase = spacing / 2) so the pattern lines up between layers and
  * between objects.
  */
-export function scanlineSegments(
-  polygons: Pt[][],
-  spacing: number,
-  angleDeg: number,
-  phaseOverride?: number,
-): Seg[] {
+export function scanlineSegments(polygons: Pt[][], spacing: number, angleDeg: number, phaseOverride?: number): Seg[] {
   const out: Seg[] = [];
   if (!(spacing > 0) || polygons.length === 0) return out;
   const a = (angleDeg * Math.PI) / 180;
@@ -20,9 +15,7 @@ export function scanlineSegments(
   const sa = Math.sin(a);
 
   // Rotate by -a so the scan lines become horizontal.
-  const rot: Pt[][] = polygons.map((poly) =>
-    poly.map(([x, y]) => [x * ca + y * sa, -x * sa + y * ca] as Pt),
-  );
+  const rot: Pt[][] = polygons.map((poly) => poly.map(([x, y]) => [x * ca + y * sa, -x * sa + y * ca] as Pt));
 
   let minY = Infinity;
   let maxY = -Infinity;
@@ -72,8 +65,10 @@ function insideContours(polygons: Pt[][], x: number, y: number): boolean {
   let inside = false;
   for (const poly of polygons) {
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const xi = poly[i][0], yi = poly[i][1];
-      const xj = poly[j][0], yj = poly[j][1];
+      const xi = poly[i][0],
+        yi = poly[i][1];
+      const xj = poly[j][0],
+        yj = poly[j][1];
       if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
     }
   }
@@ -124,7 +119,10 @@ export function clipSegmentsToPolygons(polygons: Pt[][], a: Pt, b: Pt): Seg[] {
  */
 export function honeycombSegments(polygons: Pt[][], cell: number, withTriangles: boolean): Seg[] {
   if (!(cell > 0) || polygons.length === 0) return [];
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const poly of polygons) {
     for (const [x, y] of poly) {
       if (x < minX) minX = x;

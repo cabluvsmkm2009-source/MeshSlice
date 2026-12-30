@@ -133,7 +133,8 @@ function gcodeFilamentNote(gcode: string): number | null {
 export function externalStats(gcode: string, parsed: ParsedGcode, filamentDiameter: number): SliceStats {
   const length = (list: Float32Array): number => {
     let sum = 0;
-    for (let i = 0; i + 5 < list.length; i += 6) sum += Math.hypot(list[i + 3] - list[i], list[i + 4] - list[i + 1], list[i + 5] - list[i + 2]);
+    for (let i = 0; i + 5 < list.length; i += 6)
+      sum += Math.hypot(list[i + 3] - list[i], list[i + 4] - list[i + 1], list[i + 5] - list[i + 2]);
     return sum;
   };
   const filamentMm = gcodeFilamentNote(gcode) ?? gcodeFilamentMm(gcode);

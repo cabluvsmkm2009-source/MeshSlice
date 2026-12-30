@@ -35,7 +35,10 @@ export function fontFilePath(dir: string, font: FontFile): string {
 
 /** Check the file and save a copy. Returns the font entry for the list. */
 export async function saveFont(dir: string, fileName: string, data: Uint8Array): Promise<FontFile> {
-  const ext = path.extname(String(fileName ?? '')).slice(1).toLowerCase();
+  const ext = path
+    .extname(String(fileName ?? ''))
+    .slice(1)
+    .toLowerCase();
   if (!isFontExt(ext)) {
     throw new Error('This is not a font file MeshSlice Studio can read. Use a TTF, OTF or WOFF file.');
   }

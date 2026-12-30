@@ -157,14 +157,18 @@ function showMainWindow(): void {
 }
 
 function trayMenu(): Menu {
-  const state = trayStatus.watching
-    ? `${trayStatus.printerName || 'Printer'}: ${trayStatus.text || 'Watching'}`
-    : 'No printer set up';
+  const state = trayStatus.watching ? `${trayStatus.printerName || 'Printer'}: ${trayStatus.text || 'Watching'}` : 'No printer set up';
   return Menu.buildFromTemplate([
     { label: state, enabled: false },
     { type: 'separator' },
     { label: 'Show MeshSlice Studio', click: () => showMainWindow() },
-    { label: 'Quit MeshSlice Studio', click: () => { quitting = true; app.quit(); } },
+    {
+      label: 'Quit MeshSlice Studio',
+      click: () => {
+        quitting = true;
+        app.quit();
+      },
+    },
   ]);
 }
 
@@ -277,7 +281,10 @@ function createWindow(): BrowserWindow {
 
 /** Send a menu pick to the window; open one first on macOS when all windows are closed. */
 function sendMenuAction(action: MenuAction): void {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? (mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined);
+  const win =
+    BrowserWindow.getFocusedWindow() ??
+    BrowserWindow.getAllWindows()[0] ??
+    (mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined);
   if (win && !win.isDestroyed() && !win.isVisible()) win.show();
   if (win && !win.isDestroyed()) {
     win.webContents.send('menu:action', action);
@@ -469,7 +476,8 @@ function registerIpc(): void {
     async (_e, defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip'): Promise<string | null> => {
       const win = BrowserWindow.getFocusedWindow();
       const ext = kind === 'step' ? 'step' : kind;
-      const label = ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : 'Resin job ZIP';
+      const label =
+        ext === 'obj' ? 'OBJ' : ext === 'stl' ? 'STL' : ext === 'step' ? 'STEP' : ext === 'svg' ? 'SVG drawing' : 'Resin job ZIP';
       const base = String(defaultName || `plate.${ext}`).replace(/\.(stl|obj|step|stp|svg|nc|gcode|zip)$/i, '') || 'plate';
       const res = await dialog.showSaveDialog(win ?? undefined!, {
         title: `Export ${label}`,
@@ -507,38 +515,39 @@ function registerIpc(): void {
     return res.filePath;
   });
 
-  ipcMain.handle(
-    'dialog:saveFiles',
-    async (_e, _defaultName: string, files: ExportFile[]): Promise<SaveFilesResult | null> => {
-      const win = BrowserWindow.getFocusedWindow();
-      const res = await showOpen(win, {
-        title: 'Choose a folder for the exported files',
-        properties: ['openDirectory', 'createDirectory'],
-      });
-      if (res.canceled || res.filePaths.length === 0) return null;
-      const folder = res.filePaths[0];
-      let count = 0;
-      for (const f of files ?? []) {
-        const raw = path.basename(String(f.name || 'model.stl')).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'model.stl';
-        const name = raw.toLowerCase().endsWith('.stl') ? raw : `${raw}.stl`;
-        const stem = name.replace(/\.stl$/i, '');
-        let target = path.join(folder, name);
-        let n = 2;
-        for (;;) {
-          try {
-            await fs.access(target);
-            target = path.join(folder, `${stem}-${n}.stl`);
-            n++;
-          } catch {
-            break;
-          }
+  ipcMain.handle('dialog:saveFiles', async (_e, _defaultName: string, files: ExportFile[]): Promise<SaveFilesResult | null> => {
+    const win = BrowserWindow.getFocusedWindow();
+    const res = await showOpen(win, {
+      title: 'Choose a folder for the exported files',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const folder = res.filePaths[0];
+    let count = 0;
+    for (const f of files ?? []) {
+      const raw =
+        path
+          .basename(String(f.name || 'model.stl'))
+          .replace(/[\\/:*?"<>|]+/g, '_')
+          .trim() || 'model.stl';
+      const name = raw.toLowerCase().endsWith('.stl') ? raw : `${raw}.stl`;
+      const stem = name.replace(/\.stl$/i, '');
+      let target = path.join(folder, name);
+      let n = 2;
+      for (;;) {
+        try {
+          await fs.access(target);
+          target = path.join(folder, `${stem}-${n}.stl`);
+          n++;
+        } catch {
+          break;
         }
-        await writeFileSafe(target, Buffer.from(f.data));
-        count++;
       }
-      return { folder, count };
-    },
-  );
+      await writeFileSafe(target, Buffer.from(f.data));
+      count++;
+    }
+    return { folder, count };
+  });
 
   ipcMain.handle('project:save', async (_e, defaultName: string, content: string | Uint8Array): Promise<string | null> => {
     const win = BrowserWindow.getFocusedWindow();
@@ -577,7 +586,9 @@ function registerIpc(): void {
   ipcMain.handle('project:openPath', async (_e, filePath: string): Promise<OpenedProject> => {
     if (typeof filePath !== 'string' || !filePath) throw new Error('No project path was given.');
     if (!(await isKnownProject(app.getPath('userData'), filePath))) {
-      throw new Error('MeshSlice Studio opens recent projects only after you pick them once in the Open dialog. Use Open to find the file.');
+      throw new Error(
+        'MeshSlice Studio opens recent projects only after you pick them once in the Open dialog. Use Open to find the file.',
+      );
     }
     let content: string;
     try {
@@ -645,8 +656,9 @@ function registerIpc(): void {
 
   // ---- Recovery copy of unsaved work ----
 
-  ipcMain.handle('recovery:save', async (_e, content: string | Uint8Array): Promise<boolean> =>
-    saveRecovery(app.getPath('userData'), content),
+  ipcMain.handle(
+    'recovery:save',
+    async (_e, content: string | Uint8Array): Promise<boolean> => saveRecovery(app.getPath('userData'), content),
   );
 
   ipcMain.handle('recovery:peek', async (): Promise<OpenedProject | null> => {
@@ -660,9 +672,7 @@ function registerIpc(): void {
 
   // ---- External slicers (OrcaSlicer / PrusaSlicer) ----
 
-  ipcMain.handle('slicer:detect', async (): Promise<ExternalSlicer[]> =>
-    detectExternalSlicers(app.getPath('userData')),
-  );
+  ipcMain.handle('slicer:detect', async (): Promise<ExternalSlicer[]> => detectExternalSlicers(app.getPath('userData')));
 
   ipcMain.handle('slicer:run', async (_e, req: ExternalSliceRequest): Promise<ExternalSliceResponse> => {
     try {
@@ -689,9 +699,7 @@ function registerIpc(): void {
     orcaReply((p) => p.set(String(vendor), String(printer), String(process), String(filament))),
   );
 
-  ipcMain.handle('slicer:downloads', async (): Promise<SlicerDownloadInfo[]> =>
-    slicerDownloadInfo(app.getPath('userData')),
-  );
+  ipcMain.handle('slicer:downloads', async (): Promise<SlicerDownloadInfo[]> => slicerDownloadInfo(app.getPath('userData')));
 
   let slicerDownloadRunning = false;
   ipcMain.handle('slicer:download', async (e, engine: ExternalEngine): Promise<SlicerDownloadResult> => {
@@ -735,50 +743,35 @@ function registerIpc(): void {
     return saveFont(app.getPath('userData'), path.basename(p), new Uint8Array(data));
   });
 
-  ipcMain.handle('font:read', async (_e, font: FontFile): Promise<Uint8Array> =>
-    readFont(app.getPath('userData'), font),
-  );
+  ipcMain.handle('font:read', async (_e, font: FontFile): Promise<Uint8Array> => readFont(app.getPath('userData'), font));
 
-  ipcMain.handle('font:delete', async (_e, font: FontFile): Promise<void> =>
-    deleteFont(app.getPath('userData'), font),
-  );
+  ipcMain.handle('font:delete', async (_e, font: FontFile): Promise<void> => deleteFont(app.getPath('userData'), font));
 
   // ---- Printers (OctoPrint / Moonraker) ----
 
   ipcMain.handle('printer:test', async (_e, cfg: PrinterConfig): Promise<PrinterTestResult> => testPrinter(cfg));
 
-  ipcMain.handle('printer:status', async (_e, cfg: PrinterConfig): Promise<PrinterStatus> =>
-    fetchPrinterStatus(cfg),
-  );
+  ipcMain.handle('printer:status', async (_e, cfg: PrinterConfig): Promise<PrinterStatus> => fetchPrinterStatus(cfg));
 
-  ipcMain.handle('printer:webcam', async (_e, cfg: PrinterConfig): Promise<PrinterWebcamResult> =>
-    fetchPrinterWebcam(cfg),
-  );
+  ipcMain.handle('printer:webcam', async (_e, cfg: PrinterConfig): Promise<PrinterWebcamResult> => fetchPrinterWebcam(cfg));
 
-  ipcMain.handle(
-    'printer:print',
-    async (_e, cfg: PrinterConfig, fileName: string, gcode: string): Promise<PrinterActionResult> => {
-      if (typeof gcode !== 'string' || !gcode) {
-        return { ok: false, error: 'There is no G-code to send. Slice the plate first.' };
-      }
-      return printGcode(cfg, String(fileName ?? ''), gcode);
-    },
-  );
+  ipcMain.handle('printer:print', async (_e, cfg: PrinterConfig, fileName: string, gcode: string): Promise<PrinterActionResult> => {
+    if (typeof gcode !== 'string' || !gcode) {
+      return { ok: false, error: 'There is no G-code to send. Slice the plate first.' };
+    }
+    return printGcode(cfg, String(fileName ?? ''), gcode);
+  });
 
-  ipcMain.handle(
-    'printer:action',
-    async (_e, cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult> => {
-      if (action !== 'pause' && action !== 'resume' && action !== 'cancel') {
-        return { ok: false, error: 'Unknown printer command.' };
-      }
-      return runPrinterAction(cfg, action);
-    },
-  );
+  ipcMain.handle('printer:action', async (_e, cfg: PrinterConfig, action: PrinterAction): Promise<PrinterActionResult> => {
+    if (action !== 'pause' && action !== 'resume' && action !== 'cancel') {
+      return { ok: false, error: 'Unknown printer command.' };
+    }
+    return runPrinterAction(cfg, action);
+  });
 
   ipcMain.handle(
     'printer:control',
-    async (_e, cfg: PrinterConfig, control: PrinterControl): Promise<PrinterActionResult> =>
-      runPrinterControl(cfg, control),
+    async (_e, cfg: PrinterConfig, control: PrinterControl): Promise<PrinterActionResult> => runPrinterControl(cfg, control),
   );
 
   // ---- Moonraker WebSocket push, print library and G-code files ----
@@ -819,10 +812,12 @@ function registerIpc(): void {
     return failures.check(shot.dataUrl);
   });
   ipcMain.handle('failure:model', async (): Promise<FailureModelInfo> => failures.info());
-  ipcMain.handle('failure:download', async (e): Promise<PrinterActionResult> =>
-    failures.download((part) => {
-      if (!e.sender.isDestroyed()) e.sender.send('failure:progress', part);
-    }),
+  ipcMain.handle(
+    'failure:download',
+    async (e): Promise<PrinterActionResult> =>
+      failures.download((part) => {
+        if (!e.sender.isDestroyed()) e.sender.send('failure:progress', part);
+      }),
   );
   ipcMain.handle('failure:delete', async (): Promise<void> => failures.remove());
   app.on('before-quit', () => failures.stop());
@@ -882,29 +877,23 @@ function registerIpc(): void {
 
   // ---- Obico (optional failure detection link) ----
 
-  ipcMain.handle('obico:printers', async (_e, url: string, token: string) =>
-    listObicoPrinters(String(url ?? ''), String(token ?? '')),
-  );
-
-  ipcMain.handle('obico:test', async (_e, url: string, token: string): Promise<PrinterTestResult> =>
-    testObico(String(url ?? ''), String(token ?? '')),
-  );
+  ipcMain.handle('obico:printers', async (_e, url: string, token: string) => listObicoPrinters(String(url ?? ''), String(token ?? '')));
 
   ipcMain.handle(
-    'obico:action',
-    async (_e, cfg: PrinterConfig, action: ObicoAction): Promise<PrinterActionResult> => {
-      if (action !== 'mute' && action !== 'acknowledge') {
-        return { ok: false, error: 'Unknown Obico command.' };
-      }
-      return runObicoAction(cfg, action);
-    },
+    'obico:test',
+    async (_e, url: string, token: string): Promise<PrinterTestResult> => testObico(String(url ?? ''), String(token ?? '')),
   );
+
+  ipcMain.handle('obico:action', async (_e, cfg: PrinterConfig, action: ObicoAction): Promise<PrinterActionResult> => {
+    if (action !== 'mute' && action !== 'acknowledge') {
+      return { ok: false, error: 'Unknown Obico command.' };
+    }
+    return runObicoAction(cfg, action);
+  });
 
   // ---- Spoolman (optional filament spool link) ----
 
-  ipcMain.handle('spoolman:test', async (_e, url: string): Promise<PrinterTestResult> =>
-    testSpoolman(String(url ?? '')),
-  );
+  ipcMain.handle('spoolman:test', async (_e, url: string): Promise<PrinterTestResult> => testSpoolman(String(url ?? '')));
 
   ipcMain.handle('spoolman:spools', async (_e, url: string) => listSpoolmanSpools(String(url ?? '')));
 
@@ -915,16 +904,24 @@ function registerIpc(): void {
   // ---- Printer tokens in the OS keychain and the background tray indicator ----
 
   ipcMain.handle('secrets:load', async (): Promise<Record<string, PrinterSecrets>> => loadSecrets(secretsFile(), secretCodec));
-  ipcMain.handle('secrets:save', async (_e, id: string, secrets: PrinterSecrets): Promise<SecretSaveResult> =>
-    savePrinterSecret(secretsFile(), secretCodec, String(id ?? ''), secrets),
+  ipcMain.handle(
+    'secrets:save',
+    async (_e, id: string, secrets: PrinterSecrets): Promise<SecretSaveResult> =>
+      savePrinterSecret(secretsFile(), secretCodec, String(id ?? ''), secrets),
   );
   ipcMain.handle('secrets:delete', async (_e, id: string): Promise<void> => deletePrinterSecret(secretsFile(), String(id ?? '')));
-  ipcMain.handle('outcomes:list', async (): Promise<PrintOutcomeListResult> => listOutcomes(path.join(app.getPath('userData'), 'outcomes')));
-  ipcMain.handle('outcomes:save', async (_e, input: PrintOutcomeInput): Promise<PrintOutcomeSaveResult> =>
-    saveOutcome(path.join(app.getPath('userData'), 'outcomes'), input),
+  ipcMain.handle(
+    'outcomes:list',
+    async (): Promise<PrintOutcomeListResult> => listOutcomes(path.join(app.getPath('userData'), 'outcomes')),
   );
-  ipcMain.handle('outcomes:delete', async (_e, id: string): Promise<void> =>
-    deleteOutcome(path.join(app.getPath('userData'), 'outcomes'), String(id ?? '')),
+  ipcMain.handle(
+    'outcomes:save',
+    async (_e, input: PrintOutcomeInput): Promise<PrintOutcomeSaveResult> =>
+      saveOutcome(path.join(app.getPath('userData'), 'outcomes'), input),
+  );
+  ipcMain.handle(
+    'outcomes:delete',
+    async (_e, id: string): Promise<void> => deleteOutcome(path.join(app.getPath('userData'), 'outcomes'), String(id ?? '')),
   );
   ipcMain.on('tray:status', (_e, raw: unknown) => {
     if (!raw || typeof raw !== 'object') return;

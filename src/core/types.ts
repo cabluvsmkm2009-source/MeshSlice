@@ -1,16 +1,7 @@
 export type Vec3 = [number, number, number];
 
 export type InfillPattern =
-  | 'grid'
-  | 'lines'
-  | 'triangles'
-  | 'trihexagon'
-  | 'honeycomb'
-  | 'gyroid'
-  | 'cubic'
-  | 'adaptivecubic'
-  | 'concentric'
-  | 'lightning';
+  'grid' | 'lines' | 'triangles' | 'trihexagon' | 'honeycomb' | 'gyroid' | 'cubic' | 'adaptivecubic' | 'concentric' | 'lightning';
 
 /** Infill patterns in menu order, with a short note on what each one is good for. */
 export const INFILL_PATTERNS: { id: InfillPattern; label: string; hint: string }[] = [
@@ -19,11 +10,23 @@ export const INFILL_PATTERNS: { id: InfillPattern; label: string; hint: string }
   { id: 'triangles', label: 'Triangles', hint: 'Three line directions. Good shear and side-load resistance for flat parts.' },
   { id: 'trihexagon', label: 'Tri-hexagon', hint: 'Hexagons with triangles. Good shear and side-load resistance for flat parts.' },
   { id: 'honeycomb', label: 'Honeycomb', hint: 'Very rigid and impact resistant, but slower and uses more material.' },
-  { id: 'gyroid', label: 'Gyroid', hint: 'Wavy lines that change angle and wave each layer (a 2D approximation of gyroid). Nearly equal strength in every direction.' },
-  { id: 'cubic', label: 'Cubic', hint: 'Square grid that shifts each layer (a 2D approximation of cubic). Strong support in all three axes.' },
+  {
+    id: 'gyroid',
+    label: 'Gyroid',
+    hint: 'Wavy lines that change angle and wave each layer (a 2D approximation of gyroid). Nearly equal strength in every direction.',
+  },
+  {
+    id: 'cubic',
+    label: 'Cubic',
+    hint: 'Square grid that shifts each layer (a 2D approximation of cubic). Strong support in all three axes.',
+  },
   { id: 'adaptivecubic', label: 'Adaptive cubic', hint: 'Dense near the walls and sparse in the center. Good for large parts.' },
   { id: 'concentric', label: 'Concentric', hint: 'Nested outlines. A usual choice for flexible parts such as TPU.' },
-  { id: 'lightning', label: 'Lightning', hint: 'Sparse short branches. Fastest and uses the least filament, but adds almost no strength and does not support top surfaces.' },
+  {
+    id: 'lightning',
+    label: 'Lightning',
+    hint: 'Sparse short branches. Fastest and uses the least filament, but adds almost no strength and does not support top surfaces.',
+  },
 ];
 
 export const INFILL_PATTERN_IDS: readonly InfillPattern[] = INFILL_PATTERNS.map((p) => p.id);
@@ -252,13 +255,7 @@ export interface ObjectSettings {
   infillPattern: InfillPattern;
 }
 
-export const OBJECT_SETTING_KEYS: (keyof ObjectSettings)[] = [
-  'perimeters',
-  'topLayers',
-  'bottomLayers',
-  'infillDensity',
-  'infillPattern',
-];
+export const OBJECT_SETTING_KEYS: (keyof ObjectSettings)[] = ['perimeters', 'topLayers', 'bottomLayers', 'infillDensity', 'infillPattern'];
 
 /** One height band of Variable layer height: heights above the bed (mm) and the layer height in that band. */
 export interface LayerHeightBand {

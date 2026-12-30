@@ -15,12 +15,7 @@ import type { CompareResult } from '../core/compare';
 import type { GcodeFileCompare } from '../core/gcodeFile';
 import type { ResinManifest, ResinStats } from '../core/resin';
 import type { CadOperation } from '../core/cad';
-import type {
-  AssemblyJoint,
-  Configuration,
-  GenerativeOptions,
-  JointKind,
-} from '../core/engineering';
+import type { AssemblyJoint, Configuration, GenerativeOptions, JointKind } from '../core/engineering';
 import type { JointStyle } from '../core/split';
 import type { ThreeMfImport } from '../core/threemf';
 import type { ParsedGcode } from '../core/parseGcode';
@@ -783,13 +778,7 @@ export interface AppState {
   /** Paint or erase triangles on an object (9 local-space numbers each). One stroke is one undo step. */
   paintTriangles: (id: string, tris: ArrayLike<number>, color: string, erase?: boolean, stroke?: number | string) => void;
   /** Paint or erase support enforcer or blocker paint on triangles (9 local-space numbers each). One stroke is one undo step. */
-  paintSupportTriangles: (
-    id: string,
-    tris: ArrayLike<number>,
-    mode: SupportPaintMode,
-    erase?: boolean,
-    stroke?: number | string,
-  ) => void;
+  paintSupportTriangles: (id: string, tris: ArrayLike<number>, mode: SupportPaintMode, erase?: boolean, stroke?: number | string) => void;
   /** Remove all paint and support paint from an object. */
   clearPaint: (id: string) => void;
   extrudeSketch: (height: number) => void;
@@ -904,4 +893,3 @@ export interface AppState {
   toggleFeature: (f: Feature) => void;
   setShowGhost: (v: boolean) => void;
 }
-

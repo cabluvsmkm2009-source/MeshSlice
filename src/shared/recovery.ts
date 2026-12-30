@@ -28,8 +28,7 @@ export function parseRecoveryText(text: string): RecoveryInfo | null {
     if (!raw || typeof raw !== 'object' || raw.format !== FORMAT || typeof raw.project !== 'string') return null;
     const inner = JSON.parse(raw.project) as Record<string, unknown>;
     if (!inner || inner.format !== 'meshslice-project' || !Array.isArray(inner.objects)) return null;
-    const savedAt =
-      typeof raw.savedAt === 'string' ? raw.savedAt : typeof inner.savedAt === 'string' ? inner.savedAt : '';
+    const savedAt = typeof raw.savedAt === 'string' ? raw.savedAt : typeof inner.savedAt === 'string' ? inner.savedAt : '';
     // Count objects on every plate, not only the active one.
     let objectCount = inner.objects.length;
     if (Array.isArray(inner.plates)) {

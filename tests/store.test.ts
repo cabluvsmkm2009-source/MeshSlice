@@ -211,7 +211,13 @@ describe('presets, flavors and persistence state', () => {
     for (const id of ['bambu-x1-carbon', 'voron-0', 'bambu-h3c', 'elegoo-orangestorm-giga', 'flsun-v400-round-bed']) {
       s().applyPrinterPreset(id);
     }
-    expect(s().recentPrinterPresets).toEqual(['flsun-v400-round-bed', 'elegoo-orangestorm-giga', 'bambu-h3c', 'voron-0', 'bambu-x1-carbon']);
+    expect(s().recentPrinterPresets).toEqual([
+      'flsun-v400-round-bed',
+      'elegoo-orangestorm-giga',
+      'bambu-h3c',
+      'voron-0',
+      'bambu-x1-carbon',
+    ]);
     // Custom and unknown ids add nothing.
     s().applyPrinterPreset('');
     s().applyPrinterPreset('no-such-printer');
@@ -468,12 +474,14 @@ describe('slice checks', () => {
     s().addShape('box');
     const obj = s().objects[0];
     // Push the x = +5, y = +5 edge into the cube, so two side faces cross.
-    const folded = getKernel().Manifold.cube([10, 10, 10], true).warp((v) => {
-      if (v[0] > 4 && v[1] > 4) {
-        v[0] = -2;
-        v[1] = -2;
-      }
-    });
+    const folded = getKernel()
+      .Manifold.cube([10, 10, 10], true)
+      .warp((v) => {
+        if (v[0] > 4 && v[1] > 4) {
+          v[0] = -2;
+          v[1] = -2;
+        }
+      });
     useStore.setState({
       objects: [{ ...obj, manifold: folded, position: [110, 110, 10], rotation: [0, 0, 0], scale: [1, 1, 1] }],
       selectedId: obj.id,

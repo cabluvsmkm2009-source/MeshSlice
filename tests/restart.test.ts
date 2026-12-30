@@ -7,15 +7,53 @@ import { isOtherFile } from '../src/core/machineMatch';
 import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 import type { PrintJob, QueueJob } from '../src/shared/print';
 
-const printer: PrinterConfig = { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: 'k', model: 'Test 1', spoolId: 's1', autoClear: 'file' };
+const printer: PrinterConfig = {
+  id: 'p1',
+  name: 'One',
+  kind: 'octoprint',
+  url: 'http://one',
+  apiKey: 'k',
+  model: 'Test 1',
+  spoolId: 's1',
+  autoClear: 'file',
+};
 const status = (state: PrinterStatus['state'], progress: number, fileName: string): PrinterStatus => ({
-  state, stateText: state, fileName, progress, layer: null, layers: null, nozzleTemp: 200, nozzleTarget: 200, bedTemp: 60, bedTarget: 0, timeElapsed: null, timeRemaining: null,
+  state,
+  stateText: state,
+  fileName,
+  progress,
+  layer: null,
+  layers: null,
+  nozzleTemp: 200,
+  nozzleTarget: 200,
+  bedTemp: 60,
+  bedTarget: 0,
+  timeElapsed: null,
+  timeRemaining: null,
 });
 const restored: PrintJob = {
-  id: 'j1', printerId: 'p1', printerName: 'One', fileName: 'my part-plate 1.gcode', startedAt: Date.now() - 60_000, endedAt: null,
-  state: 'printing', grams: 20, cost: null, localSpoolId: 's1', restored: true,
+  id: 'j1',
+  printerId: 'p1',
+  printerName: 'One',
+  fileName: 'my part-plate 1.gcode',
+  startedAt: Date.now() - 60_000,
+  endedAt: null,
+  state: 'printing',
+  grams: 20,
+  cost: null,
+  localSpoolId: 's1',
+  restored: true,
 };
-const queued: QueueJob = { id: 'q1', fileName: 'next.gcode', printerId: '', createdAt: 1, grams: 1, cost: null, fileId: 'f1', madeFor: 'Test 1' };
+const queued: QueueJob = {
+  id: 'q1',
+  fileName: 'next.gcode',
+  printerId: '',
+  createdAt: 1,
+  grams: 1,
+  cost: null,
+  fileId: 'f1',
+  madeFor: 'Test 1',
+};
 
 let now: PrinterStatus;
 let answer: (r: { ok: boolean; error?: string }) => void;
@@ -35,16 +73,36 @@ beforeEach(() => {
     writable: true,
   });
   useStore.setState({
-    printers: [printer], activePrinterId: 'p1', printStatus: null, printerStatuses: {}, printHistory: [restored], printQueue: [], sendingJob: null,
+    printers: [printer],
+    activePrinterId: 'p1',
+    printStatus: null,
+    printerStatuses: {},
+    printHistory: [restored],
+    printQueue: [],
+    sendingJob: null,
     spools: [{ id: 's1', name: 'PLA', material: 'PLA', color: '#fff', totalGrams: 1000, remainingGrams: 1000 }],
-    autoDispatch: true, bedClear: {}, clearing: {}, notice: null, printAlerts: {},
+    autoDispatch: true,
+    bedClear: {},
+    clearing: {},
+    notice: null,
+    printAlerts: {},
   } as never);
 });
 
 afterAll(() => {
   // A sent job starts the polling timer, which must not run on into other test files.
   stopPrintTimer();
-  useStore.setState({ printers: [], printHistory: [], printQueue: [], spools: [], autoDispatch: false, printerStatuses: {}, printStatus: null, bedClear: {}, notice: null } as never);
+  useStore.setState({
+    printers: [],
+    printHistory: [],
+    printQueue: [],
+    spools: [],
+    autoDispatch: false,
+    printerStatuses: {},
+    printStatus: null,
+    bedClear: {},
+    notice: null,
+  } as never);
   delete (globalThis as { window?: unknown }).window;
 });
 
@@ -115,7 +173,11 @@ describe('a print that was just sent', () => {
 
   test('gets some seconds before the printer must show it', async () => {
     for (const progress of [0, 100]) {
-      useStore.setState({ printHistory: [fresh(Date.now() - 1000)], printStatus: status('printing', 0, 'x'), printerStatuses: {} } as never);
+      useStore.setState({
+        printHistory: [fresh(Date.now() - 1000)],
+        printStatus: status('printing', 0, 'x'),
+        printerStatuses: {},
+      } as never);
       now = status('idle', progress, 'my part-plate 1.gcode');
       await useStore.getState().refreshPrinterStatus();
       expect(job().state).toBe('printing');

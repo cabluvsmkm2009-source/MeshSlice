@@ -74,7 +74,8 @@ export function openScadCandidates(platform: string, env: Record<string, string 
     const pf86 = env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)';
     out.push(`${pf}\\OpenSCAD\\openscad.com`, `${pf}\\OpenSCAD\\openscad.exe`);
     out.push(`${pf86}\\OpenSCAD\\openscad.com`, `${pf86}\\OpenSCAD\\openscad.exe`);
-    if (env.LOCALAPPDATA) out.push(`${env.LOCALAPPDATA}\\Programs\\OpenSCAD\\openscad.com`, `${env.LOCALAPPDATA}\\Programs\\OpenSCAD\\openscad.exe`);
+    if (env.LOCALAPPDATA)
+      out.push(`${env.LOCALAPPDATA}\\Programs\\OpenSCAD\\openscad.com`, `${env.LOCALAPPDATA}\\Programs\\OpenSCAD\\openscad.exe`);
   } else {
     if (home) out.push(`${home}/.local/bin/openscad`);
     out.push('/usr/bin/openscad', '/usr/local/bin/openscad', '/snap/bin/openscad', '/var/lib/flatpak/exports/bin/org.openscad.OpenSCAD');
@@ -92,7 +93,10 @@ export function parseOpenScadVersion(output: string): string {
 export function openScadFailure(exitCode: number | null, output: string, timeoutSeconds: number): string {
   if (timeoutSeconds > 0) return `OpenSCAD did not finish in ${timeoutSeconds} second${timeoutSeconds === 1 ? '' : 's'}.`;
   // OpenSCAD prints cache statistics on every run. Keep the lines that tell what went wrong.
-  const lines = output.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = output
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   const useful = lines.filter((l) => /^(ERROR|WARNING):|not a 3D object|^Current top level object|Can't parse file/i.test(l));
   const text = (useful.length ? useful.join('\n') : lines.join('\n')).slice(-900);
   const head = `OpenSCAD failed (exit ${exitCode ?? '?'}).`;

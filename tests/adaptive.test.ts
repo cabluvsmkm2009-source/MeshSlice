@@ -2,14 +2,7 @@ import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import Module, { type Manifold } from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
-import {
-  adaptiveLayerPlan,
-  faceSlopeStrength,
-  layerHeights,
-  planLayers,
-  slice,
-  slopeProfile,
-} from '../src/core/slicer';
+import { adaptiveLayerPlan, faceSlopeStrength, layerHeights, planLayers, slice, slopeProfile } from '../src/core/slicer';
 import { deserializeProject, sanitizeSettings, serializeProject } from '../src/core/project';
 import { DEFAULT_SETTINGS, type PrintSettings } from '../src/core/types';
 import { useStore } from '../src/renderer/store';
@@ -315,9 +308,7 @@ describe('adaptive layer settings', () => {
     const bad = sanitizeSettings({ adaptiveLayers: 'yes', minLayerHeight: 'thin' });
     expect(bad.adaptiveLayers).toBe(false);
     expect(bad.minLayerHeight).toBe(DEFAULT_SETTINGS.minLayerHeight);
-    const back = deserializeProject(
-      serializeProject([], { ...DEFAULT_SETTINGS, adaptiveLayers: true, minLayerHeight: 0.12 }),
-    );
+    const back = deserializeProject(serializeProject([], { ...DEFAULT_SETTINGS, adaptiveLayers: true, minLayerHeight: 0.12 }));
     expect(back.settings.adaptiveLayers).toBe(true);
     expect(back.settings.minLayerHeight).toBe(0.12);
     // A minimum above the layer height is lowered to the layer height.

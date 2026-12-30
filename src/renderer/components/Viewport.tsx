@@ -58,10 +58,8 @@ export function Viewport() {
       onMeasurePoint: (point) => useStore.getState().addMeasurePoint(point),
       onSketchPoint: (point) => useStore.getState().addSketchPoint(point),
       onPaint: (id, tris, color, erase, stroke) => useStore.getState().paintTriangles(id, tris, color, erase, stroke),
-      onSupportPaint: (id, tris, mode, erase, stroke) =>
-        useStore.getState().paintSupportTriangles(id, tris, mode, erase, stroke),
-      onFeaturePaint: (id, tris, feature, erase, stroke) =>
-        useStore.getState().paintFeatureTriangles(id, tris, feature, erase, stroke),
+      onSupportPaint: (id, tris, mode, erase, stroke) => useStore.getState().paintSupportTriangles(id, tris, mode, erase, stroke),
+      onFeaturePaint: (id, tris, feature, erase, stroke) => useStore.getState().paintFeatureTriangles(id, tris, feature, erase, stroke),
       onErasePaint: (id, tris, stroke) => useStore.getState().erasePaintTriangles(id, tris, stroke),
       onDirectPick: (id, faceIndex, point, preferEdge, additive) =>
         useStore.getState().pickDirect(id, faceIndex, point, preferEdge, additive),
@@ -99,7 +97,8 @@ export function Viewport() {
     <div className="viewport" ref={ref}>
       {failed && (
         <p className="viewport-failed" role="alert">
-          This computer cannot show the 3D view. Update the graphics driver, then start MeshSlice Studio again. Slicing, the queue and your printers still work.
+          This computer cannot show the 3D view. Update the graphics driver, then start MeshSlice Studio again. Slicing, the queue and your
+          printers still work.
         </p>
       )}
     </div>

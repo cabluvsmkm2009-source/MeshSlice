@@ -133,8 +133,7 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                           <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, st.progress))}%` }} />
                         </div>
                         <div className="muted small">
-                          {st.progress.toFixed(0)} % · Nozzle{' '}
-                          {st.nozzleTemp !== null ? `${Math.round(st.nozzleTemp)} °C` : '—'} · Bed{' '}
+                          {st.progress.toFixed(0)} % · Nozzle {st.nozzleTemp !== null ? `${Math.round(st.nozzleTemp)} °C` : '—'} · Bed{' '}
                           {st.bedTemp !== null ? `${Math.round(st.bedTemp)} °C` : '—'}
                         </div>
                       </>
@@ -144,7 +143,9 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                     <FailureNoteBox printerId={p.id} />
                     {clearing[p.id] && (
                       <div className="muted small">
-                        {clearing[p.id].phase === 'cooling' ? 'Waiting for the bed to cool down before it clears itself.' : 'Clearing the bed.'}
+                        {clearing[p.id].phase === 'cooling'
+                          ? 'Waiting for the bed to cool down before it clears itself.'
+                          : 'Clearing the bed.'}
                       </div>
                     )}
                     {spoolLine(p) && <div className="muted small">{spoolLine(p)}</div>}
@@ -210,9 +211,9 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
               )}
             </div>
             <p className="muted small">
-              Queue jobs wait in the local print library. Auto-start sends a job only when its target printer (or any
-              printer of the right model, when no target is picked) is idle and you clicked Bed is clear on that printer.
-              Each click allows one job. A printer with automatic bed clearing confirms its own bed after a finished print.
+              Queue jobs wait in the local print library. Auto-start sends a job only when its target printer (or any printer of the right
+              model, when no target is picked) is idle and you clicked Bed is clear on that printer. Each click allows one job. A printer
+              with automatic bed clearing confirms its own bed after a finished print.
             </p>
             <div className="print-actions">
               <select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -227,8 +228,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                 Add current plate ({projectName.replace(/\.meshslice$/i, '')}-{activePlateName})
               </button>
               <label className="small">
-                <input type="checkbox" checked={autoDispatch} onChange={(e) => setAutoDispatch(e.target.checked)} /> Start
-                queued jobs when a printer is idle and its bed is confirmed clear
+                <input type="checkbox" checked={autoDispatch} onChange={(e) => setAutoDispatch(e.target.checked)} /> Start queued jobs when
+                a printer is idle and its bed is confirmed clear
               </label>
             </div>
             {queue.length === 0 ? (
@@ -242,7 +243,7 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                       {q.fileName}
                     </span>
                     <span className="muted small">
-                      {q.printerId ? printers.find((p) => p.id === q.printerId)?.name ?? 'Missing printer' : 'Any idle printer'}
+                      {q.printerId ? (printers.find((p) => p.id === q.printerId)?.name ?? 'Missing printer') : 'Any idle printer'}
                     </span>
                     <span className="muted small queue-meta" title={q.error || undefined}>
                       {q.grams !== null ? `${q.grams.toFixed(1)} g` : '—'}
@@ -273,8 +274,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
               </button>
             </div>
             <p className="muted small">
-              Every G-code sent from MeshSlice Studio is saved in the app data folder. Library files stay on this
-              computer and can be sent again or used to retry a history job.
+              Every G-code sent from MeshSlice Studio is saved in the app data folder. Library files stay on this computer and can be sent
+              again or used to retry a history job.
             </p>
             {library.length === 0 ? (
               <p className="muted small">No saved G-code yet. Send or queue a sliced plate once.</p>
@@ -302,7 +303,8 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
                       disabled={queuedFileIds.has(f.id)}
                       title={queuedFileIds.has(f.id) ? 'Remove the queued job before deleting this file.' : undefined}
                       onClick={() => {
-                        if (!window.confirm(`Delete "${f.name}" from the print library? History retry for this file will stop working.`)) return;
+                        if (!window.confirm(`Delete "${f.name}" from the print library? History retry for this file will stop working.`))
+                          return;
                         void deleteLibraryFile(f.id);
                       }}
                     >
@@ -344,9 +346,7 @@ export function FarmDialog({ onClose }: { onClose: () => void }) {
             </div>
             {stats.byPrinter.length > 0 && (
               <p className="muted small">
-                {stats.byPrinter
-                  .map((p) => `${p.printerName}: ${p.completed}/${p.total} finished`)
-                  .join(' · ')}
+                {stats.byPrinter.map((p) => `${p.printerName}: ${p.completed}/${p.total} finished`).join(' · ')}
               </p>
             )}
           </div>

@@ -1,13 +1,7 @@
 // Store actions for CAD sketches, STEP/drawing export, assembly joints, configurations and generative design.
 import { defaultCadOperation, shellManifold, threadedPart, type CadOperation } from '../core/cad';
 import { faceRef, featureLabel, resolvePick, toFrame, type CadFeature, type CadPart, type FaceRef, type FeatureOf } from '../core/cadPart';
-import {
-  applyConfiguration,
-  captureConfiguration,
-  drawingSvg,
-  generativeLighten,
-  solveAssemblyJoints,
-} from '../core/engineering';
+import { applyConfiguration, captureConfiguration, drawingSvg, generativeLighten, solveAssemblyJoints } from '../core/engineering';
 import { manifoldsToStep } from '../core/step-export';
 import { emptySketch, nextId, rectangleSketch, type Pt2 } from '../core/sketch';
 import { cadIsCurrent, exactStepItem, faceOutline, partMeshOf, pickedEdges, pickedFace, solidFromPart, withPart } from './cad-objects';
@@ -23,7 +17,9 @@ function cloneData<T>(value: T): T {
 type SketchStep = FeatureOf<'solid'>;
 const stepId = () => nextId('f');
 
-export function createCadActions(c: StoreApi): Pick<
+export function createCadActions(
+  c: StoreApi,
+): Pick<
   AppState,
   | 'openSketch'
   | 'setDraft'
@@ -67,9 +63,7 @@ export function createCadActions(c: StoreApi): Pick<
     const st = get();
     const obj = st.objects.find((o) => o.id === st.selectedId);
     if (obj && cadIsCurrent(obj)) return obj;
-    const text = obj?.cad
-      ? 'This model was changed with another tool. Restore its CAD shape first.'
-      : 'Select a CAD part first.';
+    const text = obj?.cad ? 'This model was changed with another tool. Restore its CAD shape first.' : 'Select a CAD part first.';
     set({ notice: { kind: 'error', text } });
     return null;
   };
@@ -82,7 +76,8 @@ export function createCadActions(c: StoreApi): Pick<
   /** The change that is being built now. A newer change starts from it and takes its place. */
   let pending: { objectId: string; from: CadPart; features: CadFeature[]; run: number } | null = null;
   let runs = 0;
-  const latest = (o: SceneObject): CadFeature[] => (pending?.objectId === o.id && pending.from === o.cad ? pending.features : o.cad!.features);
+  const latest = (o: SceneObject): CadFeature[] =>
+    pending?.objectId === o.id && pending.from === o.cad ? pending.features : o.cad!.features;
 
   /** Build a changed history and put the new shape in place. The model stays as it is when the build fails. */
   const rebuild = async (obj: SceneObject, features: CadFeature[], done: string | null, key = ''): Promise<boolean> => {
@@ -127,7 +122,13 @@ export function createCadActions(c: StoreApi): Pick<
       if (target === 'new') {
         const base = st.cadOp.kind === 'revolve' ? 'XZ' : 'XY';
         const step: SketchStep = { id: stepId(), kind: 'solid', sketch: st.sketch, op: st.cadOp, plane: { base, offset: 0 }, mode: 'add' };
-        set({ cadDraft: { objectId: null, step, edit: false, backdrop: [] }, cadError: null, notice: null, tool: null, directSelection: null });
+        set({
+          cadDraft: { objectId: null, step, edit: false, backdrop: [] },
+          cadError: null,
+          notice: null,
+          tool: null,
+          directSelection: null,
+        });
         return;
       }
       const obj = currentPart();
@@ -145,7 +146,13 @@ export function createCadActions(c: StoreApi): Pick<
             plane: { on: faceRef(picked.face) },
             mode: 'cut',
           };
-          set({ cadDraft: { objectId: obj.id, step, edit: false, backdrop: faceOutline(mesh, picked.face) }, cadError: null, notice: null, tool: null, directSelection: null });
+          set({
+            cadDraft: { objectId: obj.id, step, edit: false, backdrop: faceOutline(mesh, picked.face) },
+            cadError: null,
+            notice: null,
+            tool: null,
+            directSelection: null,
+          });
           return;
         }
         const features = obj.cad!.features;
@@ -156,10 +163,21 @@ export function createCadActions(c: StoreApi): Pick<
         let backdrop: Pt2[][] = [];
         if ('on' in step.plane) {
           const before = await window.api.buildCad(features.slice(0, at));
-          const face = before.ok ? resolvePick(step.plane.on, before.mesh.faces.filter((f) => f.face === (step.plane as { on: FaceRef }).on.face)) : undefined;
+          const face = before.ok
+            ? resolvePick(
+                step.plane.on,
+                before.mesh.faces.filter((f) => f.face === (step.plane as { on: FaceRef }).on.face),
+              )
+            : undefined;
           if (before.ok && face?.frame) backdrop = faceOutline(before.mesh, face);
         }
-        set({ cadDraft: { objectId: obj.id, step: cloneData(step), edit: true, backdrop }, cadError: null, notice: null, tool: null, directSelection: null });
+        set({
+          cadDraft: { objectId: obj.id, step: cloneData(step), edit: true, backdrop },
+          cadError: null,
+          notice: null,
+          tool: null,
+          directSelection: null,
+        });
       } catch (err) {
         fail(err, 'The sketch could not be opened.');
       }
@@ -189,7 +207,8 @@ export function createCadActions(c: StoreApi): Pick<
         }
         const list = obj.cad.features;
         const features = draft.edit ? list.map((f) => (f.id === draft.step.id ? draft.step : f)) : [...list, draft.step];
-        if (await rebuild(obj, features, draft.edit ? 'Updated the part from its sketch.' : 'Added the sketch step.')) set({ cadDraft: null });
+        if (await rebuild(obj, features, draft.edit ? 'Updated the part from its sketch.' : 'Added the sketch step.'))
+          set({ cadDraft: null });
         return;
       }
       set({ cadBusy: true, cadError: null });
@@ -352,7 +371,12 @@ export function createCadActions(c: StoreApi): Pick<
           text = res.text;
         }
         const saved = await window.api.saveBinary(exportName(pick.chosen, 'step'), text, 'step');
-        const note = flat === 0 ? ' with true curves' : flat === exact.length ? ' with flat faces' : `. ${flat} of ${exact.length} models have flat faces, because they are not CAD parts`;
+        const note =
+          flat === 0
+            ? ' with true curves'
+            : flat === exact.length
+              ? ' with flat faces'
+              : `. ${flat} of ${exact.length} models have flat faces, because they are not CAD parts`;
         if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}${note}` } });
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : 'STEP export failed.' } });
@@ -399,7 +423,13 @@ export function createCadActions(c: StoreApi): Pick<
         b,
         value: Number.isFinite(value) ? value : 0,
         ...(kind === 'fixed'
-          ? { offset: [ob.position[0] - oa.position[0], ob.position[1] - oa.position[1], ob.position[2] - oa.position[2]] as [number, number, number] }
+          ? {
+              offset: [ob.position[0] - oa.position[0], ob.position[1] - oa.position[1], ob.position[2] - oa.position[2]] as [
+                number,
+                number,
+                number,
+              ],
+            }
           : {}),
       };
       set(applyJointPose(st, [...st.joints, joint], `Added a ${kind} joint.`));
@@ -423,11 +453,7 @@ export function createCadActions(c: StoreApi): Pick<
     captureConfig: (name) => {
       const st = get();
       const clean = name.trim() || `Config ${st.configurations.length + 1}`;
-      const config = captureConfiguration(
-        `cfg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-        clean,
-        st.objects,
-      );
+      const config = captureConfiguration(`cfg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, clean, st.objects);
       set((cur) => ({
         ...hist(cur),
         configurations: [...cur.configurations, config],
@@ -489,4 +515,3 @@ export function createCadActions(c: StoreApi): Pick<
     },
   };
 }
-

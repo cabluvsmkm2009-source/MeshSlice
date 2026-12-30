@@ -49,4 +49,3 @@ export function createOutcomeActions(c: StoreApi): Pick<AppState, 'loadPrintOutc
     },
   };
 }
-

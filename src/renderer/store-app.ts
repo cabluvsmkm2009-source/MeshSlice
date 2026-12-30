@@ -1,12 +1,6 @@
 // Store actions for OpenSCAD, updates, slicer downloads and profile import.
-import {
-  FLAVOR_END_GCODE,
-  FLAVOR_START_GCODE,
-  type PrintSettings,
-} from '../core/types';
-import type {
-  ExternalSlicer,
-} from '../shared/api';
+import { FLAVOR_END_GCODE, FLAVOR_START_GCODE, type PrintSettings } from '../core/types';
+import type { ExternalSlicer } from '../shared/api';
 import { SLICER_NAMES } from '../shared/slicer';
 import { parseProfileFile } from '../core/profile';
 import { isStockEndGcode, isStockStartGcode } from '../core/presets';
@@ -14,7 +8,25 @@ import { type AppState } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' | 'setOpenScadParams' | 'detectOpenScad' | 'findOpenScad' | 'setUpdateFeedUrl' | 'setUpdateAutoCheck' | 'checkForUpdate' | 'downloadUpdate' | 'installDownloadedUpdate' | 'dismissUpdatePrompt' | 'detectSlicers' | 'loadSlicerDownloads' | 'downloadSlicer' | 'importSettingsProfile'> {
+export function createAppActions(
+  c: StoreApi,
+): Pick<
+  AppState,
+  | 'setOpenScadPath'
+  | 'setOpenScadParams'
+  | 'detectOpenScad'
+  | 'findOpenScad'
+  | 'setUpdateFeedUrl'
+  | 'setUpdateAutoCheck'
+  | 'checkForUpdate'
+  | 'downloadUpdate'
+  | 'installDownloadedUpdate'
+  | 'dismissUpdatePrompt'
+  | 'detectSlicers'
+  | 'loadSlicerDownloads'
+  | 'downloadSlicer'
+  | 'importSettingsProfile'
+> {
   const { set, get, hist } = c;
   return {
     setOpenScadPath: (openScadPath) => set({ openScadPath, openScadVersion: '', openScadChecked: false }),
@@ -139,9 +151,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
       try {
         // Installing closes MeshSlice Studio: ask first when the plate has unsaved changes.
         if (get().dirty) {
-          const ok = await window.api.confirmDiscard(
-            'Close MeshSlice Studio and install the update? The unsaved changes will be lost.',
-          );
+          const ok = await window.api.confirmDiscard('Close MeshSlice Studio and install the update? The unsaved changes will be lost.');
           if (!ok) return;
         }
         const res = await window.api.updateInstall();
@@ -197,9 +207,7 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
         set((st) => {
           const wantPath = st.settings.engine !== 'builtin' && !st.settings.externalPath;
           const match = wantPath ? detectedSlicers.find((d) => d.engine === st.settings.engine) : undefined;
-          return match
-            ? { detectedSlicers, settings: { ...st.settings, externalPath: match.path } }
-            : { detectedSlicers };
+          return match ? { detectedSlicers, settings: { ...st.settings, externalPath: match.path } } : { detectedSlicers };
         });
       } catch {
         // Detection is optional here; "Find installed app" still works.
@@ -278,6 +286,6 @@ export function createAppActions(c: StoreApi): Pick<AppState, 'setOpenScadPath' 
       } catch (err) {
         set({ notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) } });
       }
-    }
+    },
   };
 }

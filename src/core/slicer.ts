@@ -58,11 +58,7 @@ export interface SliceObject {
  * Map support paint to layer regions. A painted triangle forces (or blocks) support below the
  * layer that holds its highest point: the projected XY area needs support on the layers under it.
  */
-function buildSupportModifiers(
-  objs: SliceObject[],
-  tops: number[],
-  totalLayers: number,
-): SupportModifiers | null {
+function buildSupportModifiers(objs: SliceObject[], tops: number[], totalLayers: number): SupportModifiers | null {
   if (totalLayers <= 0) return null;
   const enforcePolys: [number, number][][][] = Array.from({ length: totalLayers }, () => []);
   const blockPolys: [number, number][][][] = Array.from({ length: totalLayers }, () => []);
@@ -96,9 +92,18 @@ function buildSupportModifiers(
         if (!Number.isFinite(area2) || Math.abs(area2) < 1e-6) continue;
         // A face that spans several layers counts on every layer it covers, so sloped faces
         // get support wherever there is air beside or under them.
-        const poly: [number, number][] = area2 > 0
-          ? [[ax, ay], [bx, by], [cx, cy]]
-          : [[ax, ay], [cx, cy], [bx, by]];
+        const poly: [number, number][] =
+          area2 > 0
+            ? [
+                [ax, ay],
+                [bx, by],
+                [cx, cy],
+              ]
+            : [
+                [ax, ay],
+                [cx, cy],
+                [bx, by],
+              ];
         const lo = layerOf(Math.min(az, bz, cz));
         const hi = layerOf(Math.max(az, bz, cz));
         for (let li = lo; li <= hi; li++) {
@@ -431,15 +436,7 @@ export function findPrimeTower(s: PrintSettings, bboxes: { min: number[]; max: n
         : 0;
   const gap = 2 + adhesion;
   const free = (x0: number, y0: number) =>
-    bboxes.every(
-      (b) =>
-        !(
-          x0 < b.max[0] + gap &&
-          x0 + size > b.min[0] - gap &&
-          y0 < b.max[1] + gap &&
-          y0 + size > b.min[1] - gap
-        ),
-    );
+    bboxes.every((b) => !(x0 < b.max[0] + gap && x0 + size > b.min[0] - gap && y0 < b.max[1] + gap && y0 + size > b.min[1] - gap));
   // Try positions from the back-right corner toward the front-left, in small steps.
   for (let x0 = s.bedX - margin - size; x0 >= margin - 1e-9; x0 -= 4) {
     for (let y0 = s.bedY - margin - size; y0 >= margin - 1e-9; y0 -= 4) {
@@ -610,11 +607,11 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
     }
     return new PaintSurface(o.paint);
   });
-  const seamSurfaces = objs.map((o) =>
-    new PaintSurface(o.seamPaint && o.seamPaint.length ? [{ color: '#000000', positions: o.seamPaint }] : undefined),
+  const seamSurfaces = objs.map(
+    (o) => new PaintSurface(o.seamPaint && o.seamPaint.length ? [{ color: '#000000', positions: o.seamPaint }] : undefined),
   );
-  const fuzzySurfaces = objs.map((o) =>
-    new PaintSurface(o.fuzzyPaint && o.fuzzyPaint.length ? [{ color: '#000000', positions: o.fuzzyPaint }] : undefined),
+  const fuzzySurfaces = objs.map(
+    (o) => new PaintSurface(o.fuzzyPaint && o.fuzzyPaint.length ? [{ color: '#000000', positions: o.fuzzyPaint }] : undefined),
   );
   const toolCount = Math.max(1, toolColors.length);
 
@@ -713,14 +710,7 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   // -------------------------------------------------------------------------
   const varyingLayers = heights.some((h, li) => li > 0 && Math.abs(h - Math.max(0.02, s.layerHeight)) > 1e-6);
   const supportMods = s.support ? buildSupportModifiers(objs, tops, totalLayers) : null;
-  const { supportRegions, interfaceFlags } = planSupports(
-    modelCs,
-    totalLayers,
-    s,
-    heights,
-    varyingLayers,
-    supportMods ?? undefined,
-  );
+  const { supportRegions, interfaceFlags } = planSupports(modelCs, totalLayers, s, heights, varyingLayers, supportMods ?? undefined);
   if (supportMods) {
     for (const list of [supportMods.enforce, supportMods.block]) {
       for (const cs of list) if (cs) cs.delete();
@@ -892,8 +882,11 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   w.comment(`perimeters=${s.perimeters} top_layers=${s.topLayers} bottom_layers=${s.bottomLayers} wall_order=${s.wallOrder}`);
   w.comment(`infill_density=${s.infillDensity}% infill_pattern=${s.infillPattern} gap_fill=${s.gapFill}`);
   w.comment(`support=${s.support} adhesion=${s.adhesion}`);
-  if (s.support) w.comment(`support_style=${s.supportStyle} interface_pattern=${s.supportInterfacePattern} placement=${s.supportPlacement}`);
-  w.comment(`wall_generator=${s.wallGenerator} precise_walls=${s.preciseWalls} scarf_seam=${s.scarfSeam}${s.scarfSeam ? ` scarf_length=${s.scarfLength}` : ''}`);
+  if (s.support)
+    w.comment(`support_style=${s.supportStyle} interface_pattern=${s.supportInterfacePattern} placement=${s.supportPlacement}`);
+  w.comment(
+    `wall_generator=${s.wallGenerator} precise_walls=${s.preciseWalls} scarf_seam=${s.scarfSeam}${s.scarfSeam ? ` scarf_length=${s.scarfLength}` : ''}`,
+  );
   if (raftOn) w.comment(`raft=1 layers=${raftLayers} expansion=${s.raftExpansion}`);
   if (seq) w.comment(`print_sequence=by-object objects=${objs.length}`);
   if (s.layerTempStep && s.layerTempStepHeight > 0) {
@@ -907,7 +900,9 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   if (toolCount > 1) {
     w.comment(`tools=${toolCount} (one per color)`);
     for (let ti = 0; ti < toolColors.length; ti++) {
-      w.comment(`tool T${ti} color=${toolColors[ti]} temp=${Math.round(s.extruderTemps[ti] ?? s.nozzleTemp)} flow=${s.extruderFlows[ti] ?? s.flow} retract=${s.extruderRetractions[ti] ?? s.retractLength}`);
+      w.comment(
+        `tool T${ti} color=${toolColors[ti]} temp=${Math.round(s.extruderTemps[ti] ?? s.nozzleTemp)} flow=${s.extruderFlows[ti] ?? s.flow} retract=${s.extruderRetractions[ti] ?? s.retractLength}`,
+      );
     }
     if (s.purgeLength > 0 || s.oozeControl) w.comment(`tool_change purge=${s.purgeLength} ooze_control=${s.oozeControl ? 1 : 0}`);
   }
@@ -963,7 +958,12 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
       // ---- Adhesion: skirt (first layer only), around the whole plate or one sequential object. ----
       const firstAdhesion = seq ? only !== null && li === firstPrinted[only] : li === 0;
       if (firstAdhesion && s.adhesion === 'skirt' && s.skirtLoops > 0) {
-        const base = seq && only !== null ? (slices[only][li] ? cloneSection(slices[only][li] as CrossSection) : null) : unionAll(slices.map((arr) => arr[0]));
+        const base =
+          seq && only !== null
+            ? slices[only][li]
+              ? cloneSection(slices[only][li] as CrossSection)
+              : null
+            : unionAll(slices.map((arr) => arr[0]));
         if (base) {
           addSkirtPaths(buckets, base, s, lw, alignedSeam);
           base.delete();
@@ -975,9 +975,12 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
         // Merge all parts and bed supports into one footprint. Nearby or
         // overlapping parts then share one set of loops: no brim inside a part
         // and no doubled loops where two brims meet.
-        const footprint = seq && only !== null
-          ? (slices[only][li] ? cloneSection(slices[only][li] as CrossSection) : null)
-          : unionAll([...slices.map((arr) => arr[0]), supportRegions[0] ?? null]);
+        const footprint =
+          seq && only !== null
+            ? slices[only][li]
+              ? cloneSection(slices[only][li] as CrossSection)
+              : null
+            : unionAll([...slices.map((arr) => arr[0]), supportRegions[0] ?? null]);
         if (footprint) {
           addBrimPaths(buckets, footprint, s, lw, alignedSeam);
           footprint.delete();
@@ -998,127 +1001,130 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
         if (only !== null && oi !== only) continue;
         const cs = slices[oi][li];
         if (!cs) continue;
-      // Per-object settings; fields without an override use the plate settings.
-      const ov = objs[oi].settings ?? {};
-      // Model-relative Z (raft layers are below the model).
-      const modelZ = zTop - h / 2 - raftZ;
-      // A height range modifier beats the object settings; they beat the plate settings.
-      const hr = heightRangeAt(objs[oi].heightRanges, modelZ);
-      const oPerimeters = Math.max(0, Math.round(hr?.perimeters ?? ov.perimeters ?? s.perimeters));
-      const oDensity = Math.min(1, Math.max(0, (hr?.infillDensity ?? ov.infillDensity ?? s.infillDensity) / 100));
-      const oPattern = hr?.infillPattern ?? ov.infillPattern ?? s.infillPattern;
-      const band = solidBands[oi][li];
-      const bottomBand = (band & 1) !== 0;
-      const topBand = (band & 2) !== 0;
-      const open = band !== 0 ? { top: null, bottom: null } : skinAt(oi, li, cs);
-      const isSolid = band !== 0 || open.top === 'all' || open.bottom === 'all';
-      const topSkin = open.top === 'all' ? null : open.top;
-      const bottomSkin = open.bottom === 'all' ? null : open.bottom;
-      let skin: CrossSection | null = null;
-      if (!isSolid && (topSkin || bottomSkin)) {
-        // Reach one line under the walls and infill next to the surface, so the skin is anchored.
-        const both = unionAll([topSkin, bottomSkin]) as CrossSection;
-        skin = both.offset(lw, 'Miter', 2);
-        both.delete();
-      }
-      // Bridges: the part of this layer that has no model below it (not on the first layer).
-      let overAir: [number, number][][] | undefined;
-      if (li > 0 && slices[oi][li - 1]) {
-        const region: CrossSection = cs.subtract(slices[oi][li - 1] as CrossSection);
-        if (!region.isEmpty() && region.area() > lw * lw) overAir = crossSectionPolygons(region);
-        region.delete();
-      }
-      // Paint colors: side walls take the color of the painted side face at this layer; solid
-      // layers take the color of the painted top or bottom face above or below them.
-      const surface = surfaces[oi];
-      const sliceZ = Math.min(modelZ, bboxes[oi].max[2] - 0.01);
-      let paint: LayerPaint | undefined;
-      if (!surface.isEmpty || toolCount > 1) {
-        const baseColor = normalizeHex(objs[oi].color);
-        const segs = surface.sideSegments(sliceZ);
-        const topPolys = topSkin && !surface.isEmpty ? crossSectionPolygons(topSkin) : null;
-        const bottomPolys = bottomSkin && !surface.isEmpty ? crossSectionPolygons(bottomSkin) : null;
-        const upTo = sliceZ + shells[oi].top + nominalLayer;
-        const downTo = sliceZ - shells[oi].bottom - nominalLayer;
-        // A thin object can sit in both bands: its lowest layer takes the bottom color.
-        const face: 'top' | 'bottom' | null =
-          topBand && bottomBand
-            ? li === firstPrinted[oi] && li !== lastPrinted[oi]
-              ? 'bottom'
-              : 'top'
-            : topBand
-              ? 'top'
-              : bottomBand
+        // Per-object settings; fields without an override use the plate settings.
+        const ov = objs[oi].settings ?? {};
+        // Model-relative Z (raft layers are below the model).
+        const modelZ = zTop - h / 2 - raftZ;
+        // A height range modifier beats the object settings; they beat the plate settings.
+        const hr = heightRangeAt(objs[oi].heightRanges, modelZ);
+        const oPerimeters = Math.max(0, Math.round(hr?.perimeters ?? ov.perimeters ?? s.perimeters));
+        const oDensity = Math.min(1, Math.max(0, (hr?.infillDensity ?? ov.infillDensity ?? s.infillDensity) / 100));
+        const oPattern = hr?.infillPattern ?? ov.infillPattern ?? s.infillPattern;
+        const band = solidBands[oi][li];
+        const bottomBand = (band & 1) !== 0;
+        const topBand = (band & 2) !== 0;
+        const open = band !== 0 ? { top: null, bottom: null } : skinAt(oi, li, cs);
+        const isSolid = band !== 0 || open.top === 'all' || open.bottom === 'all';
+        const topSkin = open.top === 'all' ? null : open.top;
+        const bottomSkin = open.bottom === 'all' ? null : open.bottom;
+        let skin: CrossSection | null = null;
+        if (!isSolid && (topSkin || bottomSkin)) {
+          // Reach one line under the walls and infill next to the surface, so the skin is anchored.
+          const both = unionAll([topSkin, bottomSkin]) as CrossSection;
+          skin = both.offset(lw, 'Miter', 2);
+          both.delete();
+        }
+        // Bridges: the part of this layer that has no model below it (not on the first layer).
+        let overAir: [number, number][][] | undefined;
+        if (li > 0 && slices[oi][li - 1]) {
+          const region: CrossSection = cs.subtract(slices[oi][li - 1] as CrossSection);
+          if (!region.isEmpty() && region.area() > lw * lw) overAir = crossSectionPolygons(region);
+          region.delete();
+        }
+        // Paint colors: side walls take the color of the painted side face at this layer; solid
+        // layers take the color of the painted top or bottom face above or below them.
+        const surface = surfaces[oi];
+        const sliceZ = Math.min(modelZ, bboxes[oi].max[2] - 0.01);
+        let paint: LayerPaint | undefined;
+        if (!surface.isEmpty || toolCount > 1) {
+          const baseColor = normalizeHex(objs[oi].color);
+          const segs = surface.sideSegments(sliceZ);
+          const topPolys = topSkin && !surface.isEmpty ? crossSectionPolygons(topSkin) : null;
+          const bottomPolys = bottomSkin && !surface.isEmpty ? crossSectionPolygons(bottomSkin) : null;
+          const upTo = sliceZ + shells[oi].top + nominalLayer;
+          const downTo = sliceZ - shells[oi].bottom - nominalLayer;
+          // A thin object can sit in both bands: its lowest layer takes the bottom color.
+          const face: 'top' | 'bottom' | null =
+            topBand && bottomBand
+              ? li === firstPrinted[oi] && li !== lastPrinted[oi]
                 ? 'bottom'
-                : null;
-        paint = {
-          tool: (color) => toolFor(color ?? baseColor),
-          side: (x1, y1, x2, y2) => segmentColor(segs, x1, y1, x2, y2, lw * 1.5),
-          solid: (x, y) => {
-            if (!face) {
-              // Ledges and overhang undersides take the color of the face they belong to.
-              if (open.top === 'all' || (topPolys && pointInPolygons(topPolys, x, y))) {
-                return surface.topColor(x, y, sliceZ, upTo);
+                : 'top'
+              : topBand
+                ? 'top'
+                : bottomBand
+                  ? 'bottom'
+                  : null;
+          paint = {
+            tool: (color) => toolFor(color ?? baseColor),
+            side: (x1, y1, x2, y2) => segmentColor(segs, x1, y1, x2, y2, lw * 1.5),
+            solid: (x, y) => {
+              if (!face) {
+                // Ledges and overhang undersides take the color of the face they belong to.
+                if (open.top === 'all' || (topPolys && pointInPolygons(topPolys, x, y))) {
+                  return surface.topColor(x, y, sliceZ, upTo);
+                }
+                if (open.bottom === 'all' || (bottomPolys && pointInPolygons(bottomPolys, x, y))) {
+                  return surface.bottomColor(x, y, sliceZ, downTo);
+                }
+                return null;
               }
-              if (open.bottom === 'all' || (bottomPolys && pointInPolygons(bottomPolys, x, y))) {
-                return surface.bottomColor(x, y, sliceZ, downTo);
+              if (face === 'top') {
+                // A part in both bands (one or two layers) falls back to the other face when this one is plain.
+                return surface.topColor(x, y, sliceZ) ?? (bottomBand ? surface.bottomColor(x, y, sliceZ) : null);
               }
-              return null;
-            }
-            if (face === 'top') {
-              // A part in both bands (one or two layers) falls back to the other face when this one is plain.
-              return surface.topColor(x, y, sliceZ) ?? (bottomBand ? surface.bottomColor(x, y, sliceZ) : null);
-            }
-            return surface.bottomColor(x, y, sliceZ) ?? (topBand ? surface.topColor(x, y, sliceZ) : null);
-          },
-        };
-      }
-      const seamSegs = seamSurfaces[oi].isEmpty ? [] : seamSurfaces[oi].sideSegments(sliceZ);
-      const seamAnchors: [number, number][] = seamSegs.map((seg) => [(seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2]);
-      const fuzzySegs = fuzzySurfaces[oi].isEmpty ? [] : fuzzySurfaces[oi].sideSegments(sliceZ);
-      const globalFuzzy = s.fuzzySkin && s.fuzzySkinThickness > 0;
-      const paintedFuzzy = fuzzySegs.length > 0;
-      addModelLayerPaths(buckets, cs, {
-        lineIndex: li,
-        isSolid,
-        skin: skin ?? undefined,
-        lw,
-        perimeters: oPerimeters,
-        wallGenerator: s.wallGenerator,
-        preciseWalls: s.preciseWalls,
-        outerWidth: s.preciseWalls ? Math.max(0.5 * lw, Math.min(1.5 * lw, s.nozzle)) : undefined,
-        polyhole: s.polyholeCorrection ? { compensation: Math.max(0, s.polyholeCompensation) } : undefined,
-        scarf: s.scarfSeam && s.scarfLength > 0 ? { length: s.scarfLength } : undefined,
-        gapFill: s.gapFill,
-        density: oDensity,
-        infillPattern: oPattern,
-        wallSpeed,
-        outerWallSpeed: overAir ? Math.min(wallSpeed, s.overhangSpeed) : wallSpeed,
-        solidSpeed,
-        gapFillSpeed: li === 0 ? Math.min(s.firstLayerSpeed, s.gapFillSpeed) : s.gapFillSpeed,
-        infillSpeed,
-        alignedSeam,
-        paint,
-        overAir,
-        bridgeSpeed: s.bridgeSpeed,
-        // Ironing runs only on the topmost layer of the part, not on every top-shell layer.
-        topSurface: topBand && li === lastPrinted[oi],
-        monotonicTop: s.monotonicTop,
-        ironing: s.ironing ? { flow: Math.max(0, s.ironingFlow) / 100, speed: s.ironingSpeed, spacing: s.ironingSpacing } : undefined,
-        seamAnchors: seamAnchors.length ? seamAnchors : undefined,
-        fuzzy:
-          globalFuzzy || paintedFuzzy
-            ? {
-                thickness: Math.max(0.01, s.fuzzySkinThickness),
-                pointDist: Math.max(0.2, s.fuzzySkinPointDist),
-                seed: li * 131 + oi * 17,
-                ...(globalFuzzy
-                  ? {}
-                  : { painted: (x1: number, y1: number, x2: number, y2: number) => segmentColor(fuzzySegs, x1, y1, x2, y2, lw * 1.5) !== null }),
-              }
-            : undefined,
-      });
-      for (const part of [skin, topSkin, bottomSkin]) part?.delete();
+              return surface.bottomColor(x, y, sliceZ) ?? (topBand ? surface.topColor(x, y, sliceZ) : null);
+            },
+          };
+        }
+        const seamSegs = seamSurfaces[oi].isEmpty ? [] : seamSurfaces[oi].sideSegments(sliceZ);
+        const seamAnchors: [number, number][] = seamSegs.map((seg) => [(seg.ax + seg.bx) / 2, (seg.ay + seg.by) / 2]);
+        const fuzzySegs = fuzzySurfaces[oi].isEmpty ? [] : fuzzySurfaces[oi].sideSegments(sliceZ);
+        const globalFuzzy = s.fuzzySkin && s.fuzzySkinThickness > 0;
+        const paintedFuzzy = fuzzySegs.length > 0;
+        addModelLayerPaths(buckets, cs, {
+          lineIndex: li,
+          isSolid,
+          skin: skin ?? undefined,
+          lw,
+          perimeters: oPerimeters,
+          wallGenerator: s.wallGenerator,
+          preciseWalls: s.preciseWalls,
+          outerWidth: s.preciseWalls ? Math.max(0.5 * lw, Math.min(1.5 * lw, s.nozzle)) : undefined,
+          polyhole: s.polyholeCorrection ? { compensation: Math.max(0, s.polyholeCompensation) } : undefined,
+          scarf: s.scarfSeam && s.scarfLength > 0 ? { length: s.scarfLength } : undefined,
+          gapFill: s.gapFill,
+          density: oDensity,
+          infillPattern: oPattern,
+          wallSpeed,
+          outerWallSpeed: overAir ? Math.min(wallSpeed, s.overhangSpeed) : wallSpeed,
+          solidSpeed,
+          gapFillSpeed: li === 0 ? Math.min(s.firstLayerSpeed, s.gapFillSpeed) : s.gapFillSpeed,
+          infillSpeed,
+          alignedSeam,
+          paint,
+          overAir,
+          bridgeSpeed: s.bridgeSpeed,
+          // Ironing runs only on the topmost layer of the part, not on every top-shell layer.
+          topSurface: topBand && li === lastPrinted[oi],
+          monotonicTop: s.monotonicTop,
+          ironing: s.ironing ? { flow: Math.max(0, s.ironingFlow) / 100, speed: s.ironingSpeed, spacing: s.ironingSpacing } : undefined,
+          seamAnchors: seamAnchors.length ? seamAnchors : undefined,
+          fuzzy:
+            globalFuzzy || paintedFuzzy
+              ? {
+                  thickness: Math.max(0.01, s.fuzzySkinThickness),
+                  pointDist: Math.max(0.2, s.fuzzySkinPointDist),
+                  seed: li * 131 + oi * 17,
+                  ...(globalFuzzy
+                    ? {}
+                    : {
+                        painted: (x1: number, y1: number, x2: number, y2: number) =>
+                          segmentColor(fuzzySegs, x1, y1, x2, y2, lw * 1.5) !== null,
+                      }),
+                }
+              : undefined,
+        });
+        for (const part of [skin, topSkin, bottomSkin]) part?.delete();
       }
     }
 

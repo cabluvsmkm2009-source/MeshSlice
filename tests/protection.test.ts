@@ -2,12 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  deletePrinterSecret,
-  loadSecrets,
-  savePrinterSecret,
-  type SecretCodec,
-} from '../electron/secrets';
+import { deletePrinterSecret, loadSecrets, savePrinterSecret, type SecretCodec } from '../electron/secrets';
 import { printStatusDetail, trayStatusOf } from '../src/renderer/print-status';
 import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 
@@ -105,7 +100,10 @@ describe('printer secrets in the OS keychain store', () => {
     const file = await tempSecretFile();
     await fs.writeFile(file, 'not json');
     expect(await loadSecrets(file, fakeCodec())).toEqual({});
-    await fs.writeFile(file, JSON.stringify({ p1: { data: 'enc:!!!' }, p2: { data: 5 }, p3: { data: 'enc:' + Buffer.from('not json').toString('base64') } }));
+    await fs.writeFile(
+      file,
+      JSON.stringify({ p1: { data: 'enc:!!!' }, p2: { data: 5 }, p3: { data: 'enc:' + Buffer.from('not json').toString('base64') } }),
+    );
     expect(await loadSecrets(file, fakeCodec())).toEqual({});
   });
 });

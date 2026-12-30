@@ -1,7 +1,14 @@
 import { useStore } from '../../store';
 import { BED_MESH_OPTIONS, GCODE_FLAVORS, PRINT_SEQUENCES, type BedMesh, type GcodeFlavor, type PrintSequence } from '../../../core/types';
 import { TEMPLATE_PLACEHOLDERS, mergeStartTemplate, planEndTemplateUpdate } from '../../../core/gcode';
-import { flavorTemplates, hasPrinterEndGcode, hasPrinterStartGcode, isStockEndGcode, stockEndGcode, stockStartGcode } from '../../../core/presets';
+import {
+  flavorTemplates,
+  hasPrinterEndGcode,
+  hasPrinterStartGcode,
+  isStockEndGcode,
+  stockEndGcode,
+  stockStartGcode,
+} from '../../../core/presets';
 import { Check, Group, Num, Select } from './controls';
 
 export function GcodeGroup({ active }: { active: boolean }) {
@@ -24,9 +31,9 @@ export function GcodeGroup({ active }: { active: boolean }) {
       <Check label="Prime tower" value={s.primeTower} onChange={(v) => set({ primeTower: v })} />
       {s.primeTower && (
         <p className="muted small">
-          After each color change, a small tower prints first. This clears the old color from the nozzle before it prints
-          the model. It needs two or more colors. The built-in engine puts a 20 × 20 mm tower in a free corner of the
-          plate; OrcaSlicer and PrusaSlicer place and size their own.
+          After each color change, a small tower prints first. This clears the old color from the nozzle before it prints the model. It
+          needs two or more colors. The built-in engine puts a 20 × 20 mm tower in a free corner of the plate; OrcaSlicer and PrusaSlicer
+          place and size their own.
         </p>
       )}
       <Select<PrintSequence>
@@ -37,15 +44,19 @@ export function GcodeGroup({ active }: { active: boolean }) {
       />
       {s.printSequence === 'by-object' && (
         <p className="muted small">
-          Prints all layers of one object before the next, with a safe Z lift between objects. With supports, raft or two
-          or more colors (tool changes) the built-in engine keeps by-layer order and notes the fallback in the G-code
-          header. Make sure the gantry and print head clear finished objects.
+          Prints all layers of one object before the next, with a safe Z lift between objects. With supports, raft or two or more colors
+          (tool changes) the built-in engine keeps by-layer order and notes the fallback in the G-code header. Make sure the gantry and
+          print head clear finished objects.
         </p>
       )}
       <div className="band-box">
         <div className="band-head">
           <span>Per-extruder settings</span>
-          <button className="btn small" onClick={() => set({ extruderTemps: [], extruderFlows: [], extruderRetractions: [] })} title="Use the main settings for every tool">
+          <button
+            className="btn small"
+            onClick={() => set({ extruderTemps: [], extruderFlows: [], extruderRetractions: [] })}
+            title="Use the main settings for every tool"
+          >
             Reset
           </button>
         </div>
@@ -61,44 +72,58 @@ export function GcodeGroup({ active }: { active: boolean }) {
           };
           return (
             <div key={i}>
-              <Num label={`T${i} temp`} value={temp} min={0} max={400} step={5} unit="°C" onChange={(v) => put('extruderTemps', v, s.nozzleTemp)} />
-              <Num label={`T${i} flow`} value={flow} min={50} max={150} step={1} unit="%" onChange={(v) => put('extruderFlows', v, s.flow)} />
-              <Num label={`T${i} retract`} value={retract} min={0} max={10} step={0.1} unit="mm" onChange={(v) => put('extruderRetractions', v, s.retractLength)} />
+              <Num
+                label={`T${i} temp`}
+                value={temp}
+                min={0}
+                max={400}
+                step={5}
+                unit="°C"
+                onChange={(v) => put('extruderTemps', v, s.nozzleTemp)}
+              />
+              <Num
+                label={`T${i} flow`}
+                value={flow}
+                min={50}
+                max={150}
+                step={1}
+                unit="%"
+                onChange={(v) => put('extruderFlows', v, s.flow)}
+              />
+              <Num
+                label={`T${i} retract`}
+                value={retract}
+                min={0}
+                max={10}
+                step={0.1}
+                unit="mm"
+                onChange={(v) => put('extruderRetractions', v, s.retractLength)}
+              />
             </div>
           );
         })}
         <Num label="Purge length" value={s.purgeLength} min={0} max={100} step={1} unit="mm" onChange={(v) => set({ purgeLength: v })} />
         <Check label="Ooze control" value={s.oozeControl} onChange={(v) => set({ oozeControl: v })} />
         <p className="muted small">
-          Each color on the plate is one tool (T0, T1, ...). Per-extruder values override the main temp, flow and retract
-          length for that tool. Purge length adds a purge line on the prime tower after a tool change (a tower spot is
-          found when purge is above 0). Ooze control retracts and wipes the old tool before T and unretracts the new
-          tool. IDEX, IQEX and belt printers are not supported by the built-in engine.
+          Each color on the plate is one tool (T0, T1, ...). Per-extruder values override the main temp, flow and retract length for that
+          tool. Purge length adds a purge line on the prime tower after a tool change (a tower spot is found when purge is above 0). Ooze
+          control retracts and wipes the old tool before T and unretracts the new tool. IDEX, IQEX and belt printers are not supported by
+          the built-in engine.
         </p>
       </div>
-      <Select<GcodeFlavor>
-        label="Flavor"
-        value={s.flavor}
-        options={GCODE_FLAVORS}
-        onChange={(v) => setFlavor(v)}
-      />
-      <Select<BedMesh>
-        label="Bed mesh"
-        value={s.bedMesh}
-        options={BED_MESH_OPTIONS}
-        onChange={(v) => set({ bedMesh: v })}
-      />
+      <Select<GcodeFlavor> label="Flavor" value={s.flavor} options={GCODE_FLAVORS} onChange={(v) => setFlavor(v)} />
+      <Select<BedMesh> label="Bed mesh" value={s.bedMesh} options={BED_MESH_OPTIONS} onChange={(v) => set({ bedMesh: v })} />
       <p className="muted small">
         {s.bedMesh === 'off' && 'Off: no mesh command is added. Pick this on a printer without a bed probe.'}
         {s.bedMesh === 'load' &&
           'Load saved mesh: adds M420 S1 (Marlin) or BED_MESH_PROFILE LOAD=default (Klipper). The printer must already have a saved mesh. RepRap: no command.'}
         {s.bedMesh === 'probe' &&
-          'Probe each print: adds G29 (Marlin, RepRap) or BED_MESH_CALIBRATE (Klipper) after the bed is hot. The printer needs a bed probe.'}
-        {' '}The command goes into the start G-code after the wait-for-bed line (or after G28 in your own template).
+          'Probe each print: adds G29 (Marlin, RepRap) or BED_MESH_CALIBRATE (Klipper) after the bed is hot. The printer needs a bed probe.'}{' '}
+        The command goes into the start G-code after the wait-for-bed line (or after G28 in your own template).
       </p>
       <p className="muted small">
-        The built-in engine prints these lines first and last. A flavor fills in its stock templates; your edits stay.
-        Placeholders: <code>{TEMPLATE_PLACEHOLDERS.join(' ')}</code>. PrusaSlicer expressions also work:{' '}
+        The built-in engine prints these lines first and last. A flavor fills in its stock templates; your edits stay. Placeholders:{' '}
+        <code>{TEMPLATE_PLACEHOLDERS.join(' ')}</code>. PrusaSlicer expressions also work:{' '}
         <code>{'{if layer_height < 0.1}...{else}...{endif}'}</code>, comparisons and math, and profile values such as{' '}
         <code>[nozzle_diameter]</code> or <code>{'{first_layer_temperature[0] - 10}'}</code>.
       </p>
@@ -114,8 +139,8 @@ export function GcodeGroup({ active }: { active: boolean }) {
       </label>
       {startDiffers && (
         <p className="muted small">
-          This start G-code is not the stock {stockLabel} template. Projects saved by an older version keep their old
-          text, so new stock lines (such as the prime line) are missing.{' '}
+          This start G-code is not the stock {stockLabel} template. Projects saved by an older version keep their old text, so new stock
+          lines (such as the prime line) are missing.{' '}
           {canMerge
             ? 'Use Update start template to add the stock lines and keep your custom lines.'
             : merge.matched === 0
@@ -140,8 +165,8 @@ export function GcodeGroup({ active }: { active: boolean }) {
       </label>
       {endDiffers && (
         <p className="muted small">
-          This end G-code is not the stock {stockEndLabel} template. Projects saved by an older version keep their old
-          text, so new stock lines are missing.{' '}
+          This end G-code is not the stock {stockEndLabel} template. Projects saved by an older version keep their old text, so new stock
+          lines are missing.{' '}
           {endPlan.oldStock
             ? 'Use Update end template to replace the old stock text with the current stock template.'
             : endPlan.canUpdate
@@ -156,10 +181,7 @@ export function GcodeGroup({ active }: { active: boolean }) {
           {endPlan.oldStock ? 'Update end template' : 'Update end template (keep custom lines)'}
         </button>
       )}
-      <button
-        className="btn wide subtle"
-        onClick={() => set(flavorTemplates(s.flavor, printerPreset))}
-      >
+      <button className="btn wide subtle" onClick={() => set(flavorTemplates(s.flavor, printerPreset))}>
         Restore defaults
       </button>
     </Group>
@@ -192,9 +214,9 @@ export function PostGroup({ active }: { active: boolean }) {
         />
       </label>
       <p className="muted small">
-        These run on every engine, after slicing. Pause at Z = 0 is off. A pause writes M0 on Marlin and RepRap, and
-        PAUSE on Klipper, once. Layer change G-code can use {'{layer_z}'} (layer height in mm), {'{layer}'} (layer
-        number, starts at 0) and the start G-code placeholders.
+        These run on every engine, after slicing. Pause at Z = 0 is off. A pause writes M0 on Marlin and RepRap, and PAUSE on Klipper, once.
+        Layer change G-code can use {'{layer_z}'} (layer height in mm), {'{layer}'} (layer number, starts at 0) and the start G-code
+        placeholders.
       </p>
     </Group>
   );

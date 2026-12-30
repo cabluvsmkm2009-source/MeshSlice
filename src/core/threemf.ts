@@ -108,7 +108,10 @@ function localName(name: string): string {
 
 function parseTransform(str: string | undefined): Affine {
   if (!str) return IDENTITY;
-  const nums = str.trim().split(/[\s,]+/).map(Number);
+  const nums = str
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
   if (nums.length < 12 || !nums.slice(0, 12).every(Number.isFinite)) return IDENTITY;
   return nums.slice(0, 12) as Affine;
 }
@@ -140,12 +143,7 @@ function compose(a: Affine, b: Affine): Affine {
       R[r][c] = s;
     }
   }
-  return [
-    R[0][0], R[1][0], R[2][0],
-    R[0][1], R[1][1], R[2][1],
-    R[0][2], R[1][2], R[2][2],
-    R[0][3], R[1][3], R[2][3],
-  ];
+  return [R[0][0], R[1][0], R[2][0], R[0][1], R[1][1], R[2][1], R[0][2], R[1][2], R[2][2], R[0][3], R[1][3], R[2][3]];
 }
 
 function applyPoint(a: Affine, x: number, y: number, z: number, out: [number, number, number]): void {
@@ -283,10 +281,7 @@ const TAG_ATTRS = `((?:[^>"']|"[^"]*"|'[^']*')*?)`;
 
 /** Every block with the given tag name (namespace prefix allowed). Self-closing tags give an empty inner text. */
 function blocks(xml: string, tag: string): { attrs: AttrMap; inner: string }[] {
-  const re = new RegExp(
-    `<((?:[A-Za-z0-9_]+:)?${tag})\\b${TAG_ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?${tag}\\s*>)`,
-    'g',
-  );
+  const re = new RegExp(`<((?:[A-Za-z0-9_]+:)?${tag})\\b${TAG_ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_]+:)?${tag}\\s*>)`, 'g');
   const out: { attrs: AttrMap; inner: string }[] = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml))) out.push({ attrs: parseAttrs(m[2]), inner: m[3] ?? '' });
@@ -442,8 +437,7 @@ const metaXml = new XMLParser({
   parseTagValue: false,
   trimValues: true,
   ignoreDeclaration: true,
-  isArray: (name) =>
-    ['object', 'part', 'plate', 'model_instance', 'metadata', 'volume', 'assemble_item'].includes(localName(name)),
+  isArray: (name) => ['object', 'part', 'plate', 'model_instance', 'metadata', 'volume', 'assemble_item'].includes(localName(name)),
 });
 
 type MetaMap = Record<string, string>;
@@ -606,9 +600,7 @@ function readOrcaSettings(text: string): { patch: Partial<PrintSettings>; palett
 
 /** PrusaSlicer `Slic3r_PE.config`: commented INI lines like "; key = value". */
 function readPrusaSettings(text: string): { patch: Partial<PrintSettings>; palette: string[] } {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim().replace(/^;\s*/, ''));
+  const lines = text.split(/\r?\n/).map((line) => line.trim().replace(/^;\s*/, ''));
   const patch = cleanProfilePatch(lines.join('\n'));
   const map = new Map<string, string>();
   for (const line of lines) {
@@ -1008,7 +1000,10 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
         if (!colors.some((c) => c === base) && colors.every((c) => c === first)) base = first;
       }
       if (objMeta) {
-        const byRole = new Map<string, { role: 'negative' | 'modifier'; keep: number[]; colors: string[]; settings: Partial<ObjectSettings> }>();
+        const byRole = new Map<
+          string,
+          { role: 'negative' | 'modifier'; keep: number[]; colors: string[]; settings: Partial<ObjectSettings> }
+        >();
         for (let k = 0; k < count; k++) {
           const part = objMeta.parts.get(flat.part[k]);
           const sub = (part?.subtype ?? 'normal_part').toLowerCase();
@@ -1092,7 +1087,10 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
         const first = colors[0];
         if (!colors.some((c) => c === base) && colors.every((c) => c === first)) base = first;
       }
-      const byRole = new Map<string, { role: 'negative' | 'modifier'; keep: number[]; colors: string[]; settings: Partial<ObjectSettings> }>();
+      const byRole = new Map<
+        string,
+        { role: 'negative' | 'modifier'; keep: number[]; colors: string[]; settings: Partial<ObjectSettings> }
+      >();
       for (let k = 0; k < count; k++) {
         const vol = volumeAt(flat.srcTri[k]);
         if (!vol || vol.type === 'ModelPart') continue;
@@ -1139,7 +1137,7 @@ export function parse3mf(data: Uint8Array, fileName = 'model.3mf'): ThreeMfImpor
       for (let k = 0; k < count; k++) {
         const state = decodePaintState(flat.paint[k] ?? '');
         keep.push(k);
-        colors.push(state > 0 ? colorForExtruder(state, base) : flat.color[k] ?? base);
+        colors.push(state > 0 ? colorForExtruder(state, base) : (flat.color[k] ?? base));
       }
     }
 

@@ -5,18 +5,7 @@ import { getKernel } from './kernel';
 import type { Vec3 } from './types';
 
 export type SculptBrush =
-  | 'grab'
-  | 'inflate'
-  | 'flatten'
-  | 'smooth'
-  | 'pinch'
-  | 'draw'
-  | 'clay'
-  | 'crease'
-  | 'scrape'
-  | 'twist'
-  | 'texture'
-  | 'mask';
+  'grab' | 'inflate' | 'flatten' | 'smooth' | 'pinch' | 'draw' | 'clay' | 'crease' | 'scrape' | 'twist' | 'texture' | 'mask';
 
 export const SCULPT_BRUSHES: { id: SculptBrush; label: string }[] = [
   { id: 'grab', label: 'Grab' },
@@ -279,11 +268,7 @@ export function sculptManifoldFromGrid(grid: SculptGrid): Manifold {
     grid.origin[1] + (ny - 1) * grid.voxel,
     grid.origin[2] + (nz - 1) * grid.voxel,
   ];
-  return Manifold.levelSet(
-    (p: Vec3) => sampleSculptGrid(grid, [p[0], p[1], p[2]]),
-    { min: grid.origin, max },
-    grid.voxel,
-  );
+  return Manifold.levelSet((p: Vec3) => sampleSculptGrid(grid, [p[0], p[1], p[2]]), { min: grid.origin, max }, grid.voxel);
 }
 
 /** Point the gradient of the grid (outward normal guess) at a world point. */
@@ -395,7 +380,11 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
     // Warp: move the surface by resampling the old grid at shifted positions.
     const shift = brush === 'grab' ? Math.ceil(Math.hypot(delta[0], delta[1], delta[2]) / v) + 1 : 2;
     const rLo: [number, number, number] = [Math.max(0, lo[0] - shift), Math.max(0, lo[1] - shift), Math.max(0, lo[2] - shift)];
-    const rHi: [number, number, number] = [Math.min(nx - 1, hi[0] + shift), Math.min(ny - 1, hi[1] + shift), Math.min(nz - 1, hi[2] + shift)];
+    const rHi: [number, number, number] = [
+      Math.min(nx - 1, hi[0] + shift),
+      Math.min(ny - 1, hi[1] + shift),
+      Math.min(nz - 1, hi[2] + shift),
+    ];
     const region = copyRegion(grid, rLo, rHi);
     for (let k = lo[2]; k <= hi[2]; k++) {
       const pz = grid.origin[2] + k * v;
@@ -468,13 +457,7 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
   if (brush === 'smooth') {
     const region = copyRegion(grid, [lo[0], lo[1], lo[2]], [hi[0], hi[1], hi[2]]);
     const at = (i: number, j: number, k: number) =>
-      regionValue(
-        grid,
-        region,
-        Math.min(nx - 1, Math.max(0, i)),
-        Math.min(ny - 1, Math.max(0, j)),
-        Math.min(nz - 1, Math.max(0, k)),
-      );
+      regionValue(grid, region, Math.min(nx - 1, Math.max(0, i)), Math.min(ny - 1, Math.max(0, j)), Math.min(nz - 1, Math.max(0, k)));
     for (let k = lo[2]; k <= hi[2]; k++) {
       const pz = grid.origin[2] + k * v;
       for (let j = lo[1]; j <= hi[1]; j++) {
@@ -486,8 +469,7 @@ export function applyBrushDab(grid: SculptGrid, dab: BrushDab): boolean {
           const atIdx = idxOf(i, j, k);
           const free = freeAt(grid, atIdx);
           if (free <= 0) continue;
-          const avg =
-            (at(i + 1, j, k) + at(i - 1, j, k) + at(i, j + 1, k) + at(i, j - 1, k) + at(i, j, k + 1) + at(i, j, k - 1)) / 6;
+          const avg = (at(i + 1, j, k) + at(i - 1, j, k) + at(i, j + 1, k) + at(i, j - 1, k) + at(i, j, k + 1) + at(i, j, k - 1)) / 6;
           const old = grid.values[atIdx];
           const next = Math.max(-cap, Math.min(cap, old + (avg - old) * Math.abs(strength) * 0.9 * f * free));
           if (Math.abs(next - old) > 1e-6) {

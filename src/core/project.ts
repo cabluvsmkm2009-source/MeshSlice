@@ -193,7 +193,9 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
   if (s.minLayerHeight > s.layerHeight) s.minLayerHeight = Math.max(0.02, s.layerHeight);
   s.fuzzySkinThickness = Math.max(0.01, Math.min(5, s.fuzzySkinThickness));
   s.fuzzySkinPointDist = Math.max(0.1, Math.min(10, s.fuzzySkinPointDist));
-  s.printerName = String(s.printerName ?? '').trim().slice(0, 80);
+  s.printerName = String(s.printerName ?? '')
+    .trim()
+    .slice(0, 80);
   s.scarfLength = Math.max(0, Math.min(50, s.scarfLength));
   s.polyholeCompensation = Math.max(0, Math.min(1, s.polyholeCompensation));
   s.raftLayers = Math.max(2, Math.min(10, Math.round(s.raftLayers)));
@@ -479,9 +481,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
     const seamPaint = readMaskPaint(po.seamPaint);
     const fuzzyPaint = readMaskPaint(po.fuzzyPaint);
     // CAD history, feature list and base solid are optional; drop them if damaged.
-    const features = Array.isArray(po.features)
-      ? (po.features.map(readFeature).filter((f: unknown) => f !== null) as unknown[])
-      : [];
+    const features = Array.isArray(po.features) ? (po.features.map(readFeature).filter((f: unknown) => f !== null) as unknown[]) : [];
     let base: Manifold | undefined;
     if (typeof po.baseStl === 'string') {
       try {

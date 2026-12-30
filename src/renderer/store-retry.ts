@@ -40,7 +40,12 @@ export function createRetryActions(c: StoreApi, print: PrintHelpers): Pick<AppSt
         set({
           busy: false,
           busyText: '',
-          notice: { kind: 'info', text: sent.handedOff ? `Opened "${job.fileName}" in Bambu Connect. Start the print there.` : `Retrying "${job.fileName}" on ${printer.name}. The print is starting.` },
+          notice: {
+            kind: 'info',
+            text: sent.handedOff
+              ? `Opened "${job.fileName}" in Bambu Connect. Start the print there.`
+              : `Retrying "${job.fileName}" on ${printer.name}. The print is starting.`,
+          },
         });
         await get().refreshPrinterStatus(printer.id);
       } catch (err) {

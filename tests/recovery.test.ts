@@ -8,13 +8,7 @@ import { getKernel, setKernel } from '../src/core/kernel';
 import { serializeProject } from '../src/core/project';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 import { makeRecoveryText, parseRecoveryText, recoveryTimeText } from '../src/shared/recovery';
-import {
-  attachRecoveryAutosave,
-  cancelRecoverySave,
-  flushRecoverySave,
-  scheduleRecoverySave,
-  useStore,
-} from '../src/renderer/store';
+import { attachRecoveryAutosave, cancelRecoverySave, flushRecoverySave, scheduleRecoverySave, useStore } from '../src/renderer/store';
 
 let tmp = '';
 
@@ -112,7 +106,10 @@ describe('recovery text wrapper', () => {
       version: 2,
       savedAt: '2026-01-02T03:04:05.000Z',
       objects: [],
-      plates: [{ id: 'p1', name: 'Plate 1', objects: [{}] }, { id: 'p2', name: 'Plate 2', objects: [{}, {}] }],
+      plates: [
+        { id: 'p1', name: 'Plate 1', objects: [{}] },
+        { id: 'p2', name: 'Plate 2', objects: [{}, {}] },
+      ],
     });
     const info = parseRecoveryText(makeRecoveryText('desk', project));
     expect(info!.objectCount).toBe(3);
@@ -122,9 +119,7 @@ describe('recovery text wrapper', () => {
     expect(parseRecoveryText('not json')).toBeNull();
     expect(parseRecoveryText('{}')).toBeNull();
     expect(parseRecoveryText(JSON.stringify({ format: 'something-else', project: '{}' }))).toBeNull();
-    expect(
-      parseRecoveryText(JSON.stringify({ format: 'meshslice-recovery', project: JSON.stringify({ format: 'nope' }) })),
-    ).toBeNull();
+    expect(parseRecoveryText(JSON.stringify({ format: 'meshslice-recovery', project: JSON.stringify({ format: 'nope' }) }))).toBeNull();
     expect(
       parseRecoveryText(
         JSON.stringify({ format: 'meshslice-recovery', project: JSON.stringify({ format: 'meshslice-project', objects: 'no' }) }),

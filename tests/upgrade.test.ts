@@ -29,7 +29,9 @@ function settings(patch: Partial<PrintSettings> = {}): PrintSettings {
 }
 
 function box(x: number, y: number, z: number, w = 20, d = 20, h = 10): Manifold {
-  return kernel().Manifold.cube([w, d, h], true).translate([x, y, z + h / 2]);
+  return kernel()
+    .Manifold.cube([w, d, h], true)
+    .translate([x, y, z + h / 2]);
 }
 
 function obj(id: string, name: string, manifold: Manifold, color = '#6ea8fe'): SliceObject {
@@ -137,7 +139,9 @@ describe('support, wall and raft upgrade options', () => {
 
   test('support styles and interface patterns make different toolpaths', () => {
     const cap = box(110, 110, 14, 40, 20, 4);
-    const solid = box(110, 110, 0, 30, 30, 10).add(box(110, 110, 10, 8, 8, 4)).add(cap);
+    const solid = box(110, 110, 0, 30, 30, 10)
+      .add(box(110, 110, 10, 8, 8, 4))
+      .add(cap);
     const run = (patch: Partial<PrintSettings>) => slice([obj('a', 'Part', solid)], settings({ support: true, ...patch })).gcode;
     const grid = run({ supportStyle: 'grid' });
     const normal = run({ supportStyle: 'normal' });
@@ -281,9 +285,7 @@ describe('new settings, external profiles and G-code files', () => {
     const gridSupport = settings({ support: true, supportInterfacePattern: 'grid', printSequence: 'by-object' });
     expect(buildConfigIni('prusaslicer', gridSupport)).toContain('support_material_interface_pattern = auto');
     expect(buildOrcaProfiles(gridSupport).process.print_sequence).toBe('by object');
-    expect(buildConfigIni('prusaslicer', settings({ support: true, supportStyle: 'hybrid' }))).toContain(
-      'support_material_style = tree',
-    );
+    expect(buildConfigIni('prusaslicer', settings({ support: true, supportStyle: 'hybrid' }))).toContain('support_material_style = tree');
     expect(orca.process.support_on_build_plate_only).toBe('1');
     expect(orca.process.raft_layers).toBe('4');
     expect(orca.process.wall_generator).toBe('arachne');
@@ -337,12 +339,31 @@ describe('headless batch CLI', () => {
     const stl = path.join(dir, 'cube.stl');
     fs.writeFileSync(stl, new Uint8Array(manifoldsToBinarySTL([box(10, 10, 0, 20, 20, 6)])));
     const post = path.join(dir, 'post.js');
-    fs.writeFileSync(post, "import fs from 'node:fs';\nconst [inp, out] = process.argv.slice(2);\nfs.writeFileSync(out, fs.readFileSync(inp, 'utf8') + '; post-script-ok ' + envName() + '\\n');\nfunction envName(){ return process.env.MESHSLICE_NAME || ''; }\n");
+    fs.writeFileSync(
+      post,
+      "import fs from 'node:fs';\nconst [inp, out] = process.argv.slice(2);\nfs.writeFileSync(out, fs.readFileSync(inp, 'utf8') + '; post-script-ok ' + envName() + '\\n');\nfunction envName(){ return process.env.MESHSLICE_NAME || ''; }\n",
+    );
     const outDir = path.join(dir, 'out');
     const statsFile = path.join(dir, 'stats.json');
     const r = spawnSync(
       process.execPath,
-      ['run', 'scripts/batch.ts', stl, '--out', outDir, '--layer-height', '0.3', '--infill', '15', '--no-support', '--post', post, '--stats', statsFile, '--json'],
+      [
+        'run',
+        'scripts/batch.ts',
+        stl,
+        '--out',
+        outDir,
+        '--layer-height',
+        '0.3',
+        '--infill',
+        '15',
+        '--no-support',
+        '--post',
+        post,
+        '--stats',
+        statsFile,
+        '--json',
+      ],
       { cwd: process.cwd(), encoding: 'utf8' },
     );
     expect(r.status).toBe(0);
@@ -400,7 +421,10 @@ describe('headless batch CLI', () => {
     expect(summary.outputs[0].layers).toBe(8);
     expect(summary.outputs[0].volumeMl).toBeCloseTo(1.6, 1);
     const post = path.join(dir, 'post.js');
-    fs.writeFileSync(post, "import fs from 'node:fs'; const [i, o] = process.argv.slice(2); fs.writeFileSync(o, fs.readFileSync(i, 'utf8'));\n");
+    fs.writeFileSync(
+      post,
+      "import fs from 'node:fs'; const [i, o] = process.argv.slice(2); fs.writeFileSync(o, fs.readFileSync(i, 'utf8'));\n",
+    );
     const bad = spawnSync(
       process.execPath,
       ['run', 'scripts/batch.ts', stl, '--out', outDir, '--set', 'printerType=resin', '--post', post],

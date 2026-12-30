@@ -76,10 +76,16 @@ export function ToolsSection({ active }: { active: boolean }) {
 
   // The tool that runs now, when it is one of the tools in the Tools section.
   const activeToolKind: ToolKind | null =
-    tool?.kind === 'select' || tool?.kind === 'layflat' || tool?.kind === 'measure' || tool?.kind === 'sketch' || tool?.kind === 'paint' || tool?.kind === 'direct' || tool?.kind === 'sculpt'
+    tool?.kind === 'select' ||
+    tool?.kind === 'layflat' ||
+    tool?.kind === 'measure' ||
+    tool?.kind === 'sketch' ||
+    tool?.kind === 'paint' ||
+    tool?.kind === 'direct' ||
+    tool?.kind === 'sculpt'
       ? tool.kind
       : null;
-  const toolDef = activeToolKind ? RAIL_TOOLS.find((t) => t.id === activeToolKind) ?? null : null;
+  const toolDef = activeToolKind ? (RAIL_TOOLS.find((t) => t.id === activeToolKind) ?? null) : null;
   const hasVisibleModel = objects.some((o) => !o.blocker && o.visible);
   // One click turns a tool on at once. A click on the same tool again stops it; another tool takes its place.
   const pickRailTool = (t: (typeof RAIL_TOOLS)[number]) => {
@@ -119,13 +125,7 @@ export function ToolsSection({ active }: { active: boolean }) {
               aria-label={isActive ? `${t.label} (tool is on)` : undefined}
               disabled={blocked}
               onClick={() => pickRailTool(t)}
-              title={
-                isActive
-                  ? `${t.label} is on. Click again to stop it.`
-                  : blocked
-                    ? 'Add or show a model on the plate first.'
-                    : t.title
-              }
+              title={isActive ? `${t.label} is on. Click again to stop it.` : blocked ? 'Add or show a model on the plate first.' : t.title}
             >
               <span className="tool-tile-icon">
                 <ToolIcon name={t.icon} />
@@ -171,9 +171,7 @@ export function ToolsSection({ active }: { active: boolean }) {
             </>
           )}
           {activeToolKind === 'layflat' && (
-            <p className="muted small tool-help">
-              Click a face on a model to lay it flat on the bed. The clicked face goes down.
-            </p>
+            <p className="muted small tool-help">Click a face on a model to lay it flat on the bed. The clicked face goes down.</p>
           )}
           {activeToolKind === 'measure' && <p className="muted small tool-help">{measureHelp}</p>}
           {activeToolKind === 'sketch' && (
@@ -188,7 +186,8 @@ export function ToolsSection({ active }: { active: boolean }) {
                 onChange={setSketchHeight}
               />
               <p className="muted small tool-help">
-                Click corners on the bed to draw the outline, then click Extrude in the bar at the bottom of the view. The bar also has Undo point.
+                Click corners on the bed to draw the outline, then click Extrude in the bar at the bottom of the view. The bar also has Undo
+                point.
               </p>
             </>
           )}
@@ -297,8 +296,8 @@ export function ToolsSection({ active }: { active: boolean }) {
                 </button>
               </div>
               <p className="muted small">
-                Seam paint moves each layer's seam to the painted area. Fuzzy skin paint makes the outer wall rough there. Painted support, seam
-                and fuzzy areas show in orange, green and orange-red on the model.
+                Seam paint moves each layer's seam to the painted area. Fuzzy skin paint makes the outer wall rough there. Painted support,
+                seam and fuzzy areas show in orange, green and orange-red on the model.
               </p>
               <button
                 type="button"
@@ -441,7 +440,9 @@ export function ToolsSection({ active }: { active: boolean }) {
                 onChange={setVarRadiusEnd}
               />
               <p className="muted small tool-help">
-                Click a flat face to extrude it, replace it, or cut a hole. Click an edge to chamfer, round or variable-round it. Curved rims and linked edges pick the whole edge chain. Shift-click more edges to add them, or Shift-click a picked edge to remove it. The angle limit sets which creases count as edges. Move, turn, size and pattern tools keep the feature list.
+                Click a flat face to extrude it, replace it, or cut a hole. Click an edge to chamfer, round or variable-round it. Curved
+                rims and linked edges pick the whole edge chain. Shift-click more edges to add them, or Shift-click a picked edge to remove
+                it. The angle limit sets which creases count as edges. Move, turn, size and pattern tools keep the feature list.
               </p>
             </>
           )}
@@ -520,7 +521,12 @@ export function ToolsSection({ active }: { active: boolean }) {
                 </button>
               </div>
               <div className="field-label">Detail layers</div>
-              <button type="button" className="btn wide" onClick={captureSculptLayer} title="Save the sculpted detail since the last layer as a layer you can hide or fade">
+              <button
+                type="button"
+                className="btn wide"
+                onClick={captureSculptLayer}
+                title="Save the sculpted detail since the last layer as a layer you can hide or fade"
+              >
                 Save detail layer
               </button>
               {sculptLayers.map((layer) => (
@@ -557,7 +563,10 @@ export function ToolsSection({ active }: { active: boolean }) {
                 {selected?.uv === 'box' ? 'Remove box UV' : 'Box UV for OBJ'}
               </button>
               <p className="muted small tool-help">
-                Drag on the model to sculpt it. Brushes: Grab, Inflate, Draw, Clay, Flatten, Smooth, Pinch, Crease, Scrape, Twist, Texture and Mask. Inflate and Draw push out; negative strength pushes in. Masked cells do not move. Symmetry mirrors each dab. Dynamic topology refines the voxel grid at the end of a stroke. The grid limit is 1,500,000 cells. One Undo removes the last stroke only and sculpt stays on. Click Sculpt again to stop.
+                Drag on the model to sculpt it. Brushes: Grab, Inflate, Draw, Clay, Flatten, Smooth, Pinch, Crease, Scrape, Twist, Texture
+                and Mask. Inflate and Draw push out; negative strength pushes in. Masked cells do not move. Symmetry mirrors each dab.
+                Dynamic topology refines the voxel grid at the end of a stroke. The grid limit is 1,500,000 cells. One Undo removes the last
+                stroke only and sculpt stays on. Click Sculpt again to stop.
               </p>
             </>
           )}

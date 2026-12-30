@@ -20,7 +20,9 @@ const PRUSA_PROGRAM = /^prusa[-_]?slicer(?:[-_]?console)?(\.exe|\.com)?$/i;
 /** Which engine a program path belongs to, from its file name. Null when it is not a slicer program. */
 export function engineForPath(p: string): ExternalEngine | null {
   if (!p) return null;
-  const parts = String(p).split(/[\\/]/).filter((s) => s.length > 0);
+  const parts = String(p)
+    .split(/[\\/]/)
+    .filter((s) => s.length > 0);
   const base = parts[parts.length - 1] ?? '';
   if (ORCA_PROGRAM.test(base)) return 'orca';
   if (PRUSA_PROGRAM.test(base)) return 'prusaslicer';

@@ -1,9 +1,7 @@
 // Store actions for model transforms, paint, copy, arrange and simple shape edits.
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Manifold } from 'manifold-3d';
-import {
-  type Vec3,
-} from '../core/types';
+import { type Vec3 } from '../core/types';
 import { changeMaskPaint, changePaint, changeSupportPaint, normalizeHex, type PaintFeature, type SupportPaintMode } from '../core/paint';
 import { trianglesOfManifold } from '../core/direct';
 import { meshProblemParts } from '../core/repair';
@@ -11,27 +9,45 @@ import { chooseOrientation, type AnalysisMapKind } from '../core/preflight';
 import { checkModels, closeMeshes, meshReports } from './mesh-client';
 import { cleanRotation, reflectFeature, repairSummary, replayFeatures, uniformScale } from './store-helpers';
 import { JOINT_STYLES, splitToFitBed, type BedSplitResult } from '../core/split';
-import {
-  mat4For,
-  objectFromWorld,
-  transferPaintFromWorld,
-  worldManifold,
-  worldPaintData,
-  worldTrianglePositions,
-} from './scene';
-import {
-  PALETTE,
-  uid,
-  type AppState,
-  type SceneObject,
-} from './store-types';
-import {
-  staleSlice,
-  moveFeatureOrigin,
-} from './store-helpers';
+import { mat4For, objectFromWorld, transferPaintFromWorld, worldManifold, worldPaintData, worldTrianglePositions } from './scene';
+import { PALETTE, uid, type AppState, type SceneObject } from './store-types';
+import { staleSlice, moveFeatureOrigin } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform' | 'updateTransforms' | 'setPaintColor' | 'paintTriangles' | 'paintSupportTriangles' | 'paintFeatureTriangles' | 'erasePaintTriangles' | 'clearPaint' | 'setObjectRole' | 'setPreflightMap' | 'autoSplitConnect' | 'toggleVisible' | 'removeMany' | 'remove' | 'duplicateMany' | 'duplicate' | 'dropToBed' | 'centerOnPlate' | 'autoArrange' | 'smooth' | 'simplify' | 'repairMesh' | 'runPreflight' | 'autoOrient' | 'makeOverhangsPrintable' | 'mirror' | 'pattern' | 'splitParts' | 'splitForBed'> {
+export function createModelActions(
+  c: StoreApi,
+): Pick<
+  AppState,
+  | 'updateTransform'
+  | 'updateTransforms'
+  | 'setPaintColor'
+  | 'paintTriangles'
+  | 'paintSupportTriangles'
+  | 'paintFeatureTriangles'
+  | 'erasePaintTriangles'
+  | 'clearPaint'
+  | 'setObjectRole'
+  | 'setPreflightMap'
+  | 'autoSplitConnect'
+  | 'toggleVisible'
+  | 'removeMany'
+  | 'remove'
+  | 'duplicateMany'
+  | 'duplicate'
+  | 'dropToBed'
+  | 'centerOnPlate'
+  | 'autoArrange'
+  | 'smooth'
+  | 'simplify'
+  | 'repairMesh'
+  | 'runPreflight'
+  | 'autoOrient'
+  | 'makeOverhangsPrintable'
+  | 'mirror'
+  | 'pattern'
+  | 'splitParts'
+  | 'splitForBed'
+> {
   const { set, get, hist, editObjects, replaceWorld } = c;
   const selectedObject = (): SceneObject | undefined => {
     const st = get();
@@ -72,8 +88,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       );
     },
 
-    setPaintColor: (color) =>
-      set((st) => ({ paintColor: normalizeHex(color) ?? st.paintColor })),
+    setPaintColor: (color) => set((st) => ({ paintColor: normalizeHex(color) ?? st.paintColor })),
 
     paintTriangles: (id, tris, color, erase = false, stroke) =>
       set((st) => {
@@ -125,10 +140,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
     clearPaint: (id) =>
       set((st) => {
         const obj = st.objects.find((o) => o.id === id);
-        if (
-          !obj ||
-          (!obj.paint?.length && !obj.supportPaint?.length && !(obj.seamPaint?.length ?? 0) && !(obj.fuzzyPaint?.length ?? 0))
-        )
+        if (!obj || (!obj.paint?.length && !obj.supportPaint?.length && !(obj.seamPaint?.length ?? 0) && !(obj.fuzzyPaint?.length ?? 0)))
           return {};
         return editObjects(st, (o) => {
           if (o.id !== id) return o;
@@ -218,15 +230,15 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
               if (o.id === id || o.blocker || o.negative || o.modifier) continue;
               const pb = worldManifold(o).boundingBox();
               const hit =
-                bb.min[0] < pb.max[0] + 1e-6 && bb.max[0] > pb.min[0] - 1e-6 &&
-                bb.min[1] < pb.max[1] + 1e-6 && bb.max[1] > pb.min[1] - 1e-6 &&
-                bb.min[2] < pb.max[2] + 1e-6 && bb.max[2] > pb.min[2] - 1e-6;
+                bb.min[0] < pb.max[0] + 1e-6 &&
+                bb.max[0] > pb.min[0] - 1e-6 &&
+                bb.min[1] < pb.max[1] + 1e-6 &&
+                bb.max[1] > pb.min[1] - 1e-6 &&
+                bb.min[2] < pb.max[2] + 1e-6 &&
+                bb.max[2] > pb.min[2] - 1e-6;
               const d = hit
                 ? -1
-                : Math.hypot(
-                    (bb.min[0] + bb.max[0] - pb.min[0] - pb.max[0]) / 2,
-                    (bb.min[1] + bb.max[1] - pb.min[1] - pb.max[1]) / 2,
-                  );
+                : Math.hypot((bb.min[0] + bb.max[0] - pb.min[0] - pb.max[0]) / 2, (bb.min[1] + bb.max[1] - pb.min[1] - pb.max[1]) / 2);
               if (d < bestD) {
                 bestD = d;
                 best = o.id;
@@ -250,8 +262,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         };
       }),
 
-    toggleVisible: (id) =>
-      set((st) => editObjects(st, (o) => (o.id === id ? { ...o, visible: !o.visible } : o), `vis:${id}`)),
+    toggleVisible: (id) => set((st) => editObjects(st, (o) => (o.id === id ? { ...o, visible: !o.visible } : o), `vis:${id}`)),
 
     removeMany: (ids) => {
       if (ids.length === 0) return;
@@ -299,8 +310,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         const bb = worldManifold(o).boundingBox();
         return { minX: bb.min[0], maxX: bb.max[0], minY: bb.min[1], maxY: bb.max[1] };
       });
-      const hits = (a: Box, b: Box) =>
-        a.minX < b.maxX - 1e-6 && a.maxX > b.minX + 1e-6 && a.minY < b.maxY - 1e-6 && a.maxY > b.minY + 1e-6;
+      const hits = (a: Box, b: Box) => a.minX < b.maxX - 1e-6 && a.maxX > b.minX + 1e-6 && a.minY < b.maxY - 1e-6 && a.maxY > b.minY + 1e-6;
       /** Place a copy next to its source: right on the same row, then the next row below, then other rows. */
       const spotFor = (src: SceneObject, w: number, d: number): { dx: number; dy: number } => {
         const sb = worldManifold(src).boundingBox();
@@ -319,9 +329,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           .sort((a, b) => a - b);
         const yOrder = [scy, ...below, ...restY];
         const preferredX = sb.max[0] + gap + w / 2;
-        const rightEdges = occupied
-          .map((o) => o.maxX + gap + w / 2)
-          .sort((a, b) => a - b);
+        const rightEdges = occupied.map((o) => o.maxX + gap + w / 2).sort((a, b) => a - b);
         const xOrder = [...new Set([preferredX, ...rightEdges, ...Array.from(xCandidates).sort((a, b) => a - b)])];
         let best: { cx: number; cy: number } | null = null;
         for (const cy of yOrder) {
@@ -377,7 +385,9 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       }
       const copies: SceneObject[] = [];
       if (opts.mode === 'linear') {
-        const dx = opts.dx, dy = opts.dy, dz = opts.dz;
+        const dx = opts.dx,
+          dy = opts.dy,
+          dz = opts.dz;
         if (![dx, dy, dz].every(Number.isFinite) || (dx === 0 && dy === 0 && dz === 0)) {
           set({ notice: { kind: 'error', text: 'Enter a spacing that is not zero.' } });
           return;
@@ -410,7 +420,7 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           new Euler(src.rotation[0] * (Math.PI / 180), src.rotation[1] * (Math.PI / 180), src.rotation[2] * (Math.PI / 180), 'XYZ'),
         );
         for (let i = 1; i < count; i++) {
-          const rad = (step * i) * (Math.PI / 180);
+          const rad = step * i * (Math.PI / 180);
           const cos = Math.cos(rad);
           const sin = Math.sin(rad);
           const ox = src.position[0] - cx;
@@ -459,13 +469,14 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         set({ notice: { kind: 'info', text: 'This model is one piece. Nothing to split.' } });
         return;
       }
-      const made = pieces.map((p, i) =>
-        objectFromWorld(
-          i === 0 ? obj.name : `${obj.name} ${i + 1}`,
-          p,
-          i === 0 ? obj.color : PALETTE[i % PALETTE.length],
-          uid(),
-        ) as SceneObject,
+      const made = pieces.map(
+        (p, i) =>
+          objectFromWorld(
+            i === 0 ? obj.name : `${obj.name} ${i + 1}`,
+            p,
+            i === 0 ? obj.color : PALETTE[i % PALETTE.length],
+            uid(),
+          ) as SceneObject,
       );
       // Carry per-object data to the pieces. Paint follows the triangles each piece owns.
       const paintWorld = worldPaintData(obj);
@@ -820,11 +831,21 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
         };
         let faces = 0;
         for (let i = 0; i + 8 < tris.length; i += 9) {
-          const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
-          const bx = tris[i + 3], by = tris[i + 4], bz = tris[i + 5];
-          const cx = tris[i + 6], cy = tris[i + 7], cz = tris[i + 8];
-          const ux = bx - ax, uy = by - ay, uz = bz - az;
-          const vx = cx - ax, vy = cy - ay, vz = cz - az;
+          const ax = tris[i],
+            ay = tris[i + 1],
+            az = tris[i + 2];
+          const bx = tris[i + 3],
+            by = tris[i + 4],
+            bz = tris[i + 5];
+          const cx = tris[i + 6],
+            cy = tris[i + 7],
+            cz = tris[i + 8];
+          const ux = bx - ax,
+            uy = by - ay,
+            uz = bz - az;
+          const vx = cx - ax,
+            vy = cy - ay,
+            vz = cz - az;
           const nx = uy * vz - uz * vy;
           const ny = uz * vx - ux * vz;
           const nz = ux * vy - uy * vx;
@@ -843,7 +864,12 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           faces++;
         }
         if (faces === 0) {
-          return { notice: { kind: 'info', text: `${obj.name}: no downward overhang faces flatter than ${st.settings.supportOverhangAngle}° were found.` } };
+          return {
+            notice: {
+              kind: 'info',
+              text: `${obj.name}: no downward overhang faces flatter than ${st.settings.supportOverhangAngle}° were found.`,
+            },
+          };
         }
         const painted = changeSupportPaint(obj.supportPaint, selected, 'enforce');
         if (painted === null) return {};
@@ -874,18 +900,17 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
           const axisVec: Vec3 = axis === 0 ? [1, 0, 0] : axis === 1 ? [0, 1, 0] : [0, 0, 1];
           let nLocal: Vec3 = axisVec;
           if (!cleanRotation(obj)) {
-            const q = new Quaternion().setFromEuler(
-              new Euler(obj.rotation[0] * (Math.PI / 180), obj.rotation[1] * (Math.PI / 180), obj.rotation[2] * (Math.PI / 180), 'XYZ'),
-            ).invert();
+            const q = new Quaternion()
+              .setFromEuler(
+                new Euler(obj.rotation[0] * (Math.PI / 180), obj.rotation[1] * (Math.PI / 180), obj.rotation[2] * (Math.PI / 180), 'XYZ'),
+              )
+              .invert();
             const v = new Vector3(axisVec[0], axisVec[1], axisVec[2]).applyQuaternion(q);
             nLocal = [v.x, v.y, v.z];
           }
           const bb = obj.manifold.boundingBox();
           const localC: Vec3 = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
-          const base = obj.base
-            .translate([-localC[0], -localC[1], -localC[2]])
-            .mirror(nLocal)
-            .translate(localC);
+          const base = obj.base.translate([-localC[0], -localC[1], -localC[2]]).mirror(nLocal).translate(localC);
           const features = obj.features.map((f) => reflectFeature(f, localC, nLocal));
           const solid = replayFeatures(base, features);
           if (!solid.isEmpty()) {
@@ -913,11 +938,8 @@ export function createModelActions(c: StoreApi): Pick<AppState, 'updateTransform
       const cx = (c.min[0] + c.max[0]) / 2;
       const cy = (c.min[1] + c.max[1]) / 2;
       const cz = (c.min[2] + c.max[2]) / 2;
-      const mirrored = world
-        .translate([-cx, -cy, -cz])
-        .mirror(n)
-        .translate([cx, cy, cz]);
+      const mirrored = world.translate([-cx, -cy, -cz]).mirror(n).translate([cx, cy, cz]);
       replaceWorld(id, mirrored);
-    }
+    },
   };
 }

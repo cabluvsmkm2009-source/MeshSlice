@@ -29,7 +29,21 @@ beforeAll(async () => {
 // Test files can share one store, so leave an empty plate behind.
 afterAll(() => {
   delete (globalThis as { window?: unknown }).window;
-  useStore.setState({ objects: [], selectedId: null, selectedIds: [], tool: null, directSelection: null, past: [], future: [], notice: null, cadDraft: null, cadError: null, settings: { ...DEFAULT_SETTINGS }, sketch: rectangleSketch(), dirty: false });
+  useStore.setState({
+    objects: [],
+    selectedId: null,
+    selectedIds: [],
+    tool: null,
+    directSelection: null,
+    past: [],
+    future: [],
+    notice: null,
+    cadDraft: null,
+    cadError: null,
+    settings: { ...DEFAULT_SETTINGS },
+    sketch: rectangleSketch(),
+    dirty: false,
+  });
 });
 
 const s = () => useStore.getState();
@@ -49,7 +63,10 @@ beforeEach(() => {
       },
       importCad: async (data: Uint8Array) => ({
         ok: true,
-        parts: (await readStep(data)).map((brep) => ({ brep, mesh: meshPart(buildPart([{ id: 'f1', kind: 'import', brep, source: '' }])) })),
+        parts: (await readStep(data)).map((brep) => ({
+          brep,
+          mesh: meshPart(buildPart([{ id: 'f1', kind: 'import', brep, source: '' }])),
+        })),
       }),
       exportCad: async (items: CadExportItem[]) => ({ ok: true, text: await writeStep(items) }),
       saveBinary: async (_n: string, text: string) => ((saved = text), 'part.step'),
@@ -109,7 +126,17 @@ function outline(corners: Pt2[], sizes: Record<number, number>): Sketch {
 
 async function makeBracket(): Promise<void> {
   await s().openSketch('new');
-  const sketch = outline([[0, 0], [50, 0], [50, 6], [6, 6], [6, 40], [0, 40]], { 0: 50, 1: 6, 4: 6, 5: 40 });
+  const sketch = outline(
+    [
+      [0, 0],
+      [50, 0],
+      [50, 6],
+      [6, 6],
+      [6, 40],
+      [0, 40],
+    ],
+    { 0: 50, 1: 6, 4: 6, 5: 40 },
+  );
   s().setDraft({ sketch, plane: { base: 'XZ', offset: 0 }, op: { kind: 'extrude', height: 30, twistDegrees: 0, draftAngle: 0 } });
   await s().finishSketch();
   expect(s().notice?.kind).toBe('info');
@@ -219,7 +246,10 @@ describe('CAD parts on the plate', () => {
     const draft = s().cadDraft!;
     expect(draft.backdrop.length).toBe(4);
     // Sketch zero is the part zero, so the leg spans x 6 to 50 and y -30 to 0.
-    s().setDraft({ sketch: drawCircle(draft.step.sketch, { at: [30, -15] }, [35, -15]), op: { kind: 'extrude', height: 2, twistDegrees: 0, draftAngle: 0 } });
+    s().setDraft({
+      sketch: drawCircle(draft.step.sketch, { at: [30, -15] }, [35, -15]),
+      op: { kind: 'extrude', height: 2, twistDegrees: 0, draftAngle: 0 },
+    });
     const before = part().manifold.volume();
     await s().finishSketch();
     expect(before - part().manifold.volume()).toBeCloseTo(Math.PI * 25 * 2, 0);

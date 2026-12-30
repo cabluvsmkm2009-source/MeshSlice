@@ -1,12 +1,5 @@
 // Store actions for settings, presets, undo/redo, object settings and selection.
-import {
-  FLAVOR_END_GCODE,
-  FLAVOR_START_GCODE,
-  objectSettingsFrom,
-  type HeightRange,
-  type PrintSettings,
-  type Vec3,
-} from '../core/types';
+import { FLAVOR_END_GCODE, FLAVOR_START_GCODE, objectSettingsFrom, type HeightRange, type PrintSettings, type Vec3 } from '../core/types';
 import {
   MATERIAL_PRESETS,
   PRINTER_PRESETS,
@@ -27,7 +20,34 @@ import { staleSlice, withLayerClamp } from './store-helpers';
 import { worldManifold } from './scene';
 import type { StoreApi } from './store-core';
 
-export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' | 'setSettings' | 'setFlavor' | 'selectEngine' | 'undo' | 'redo' | 'applyPrinterPreset' | 'applyMaterialPreset' | 'savePrinterPreset' | 'saveMaterialPreset' | 'deletePrinterPreset' | 'deleteMaterialPreset' | 'toggleObjectCustom' | 'patchObjectSettings' | 'addHeightRange' | 'patchHeightRange' | 'removeHeightRange' | 'setMode' | 'setGizmoMode' | 'setGizmoSpeed' | 'select' | 'selectMany' | 'setSelectMode'> {
+export function createSettingsActions(
+  c: StoreApi,
+): Pick<
+  AppState,
+  | 'setNotice'
+  | 'setSettings'
+  | 'setFlavor'
+  | 'selectEngine'
+  | 'undo'
+  | 'redo'
+  | 'applyPrinterPreset'
+  | 'applyMaterialPreset'
+  | 'savePrinterPreset'
+  | 'saveMaterialPreset'
+  | 'deletePrinterPreset'
+  | 'deleteMaterialPreset'
+  | 'toggleObjectCustom'
+  | 'patchObjectSettings'
+  | 'addHeightRange'
+  | 'patchHeightRange'
+  | 'removeHeightRange'
+  | 'setMode'
+  | 'setGizmoMode'
+  | 'setGizmoSpeed'
+  | 'select'
+  | 'selectMany'
+  | 'setSelectMode'
+> {
   const { set, get, snapshotOf, restoreOf, hist, editObjects, resetCoalesce } = c;
   const allPrinter = (): PrinterPreset[] => [...PRINTER_PRESETS, ...get().userPrinterPresets];
   const allMaterial = (): MaterialPreset[] => [...MATERIAL_PRESETS, ...get().userMaterialPresets];
@@ -79,13 +99,7 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
     }
   };
   /** State patch for undo or redo: the snapshot fields, the new history and the tool state reset. */
-  const restoreHistory = (
-    st: AppState,
-    target: Snapshot,
-    past: Snapshot[],
-    future: Snapshot[],
-    keepSculpt = false,
-  ): Partial<AppState> => ({
+  const restoreHistory = (st: AppState, target: Snapshot, past: Snapshot[], future: Snapshot[], keepSculpt = false): Partial<AppState> => ({
     ...staleSlice(st),
     ...restoreOf(target),
     past,
@@ -171,11 +185,7 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
     deleteMaterialPreset: (id) => deletePreset('material', id),
 
     toggleObjectCustom: (id, enabled) => {
-      set((st) =>
-        editObjects(st, (o) =>
-          o.id === id ? { ...o, settings: enabled ? objectSettingsFrom(st.settings) : undefined } : o,
-        ),
-      );
+      set((st) => editObjects(st, (o) => (o.id === id ? { ...o, settings: enabled ? objectSettingsFrom(st.settings) : undefined } : o)));
     },
 
     patchObjectSettings: (id, patch) => {
@@ -274,9 +284,7 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
       let selectedIds: string[];
       if (!id) selectedIds = [];
       else if (additive) {
-        selectedIds = st.selectedIds.includes(id)
-          ? st.selectedIds.filter((x) => x !== id)
-          : [...st.selectedIds, id];
+        selectedIds = st.selectedIds.includes(id) ? st.selectedIds.filter((x) => x !== id) : [...st.selectedIds, id];
       } else selectedIds = [id];
       const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
       const keepPick = Boolean(st.directSelection && selectedIds.includes(st.directSelection.objectId));
@@ -316,6 +324,6 @@ export function createSettingsActions(c: StoreApi): Pick<AppState, 'setNotice' |
         ...(st.tool?.kind === 'select' ? { tool: { kind: 'select' as const, mode: selectMode } } : {}),
         directSelection: null,
       }));
-    }
+    },
   };
 }

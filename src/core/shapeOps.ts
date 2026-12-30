@@ -108,7 +108,11 @@ export function hollowManifold(solid: Manifold, wall: number, drain?: HollowOpti
     throw new Error('Hollow with drain holes failed on this object. Try a smaller hole.');
   } finally {
     for (const c of cutters) {
-      try { c.delete(); } catch { /* already deleted */ }
+      try {
+        c.delete();
+      } catch {
+        /* already deleted */
+      }
     }
   }
 }

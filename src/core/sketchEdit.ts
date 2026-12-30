@@ -138,7 +138,10 @@ export function drag(s: Sketch, id: string, from: Pt2, to: Pt2): Sketch {
 }
 
 /** Measured size for a new dimension of a line, an arc or two points. */
-export function measure(s: Sketch, target: { entity?: string; a?: string; b?: string }): { kind: Dimension['kind']; a?: string; b?: string; entity?: string; value: number } | null {
+export function measure(
+  s: Sketch,
+  target: { entity?: string; a?: string; b?: string },
+): { kind: Dimension['kind']; a?: string; b?: string; entity?: string; value: number } | null {
   const e = s.entities.find((x) => x.id === target.entity);
   const [a, b] = e?.kind === 'line' ? [e.a, e.b] : [target.a, target.b];
   if (e?.kind === 'arc') return { kind: 'radius', entity: e.id, value: hypot(pointOf(s, e.center), pointOf(s, e.start)) };
@@ -174,5 +177,7 @@ export function joinPoints(s: Sketch, keep: string, drop: string): { sketch: Ske
     .map((c) => ('a' in c ? { ...c, a: swap(c.a), b: swap(c.b) } : c))
     .filter((c) => ('a' in c ? c.a !== c.b : known.has(c.entity) && (!('other' in c) || known.has(c.other))));
   const next = solveSketch({ points: s.points.filter((p) => p.id !== drop), entities, constraints });
-  return sketchIsSolved(next) || !sketchIsSolved(s) ? { sketch: next } : { sketch: s, error: 'These points cannot meet with the constraints they have.' };
+  return sketchIsSolved(next) || !sketchIsSolved(s)
+    ? { sketch: next }
+    : { sketch: s, error: 'These points cannot meet with the constraints they have.' };
 }

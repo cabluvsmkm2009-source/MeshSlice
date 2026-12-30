@@ -59,7 +59,11 @@ function meshNames(root: StepNode | undefined, meshes: StepMesh[], fileName: str
     for (const child of node.children ?? []) walk(child);
   };
   if (root) walk(root);
-  const stem = fileName.replace(/^.*[\\/]/, '').replace(/\.(step|stp)$/i, '').trim() || 'Part';
+  const stem =
+    fileName
+      .replace(/^.*[\\/]/, '')
+      .replace(/\.(step|stp)$/i, '')
+      .trim() || 'Part';
   const used = new Map<string, number>();
   return meshes.map((mesh, i) => {
     const meshName = typeof mesh.name === 'string' ? mesh.name.trim() : '';

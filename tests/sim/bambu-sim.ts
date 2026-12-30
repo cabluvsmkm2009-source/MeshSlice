@@ -66,7 +66,10 @@ export class BambuSim {
   private clients = new Set<tls.TLSSocket>();
   private sockets = new Set<net.Socket>();
 
-  constructor(readonly machine: SimMachine, readonly opts: BambuSimOptions = {}) {
+  constructor(
+    readonly machine: SimMachine,
+    readonly opts: BambuSimOptions = {},
+  ) {
     this.serial = opts.serial ?? '01S00TEST0000001';
     this.code = opts.code ?? 'test-code';
     machine.changed = () => this.report(this.part());
@@ -85,7 +88,11 @@ export class BambuSim {
       this.servers.push(server);
       return (server.address() as net.AddressInfo).port;
     };
-    this.ports = { mqtt: await listen((s) => this.mqtt(s)), ftps: await listen((s) => this.ftp(s)), camera: await listen((s) => this.camera(s)) };
+    this.ports = {
+      mqtt: await listen((s) => this.mqtt(s)),
+      ftps: await listen((s) => this.ftp(s)),
+      camera: await listen((s) => this.camera(s)),
+    };
     return this;
   }
 

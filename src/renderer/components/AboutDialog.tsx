@@ -18,12 +18,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div
-        className="modal-card narrow"
-        role="dialog"
-        aria-label="About MeshSlice Studio"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="modal-card narrow" role="dialog" aria-label="About MeshSlice Studio" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div className="modal-title">
             <img className="about-logo" src="./icon.png" alt="" draggable={false} />
@@ -38,9 +33,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
             MeshSlice Studio <strong>{version ? `version ${version}` : 'version…'}</strong>
           </p>
           <p className="muted small">3D modeling and slicing in one desktop app.</p>
-          <p className="muted small">
-            Built with Electron, React, Three.js and the open-source Manifold geometry kernel.
-          </p>
+          <p className="muted small">Built with Electron, React, Three.js and the open-source Manifold geometry kernel.</p>
           <div className="print-actions">
             <button className="btn" onClick={onClose}>
               Close

@@ -443,7 +443,15 @@ describe('history, queue and printer persistence', () => {
 
   test('a print that ran when the app closed stays open, one for each printer', () => {
     const job = (id: string, printerId: string): PrintJob => ({
-      id, printerId, printerName: printerId, fileName: `${id}.gcode`, startedAt: 1, endedAt: null, state: 'printing', grams: 5, cost: null,
+      id,
+      printerId,
+      printerName: printerId,
+      fileName: `${id}.gcode`,
+      startedAt: 1,
+      endedAt: null,
+      state: 'printing',
+      grams: 5,
+      cost: null,
     });
     saveStoredState({
       printers: [{ id: 'p1', name: 'One', kind: 'octoprint', url: 'http://one', apiKey: '' }],
@@ -462,7 +470,8 @@ describe('history, queue and printer persistence', () => {
     let asked = 0;
     Object.defineProperty(globalThis, 'window', { value: { api: { stateStored: () => asked++ } }, configurable: true, writable: true });
     try {
-      for (let i = 0; i < 5; i++) saveStoredState({ printers: [], activePrinterId: String(i) } as unknown as Parameters<typeof saveStoredState>[0]);
+      for (let i = 0; i < 5; i++)
+        saveStoredState({ printers: [], activePrinterId: String(i) } as unknown as Parameters<typeof saveStoredState>[0]);
       await new Promise((done) => setTimeout(done, 200));
       expect(asked).toBe(1);
     } finally {

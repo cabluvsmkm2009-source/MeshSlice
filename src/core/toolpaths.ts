@@ -523,13 +523,7 @@ function pushWallRing(
 
 // ---- Adhesion: skirt and brim on the first layer. ----
 
-export function addSkirtPaths(
-  buckets: PathBuckets,
-  base: CrossSection,
-  s: PrintSettings,
-  lw: number,
-  alignedSeam: boolean,
-): void {
+export function addSkirtPaths(buckets: PathBuckets, base: CrossSection, s: PrintSettings, lw: number, alignedSeam: boolean): void {
   for (let j = 0; j < s.skirtLoops; j++) {
     const dist = Math.max(0.2, s.skirtDistance) + (j + 0.5) * lw;
     const ring = base.offset(dist, 'Round');
@@ -540,13 +534,7 @@ export function addSkirtPaths(
   }
 }
 
-export function addBrimPaths(
-  buckets: PathBuckets,
-  footprint: CrossSection,
-  s: PrintSettings,
-  lw: number,
-  alignedSeam: boolean,
-): void {
+export function addBrimPaths(buckets: PathBuckets, footprint: CrossSection, s: PrintSettings, lw: number, alignedSeam: boolean): void {
   // Round to the nearest line count so the brim does not grow past the set width.
   const loops = Math.max(1, Math.min(60, Math.round(s.brimWidth / lw)));
   for (let k = 0; k < loops; k++) {
@@ -930,7 +918,10 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
           }
         } else if (ctx.infillPattern === 'adaptivecubic') {
           // Bands from the walls inward: dense near the walls, sparse in the middle.
-          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity;
           for (const poly of polys) {
             for (const [x, y] of poly) {
               if (x < minX) minX = x;
@@ -984,7 +975,10 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
           const ca = Math.cos(a);
           const sa = Math.sin(a);
           const rot: Pt[][] = polys.map((poly) => poly.map(([x, y]) => [x * ca + y * sa, -x * sa + y * ca] as Pt));
-          let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+          let uMin = Infinity,
+            uMax = -Infinity,
+            vMin = Infinity,
+            vMax = -Infinity;
           for (const poly of rot) {
             for (const [u, v] of poly) {
               if (u < uMin) uMin = u;
@@ -1025,7 +1019,10 @@ export function addModelLayerPaths(buckets: PathBuckets, cs: CrossSection, ctx: 
           }
         } else if (ctx.infillPattern === 'lightning') {
           // Sparse short branches on a wide grid: fast, little plastic, little strength.
-          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity;
           for (const poly of polys) {
             for (const [x, y] of poly) {
               if (x < minX) minX = x;

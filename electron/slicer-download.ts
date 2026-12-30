@@ -306,9 +306,7 @@ async function unpack(release: SlicerRelease, archive: string, dir: string, work
       // ditto keeps signatures, links and permissions intact.
       await run('ditto', [src, path.join(dir, app)]);
     } finally {
-      await run('hdiutil', ['detach', mnt, '-quiet']).catch(() =>
-        run('hdiutil', ['detach', mnt, '-force']).catch(() => undefined),
-      );
+      await run('hdiutil', ['detach', mnt, '-quiet']).catch(() => run('hdiutil', ['detach', mnt, '-force']).catch(() => undefined));
     }
     return;
   }

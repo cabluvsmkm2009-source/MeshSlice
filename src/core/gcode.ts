@@ -204,9 +204,15 @@ export function planEndTemplateUpdate(current: string, stock: string, savedIsSto
  * in their order, after the stock lines. A template with no stock line is returned as it is.
  */
 export function mergeStartTemplate(current: string, stock: string): StartTemplateMerge {
-  const stockLines = stock.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const stockLines = stock
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
   const stockSet = new Set(stockLines);
-  const saved = current.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const saved = current
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
   let matched = 0;
   const kept: string[] = [];
   const seen = new Set<string>();

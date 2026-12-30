@@ -52,7 +52,9 @@ export function SlicerSetup() {
           </section>
           <section className="print-section">
             <strong>{machine ? '✓ ' : ''}2. Choose your printer</strong>
-            <p className="muted small">This loads OrcaSlicer's own printer, quality and filament settings. You need internet the first time.</p>
+            <p className="muted small">
+              This loads OrcaSlicer's own printer, quality and filament settings. You need internet the first time.
+            </p>
             <OrcaProfilePicker />
           </section>
           <div className="print-actions">

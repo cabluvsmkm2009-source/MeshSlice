@@ -17,7 +17,10 @@ import { packSolids, solidFromData, unpackSolids, type MeshJob, type MeshResults
 import { buffersIn, createJobRunner } from './worker-rpc';
 
 const run = createJobRunner<MeshJob>(() => new Worker(new URL('./mesh-worker.ts', import.meta.url)), { wasmUrl });
-const inWorker = run as <K extends MeshJob['kind']>(job: Extract<MeshJob, { kind: K }>, transfer?: ArrayBuffer[]) => Promise<{ result: MeshResults[K] } | null>;
+const inWorker = run as <K extends MeshJob['kind']>(
+  job: Extract<MeshJob, { kind: K }>,
+  transfer?: ArrayBuffer[],
+) => Promise<{ result: MeshResults[K] } | null>;
 
 /** Mesh checks and 3D view triangles of solids that did not change, by meshKey. */
 const reports = new WeakMap<object, MeshReport>();
@@ -97,8 +100,14 @@ export async function checkModels(models: PlateModel[], settings: PreflightSetti
 /** Project file bytes. With a recovery name it is the text of the recovery copy. */
 export async function projectBytes({ objects, settings, extra }: ProjectData, recoveryName?: string): Promise<Uint8Array | string> {
   const packed = packSolids({ objects, otherPlates: extra.otherPlates });
-  const meshes = [packed.objects, ...(packed.otherPlates ?? []).map((p) => p.objects)].flat().flatMap((o) => [o.manifold, o.base, o.cadSolid]);
-  const project = { objects: packed.objects, settings, extra: { ...extra, ...(packed.otherPlates ? { otherPlates: packed.otherPlates } : {}) } } as ProjectData;
+  const meshes = [packed.objects, ...(packed.otherPlates ?? []).map((p) => p.objects)]
+    .flat()
+    .flatMap((o) => [o.manifold, o.base, o.cadSolid]);
+  const project = {
+    objects: packed.objects,
+    settings,
+    extra: { ...extra, ...(packed.otherPlates ? { otherPlates: packed.otherPlates } : {}) },
+  } as ProjectData;
   const done = await inWorker({ kind: 'save', project, ...(recoveryName === undefined ? {} : { recoveryName }) }, buffersIn(meshes));
   if (done) return done.result;
   const text = serializeProject(objects, settings, extra);

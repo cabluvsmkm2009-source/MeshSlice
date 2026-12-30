@@ -12,13 +12,7 @@ import { resinJobFileName, resinSummary, sliceResin } from '../core/resin';
 import { readGcode } from './gcode-client';
 import { meshReports, thinWalls } from './mesh-client';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
-import {
-  worldFuzzyPaint,
-  worldManifold,
-  worldPaint,
-  worldSeamPaint,
-  worldSupportPaint,
-} from './scene';
+import { worldFuzzyPaint, worldManifold, worldPaint, worldSeamPaint, worldSupportPaint } from './scene';
 import { SIM_OFF, type AppState } from './store-types';
 import type { StoreApi } from './store-core';
 
@@ -27,7 +21,9 @@ function timelineOf(preview: ParsedGcode | null, stats: SliceStats | null) {
   return preview ? getPrintTimeline(preview, stats?.timeSec) : null;
 }
 
-export function createSliceActions(c: StoreApi): Pick<
+export function createSliceActions(
+  c: StoreApi,
+): Pick<
   AppState,
   | 'sliceNow'
   | 'setShowSeams'
@@ -93,7 +89,12 @@ export function createSliceActions(c: StoreApi): Pick<
         if (!files || files.length === 0) return;
         const file = files[0];
         const settings = get().settings;
-        const { text, ...sum } = await readGcode({ kind: 'summary', name: file.name, data: file.data, filamentDiameter: settings.filamentDiameter });
+        const { text, ...sum } = await readGcode({
+          kind: 'summary',
+          name: file.name,
+          data: file.data,
+          filamentDiameter: settings.filamentDiameter,
+        });
         if (sum.segments === 0) throw new Error(`${file.name} has no extrusion moves to preview.`);
         const area = Math.PI * Math.pow(Math.max(0.5, settings.filamentDiameter) / 2, 2);
         set({
@@ -133,7 +134,12 @@ export function createSliceActions(c: StoreApi): Pick<
         const settings = get().settings;
         const [left, right] = await Promise.all(
           files.slice(0, 2).map(async (file) => {
-            const { text: _text, ...sum } = await readGcode({ kind: 'summary', name: file.name, data: file.data, filamentDiameter: settings.filamentDiameter });
+            const { text: _text, ...sum } = await readGcode({
+              kind: 'summary',
+              name: file.name,
+              data: file.data,
+              filamentDiameter: settings.filamentDiameter,
+            });
             return sum;
           }),
         );
@@ -320,14 +326,20 @@ export function createSliceActions(c: StoreApi): Pick<
         const plateColorSet = new Set<string>();
         const bedCorner = readOrcaBase(settings.orcaBase)?.origin ?? [0, 0];
         if (settings.engine === 'builtin' && settings.orcaMachine && (bedCorner[0] || bedCorner[1])) {
-          notes.push(`${settings.orcaMachine} counts from the middle of its bed. Use this quick preview to look only, and slice with OrcaSlicer to print.`);
+          notes.push(
+            `${settings.orcaMachine} counts from the middle of its bed. Use this quick preview to look only, and slice with OrcaSlicer to print.`,
+          );
         }
         if (settings.engine !== 'builtin') {
           if (settings.engine === 'orca' && lowered.length) {
-            notes.push(`${lowered.join(', ')} ${lowered.length === 1 ? 'is' : 'are'} above the bed. OrcaSlicer prints ${lowered.length === 1 ? 'it' : 'them'} on the bed.`);
+            notes.push(
+              `${lowered.join(', ')} ${lowered.length === 1 ? 'is' : 'are'} above the bed. OrcaSlicer prints ${lowered.length === 1 ? 'it' : 'them'} on the bed.`,
+            );
           }
           if (sentColors.some((color, i) => color !== printable[i].color)) {
-            notes.push('Models without paint print in one filament. To print each model in its own color, turn on Print model colors under Slicing engine.');
+            notes.push(
+              'Models without paint print in one filament. To print each model in its own color, turn on Print model colors under Slicing engine.',
+            );
           }
           printable.forEach((o, i) => {
             plateColorSet.add(sentColors[i].toLowerCase());
@@ -422,9 +434,7 @@ export function createSliceActions(c: StoreApi): Pick<
     },
     toggleFeature: (f) =>
       set((st) => ({
-        hiddenFeatures: st.hiddenFeatures.includes(f)
-          ? st.hiddenFeatures.filter((x) => x !== f)
-          : [...st.hiddenFeatures, f],
+        hiddenFeatures: st.hiddenFeatures.includes(f) ? st.hiddenFeatures.filter((x) => x !== f) : [...st.hiddenFeatures, f],
       })),
     setShowGhost: (showGhost) => set({ showGhost }),
     setShowSeams: (showSeams) => set({ showSeams }),
@@ -493,6 +503,6 @@ export function createSliceActions(c: StoreApi): Pick<
       } else {
         set({ simTime: t, previewLayer: layerAtTime(tl, st.preview, t) });
       }
-    }
+    },
   };
 }

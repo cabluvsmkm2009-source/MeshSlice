@@ -1,7 +1,17 @@
 // Links between objects on the plate and their CAD history: placement, picking and exact STEP export.
 import type { Manifold } from 'manifold-3d';
 import { Matrix4, Vector3 } from 'three';
-import { edgeRef, flatFaceAt, nearestPartEdge, sameEdge, toFrame, type CadPart, type EdgeRef, type PartFace, type PartMesh } from '../core/cadPart';
+import {
+  edgeRef,
+  flatFaceAt,
+  nearestPartEdge,
+  sameEdge,
+  toFrame,
+  type CadPart,
+  type EdgeRef,
+  type PartFace,
+  type PartMesh,
+} from '../core/cadPart';
 import type { Pt2 } from '../core/sketch';
 import { manifoldFromTriangles } from '../core/stl';
 import type { Vec3 } from '../core/types';
@@ -85,7 +95,10 @@ export function pickedEdges(o: SceneObject, mesh: PartMesh, sel: DirectSelection
   const back = partMatrix(o).invert();
   const out: EdgeRef[] = [];
   for (const e of sel.edges) {
-    const p = new Vector3(...e.a).add(new Vector3(...e.b)).multiplyScalar(0.5).applyMatrix4(back);
+    const p = new Vector3(...e.a)
+      .add(new Vector3(...e.b))
+      .multiplyScalar(0.5)
+      .applyMatrix4(back);
     const found = nearestPartEdge(mesh, [p.x, p.y, p.z], 0.3);
     if (found && !out.some((x) => sameEdge(x, found))) out.push(edgeRef(found));
   }

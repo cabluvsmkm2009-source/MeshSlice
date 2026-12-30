@@ -10,13 +10,7 @@ import { nearSharpEdgeOnScreen } from './directPick';
 export type MeshLookup = (id: string) => THREE.Mesh | undefined;
 
 /** Point the raycaster from the camera through a pointer position in canvas pixels. */
-export function aimRay(
-  raycaster: THREE.Raycaster,
-  camera: THREE.Camera,
-  rect: DOMRect,
-  clientX: number,
-  clientY: number,
-): void {
+export function aimRay(raycaster: THREE.Raycaster, camera: THREE.Camera, rect: DOMRect, clientX: number, clientY: number): void {
   const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
   const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(new THREE.Vector2(nx, ny), camera);
@@ -75,7 +69,10 @@ export function paintPick(
   }
   if (faces.length === 0) return null;
   const id = String(mesh.userData.objectId);
-  const key = `${id}|${color}|${erase ? 1 : 0}|${faces.map((t) => triangleKey(t)).sort().join(';')}`;
+  const key = `${id}|${color}|${erase ? 1 : 0}|${faces
+    .map((t) => triangleKey(t))
+    .sort()
+    .join(';')}`;
   const tris = new Float32Array(faces.length * 9);
   faces.forEach((t, i) => tris.set(t, i * 9));
   return { id, tris, key };
@@ -115,18 +112,11 @@ export function directPickAt(
 }
 
 /** Face normal in world space under the cursor for the lay flat tool. */
-export function layFlatPick(
-  raycaster: THREE.Raycaster,
-  objects: SceneObject[],
-  meshOf: MeshLookup,
-): { id: string; normal: Vec3 } | null {
+export function layFlatPick(raycaster: THREE.Raycaster, objects: SceneObject[], meshOf: MeshLookup): { id: string; normal: Vec3 } | null {
   const hit = raycaster.intersectObjects(visibleMeshes(objects, meshOf, false), false)[0];
   if (!hit || !hit.face) return null;
   hit.object.updateMatrixWorld();
-  const normal = hit.face.normal
-    .clone()
-    .applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld))
-    .normalize();
+  const normal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
   return { id: String(hit.object.userData.objectId), normal: [normal.x, normal.y, normal.z] };
 }
 
@@ -145,11 +135,7 @@ export function pointerPoint(
   }
   const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   const out = new THREE.Vector3();
-  if (
-    raycaster.ray.intersectPlane(plane, out) &&
-    out.x >= -1e-6 && out.x <= bedX + 1e-6 &&
-    out.y >= -1e-6 && out.y <= bedY + 1e-6
-  ) {
+  if (raycaster.ray.intersectPlane(plane, out) && out.x >= -1e-6 && out.x <= bedX + 1e-6 && out.y >= -1e-6 && out.y <= bedY + 1e-6) {
     return [out.x, out.y, out.z];
   }
   return null;
@@ -169,11 +155,7 @@ export interface ScreenRect {
   bottom: number;
 }
 
-function projectPoint(
-  p: THREE.Vector3,
-  camera: THREE.Camera,
-  viewRect: DOMRect,
-): [number, number] | null {
+function projectPoint(p: THREE.Vector3, camera: THREE.Camera, viewRect: DOMRect): [number, number] | null {
   const e = camera.matrixWorldInverse.elements;
   const depth = e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14];
   if (depth >= 0) return null;
@@ -289,7 +271,11 @@ export function facesInRect(
       e2.copy(c).sub(a);
       n.copy(e1).cross(e2);
       if (n.lengthSq() < 1e-12) continue;
-      mid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+      mid
+        .copy(a)
+        .add(b)
+        .add(c)
+        .multiplyScalar(1 / 3);
       // Back faces do not take part: a box over the front of a model must not pick its hidden back.
       if (n.dot(mid.clone().sub(camera.position).multiplyScalar(-1)) <= 0) continue;
       const pa = projectPoint(a, camera, viewRect);

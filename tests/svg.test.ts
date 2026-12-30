@@ -63,26 +63,23 @@ describe('SVG import and extrusion', () => {
 
   test('holes stay open with evenodd or with the nonzero winding rule', () => {
     // Same winding for outer and inner shape: evenodd makes the inner shape a hole.
-    const evenodd = svgToManifold(
-      `<svg><path fill-rule="evenodd" d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/></svg>`,
-      { width: 50, depth: 2 },
-    );
+    const evenodd = svgToManifold(`<svg><path fill-rule="evenodd" d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/></svg>`, {
+      width: 50,
+      depth: 2,
+    });
     // (100^2 - 50^2) at half scale = 1875 mm2, times 2 mm.
     expect(evenodd.volume()).toBeCloseTo(1875 * 2, 1);
     expect(evenodd.genus()).toBe(1);
 
     // Opposite winding for the inner shape: nonzero makes it a hole too.
-    const nonzero = svgToManifold(
-      `<svg><path style="fill-rule:nonzero" d="M0 0 H100 V100 H0 Z M25 25 V75 H75 V25 Z"/></svg>`,
-      { width: 50, depth: 2 },
-    );
+    const nonzero = svgToManifold(`<svg><path style="fill-rule:nonzero" d="M0 0 H100 V100 H0 Z M25 25 V75 H75 V25 Z"/></svg>`, {
+      width: 50,
+      depth: 2,
+    });
     expect(nonzero.volume()).toBeCloseTo(1875 * 2, 1);
 
     // Same winding with nonzero: the inner shape is filled, not a hole.
-    const filled = svgToManifold(
-      `<svg><path d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/></svg>`,
-      { width: 50, depth: 2 },
-    );
+    const filled = svgToManifold(`<svg><path d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"/></svg>`, { width: 50, depth: 2 });
     expect(filled.volume()).toBeCloseTo(2500 * 2, 1);
   });
 
@@ -128,10 +125,10 @@ describe('SVG import and extrusion', () => {
   });
 
   test('curves and arcs flatten into a closed solid', () => {
-    const solid = svgToManifold(
-      `<svg><path d="M10 50 C 10 10, 50 10, 50 50 S 90 90, 90 50 A 20 20 0 0 1 50 70 Q 30 70 10 50 Z"/></svg>`,
-      { width: 40, depth: 2 },
-    );
+    const solid = svgToManifold(`<svg><path d="M10 50 C 10 10, 50 10, 50 50 S 90 90, 90 50 A 20 20 0 0 1 50 70 Q 30 70 10 50 Z"/></svg>`, {
+      width: 40,
+      depth: 2,
+    });
     expect(solid.volume()).toBeGreaterThan(0);
     expect(solid.isEmpty()).toBe(false);
     expect(solid.genus()).toBe(0);
@@ -147,9 +144,9 @@ describe('SVG import and extrusion', () => {
     expect(() => svgToManifold(square(), { width: 0, depth: 2 })).toThrow(/width must be greater than zero/);
     expect(() => svgToManifold(square(), { width: 20, depth: 0 })).toThrow(/Thickness must be greater than zero/);
     // A hidden shape does not extrude.
-    expect(() => svgToManifold(`<svg><g display="none"><rect x="0" y="0" width="10" height="10"/></g></svg>`, { width: 20, depth: 2 })).toThrow(
-      /no filled shapes/,
-    );
+    expect(() =>
+      svgToManifold(`<svg><g display="none"><rect x="0" y="0" width="10" height="10"/></g></svg>`, { width: 20, depth: 2 }),
+    ).toThrow(/no filled shapes/);
   });
 });
 

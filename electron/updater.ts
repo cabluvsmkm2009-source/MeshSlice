@@ -5,13 +5,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import type {
-  UpdateAsset,
-  UpdateCheckResult,
-  UpdateDownloadResult,
-  UpdateInstallResult,
-  UpdateProgress,
-} from '../src/shared/api';
+import type { UpdateAsset, UpdateCheckResult, UpdateDownloadResult, UpdateInstallResult, UpdateProgress } from '../src/shared/api';
 
 /** An update file larger than this is stopped (500 MB). */
 export const MAX_UPDATE_BYTES = 500 * 1024 * 1024;
@@ -19,10 +13,7 @@ const FEED_TIMEOUT_MS = 15000;
 const MAX_FEED_CHARS = 200_000;
 
 /** Asset name in the update feed for a system, for example win-x64 or linux-x64. */
-export function platformAssetKey(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-): string {
+export function platformAssetKey(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
   const os = platform === 'win32' ? 'win' : platform === 'darwin' ? 'mac' : platform === 'linux' ? 'linux' : platform;
   return `${os}-${arch === 'arm64' ? 'arm64' : 'x64'}`;
 }
@@ -34,9 +25,7 @@ interface VersionParts {
 
 /** Read a version like 0.3.0, v1.2 or 1.0.0-beta.1. Returns null when it cannot be read. */
 export function parseVersion(raw: string): VersionParts | null {
-  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
-    String(raw ?? '').trim(),
-  );
+  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(raw ?? '').trim());
   if (!m) return null;
   const n = (s: string | undefined) => (s === undefined ? 0 : Number(s));
   const nums: [number, number, number] = [n(m[1]), n(m[2]), n(m[3])];
@@ -274,7 +263,9 @@ export async function downloadUpdate(
   fetchImpl: typeof fetch = fetch,
 ): Promise<UpdateDownloadResult> {
   const url = String(asset?.url ?? '').trim();
-  const sha = String(asset?.sha256 ?? '').trim().toLowerCase();
+  const sha = String(asset?.sha256 ?? '')
+    .trim()
+    .toLowerCase();
   if (!isAllowedUpdateUrl(url)) {
     return { ok: false, error: 'The update download address must start with https:// (http:// is allowed only for localhost).' };
   }
@@ -327,7 +318,8 @@ export async function downloadUpdate(
     await fsp.rm(partPath, { force: true });
     return {
       ok: false,
-      error: 'The downloaded update failed its SHA-256 check. MeshSlice Studio deleted the file. Try again or get the file from the release page.',
+      error:
+        'The downloaded update failed its SHA-256 check. MeshSlice Studio deleted the file. Try again or get the file from the release page.',
     };
   }
   await fsp.rename(partPath, finalPath);
@@ -571,7 +563,10 @@ export function installUpdate(filePath: string, opts: InstallUpdateOptions): Upd
       return { ok: false, error: 'MeshSlice Studio could not find its app bundle. Run the downloaded file yourself: ' + file };
     }
     if (bundle.startsWith('/Volumes/')) {
-      return { ok: false, error: 'Move MeshSlice Studio to Applications before installing an update. Run the downloaded file yourself: ' + file };
+      return {
+        ok: false,
+        error: 'Move MeshSlice Studio to Applications before installing an update. Run the downloaded file yourself: ' + file,
+      };
     }
     relaunch = path.resolve(bundle);
   }

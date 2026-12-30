@@ -16,14 +16,70 @@ export const MODEL_ACTIONS: { id: ModelAction; label: string; title: string; ico
 export type ToolKind = 'select' | 'layflat' | 'measure' | 'sketch' | 'paint' | 'direct' | 'sculpt';
 
 /** Icon tiles in the Tools section: one for each tool. Click a tool to turn it on; click it again to stop it. */
-export const RAIL_TOOLS: { id: ToolKind; label: string; title: string; icon: ToolIconName; needsModel: boolean; tool: NonNullable<Tool> }[] = [
-  { id: 'select', label: 'Select', title: 'Drag a box to select objects, faces or edges', icon: 'select', needsModel: false, tool: { kind: 'select', mode: 'objects' } },
-  { id: 'layflat', label: 'Lay flat', title: 'Click a face on a model to set that face on the bed', icon: 'layflat', needsModel: true, tool: { kind: 'layflat' } },
-  { id: 'measure', label: 'Measure', title: 'Click two points to measure the distance between them', icon: 'measure', needsModel: false, tool: { kind: 'measure' } },
-  { id: 'sketch', label: 'Sketch & extrude', title: 'Click corners on the bed, then extrude a solid', icon: 'sketch', needsModel: false, tool: { kind: 'sketch' } },
-  { id: 'paint', label: 'Paint', title: 'Click or drag on a model to paint it', icon: 'paint', needsModel: true, tool: { kind: 'paint', erase: false } },
-  { id: 'direct', label: 'Face & edge', title: 'Click a face to extrude it, or an edge to chamfer or round it', icon: 'direct', needsModel: true, tool: { kind: 'direct' } },
-  { id: 'sculpt', label: 'Sculpt', title: 'Voxel remesh the model, then drag on it with a brush', icon: 'smooth', needsModel: true, tool: { kind: 'sculpt' } },
+export const RAIL_TOOLS: {
+  id: ToolKind;
+  label: string;
+  title: string;
+  icon: ToolIconName;
+  needsModel: boolean;
+  tool: NonNullable<Tool>;
+}[] = [
+  {
+    id: 'select',
+    label: 'Select',
+    title: 'Drag a box to select objects, faces or edges',
+    icon: 'select',
+    needsModel: false,
+    tool: { kind: 'select', mode: 'objects' },
+  },
+  {
+    id: 'layflat',
+    label: 'Lay flat',
+    title: 'Click a face on a model to set that face on the bed',
+    icon: 'layflat',
+    needsModel: true,
+    tool: { kind: 'layflat' },
+  },
+  {
+    id: 'measure',
+    label: 'Measure',
+    title: 'Click two points to measure the distance between them',
+    icon: 'measure',
+    needsModel: false,
+    tool: { kind: 'measure' },
+  },
+  {
+    id: 'sketch',
+    label: 'Sketch & extrude',
+    title: 'Click corners on the bed, then extrude a solid',
+    icon: 'sketch',
+    needsModel: false,
+    tool: { kind: 'sketch' },
+  },
+  {
+    id: 'paint',
+    label: 'Paint',
+    title: 'Click or drag on a model to paint it',
+    icon: 'paint',
+    needsModel: true,
+    tool: { kind: 'paint', erase: false },
+  },
+  {
+    id: 'direct',
+    label: 'Face & edge',
+    title: 'Click a face to extrude it, or an edge to chamfer or round it',
+    icon: 'direct',
+    needsModel: true,
+    tool: { kind: 'direct' },
+  },
+  {
+    id: 'sculpt',
+    label: 'Sculpt',
+    title: 'Voxel remesh the model, then drag on it with a brush',
+    icon: 'smooth',
+    needsModel: true,
+    tool: { kind: 'sculpt' },
+  },
 ];
 
 export const SHAPES: ShapeKind[] = ['box', 'cylinder', 'sphere', 'cone'];

@@ -115,9 +115,7 @@ export function SlicerDownload(props: { engine: ExternalEngine; busy: boolean })
   if (!info.available) {
     return <p className="muted small">No automatic download of {label} is available for this system.</p>;
   }
-  let text = info.installed
-    ? `Use downloaded ${label}`
-    : `Download ${label} (${Math.round(info.sizeBytes / 1e6)} MB)`;
+  let text = info.installed ? `Use downloaded ${label}` : `Download ${label} (${Math.round(info.sizeBytes / 1e6)} MB)`;
   if (progress?.engine === engine) {
     if (progress.phase === 'unpack') {
       text = 'Unpacking\u2026';

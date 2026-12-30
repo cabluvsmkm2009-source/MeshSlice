@@ -117,8 +117,7 @@ const octo = (over: Partial<PrinterConfig> = {}): PrinterConfig => ({
   apiKey: OCTO_KEY,
   ...over,
 });
-const linked = (over: Partial<PrinterConfig> = {}): PrinterConfig =>
-  octo({ spoolmanUrl: base, spoolmanSpoolId: '3', ...over });
+const linked = (over: Partial<PrinterConfig> = {}): PrinterConfig => octo({ spoolmanUrl: base, spoolmanSpoolId: '3', ...over });
 
 describe('Spoolman API', () => {
   test('test connection reads the version and explains an unreachable server or a wrong address', async () => {
@@ -198,7 +197,6 @@ describe('Spoolman API', () => {
     expect(dead.ok).toBe(false);
     expect(dead.error).toContain('Could not reach Spoolman at http://127.0.0.1:1');
   });
-
 });
 
 function baseStatus(over: Partial<PrinterStatus> = {}): PrinterStatus {

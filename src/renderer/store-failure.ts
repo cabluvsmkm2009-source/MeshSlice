@@ -1,12 +1,6 @@
 // Camera checks for failed prints: look every few seconds, pause on a failure, and say so
 // plainly when nothing is being watched.
-import {
-  CHECK_EVERY_MS,
-  evaluateFailure,
-  newFailureWatch,
-  resumeFailureWatch,
-  type FailureWatchState,
-} from '../core/failureWatch';
+import { CHECK_EVERY_MS, evaluateFailure, newFailureWatch, resumeFailureWatch, type FailureWatchState } from '../core/failureWatch';
 import type { PrinterConfig, PrinterStatus } from '../shared/api';
 import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';

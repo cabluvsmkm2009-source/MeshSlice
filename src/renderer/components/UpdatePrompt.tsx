@@ -42,9 +42,7 @@ export function UpdatePrompt() {
           </button>
         </div>
         <div className="modal-body">
-          <p className="small">
-            You have MeshSlice Studio {prompt.currentVersion}. Do you want to install the new version now?
-          </p>
+          <p className="small">You have MeshSlice Studio {prompt.currentVersion}. Do you want to install the new version now?</p>
           {info?.notes && <p className="muted small">{info.notes}</p>}
           {downloading ? (
             <>
@@ -52,9 +50,7 @@ export function UpdatePrompt() {
                 <div
                   className="update-bar-fill"
                   style={{
-                    width: progress?.total
-                      ? `${Math.min(100, (100 * progress.received) / progress.total)}%`
-                      : '100%',
+                    width: progress?.total ? `${Math.min(100, (100 * progress.received) / progress.total)}%` : '100%',
                   }}
                 />
               </div>
@@ -65,13 +61,12 @@ export function UpdatePrompt() {
             </>
           ) : asset ? (
             <p className="muted small">
-              MeshSlice Studio downloads {fileName}, checks it, then installs the new version. On macOS, MeshSlice Studio
-              replaces the app with the new version and starts it again.
+              MeshSlice Studio downloads {fileName}, checks it, then installs the new version. On macOS, MeshSlice Studio replaces the app
+              with the new version and starts it again.
             </p>
           ) : (
             <p className="muted small">
-              The update feed has no download for this system ({info?.platform ?? 'unknown'}). Use Help › Check for
-              Updates to check again.
+              The update feed has no download for this system ({info?.platform ?? 'unknown'}). Use Help › Check for Updates to check again.
             </p>
           )}
           <div className="print-actions">

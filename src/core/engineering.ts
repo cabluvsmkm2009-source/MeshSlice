@@ -205,8 +205,12 @@ export function drawingSvg(parts: DrawingPart[], title = 'MeshSlice drawing'): s
     );
   };
   const svg: string[] = [];
-  svg.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(1)}" height="${height.toFixed(1)}" viewBox="0 0 ${width.toFixed(1)} ${height.toFixed(1)}">`);
-  svg.push('<style>line{stroke:#111;stroke-width:0.35}line.dim{stroke:#2563eb;stroke-width:0.25}text{font:5px sans-serif;fill:#111}</style>');
+  svg.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width.toFixed(1)}" height="${height.toFixed(1)}" viewBox="0 0 ${width.toFixed(1)} ${height.toFixed(1)}">`,
+  );
+  svg.push(
+    '<style>line{stroke:#111;stroke-width:0.35}line.dim{stroke:#2563eb;stroke-width:0.25}text{font:5px sans-serif;fill:#111}</style>',
+  );
   svg.push(`<rect width="100%" height="100%" fill="#fff"/>`);
   svg.push(`<text x="${margin}" y="${(height - 10).toFixed(1)}" style="font:7px sans-serif">${title.replace(/[<>&]/g, '')}</text>`);
   svg.push('<g class="top">', edgeLines(parts, topProj), '</g>');

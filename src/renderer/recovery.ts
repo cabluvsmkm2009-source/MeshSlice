@@ -40,7 +40,10 @@ function projectExtraOf(
   };
 }
 
-type ProjectState = Pick<AppState, 'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates' | 'sketch' | 'cadOp' | 'joints' | 'configurations'>;
+type ProjectState = Pick<
+  AppState,
+  'objects' | 'settings' | 'activePlateId' | 'activePlateName' | 'otherPlates' | 'sketch' | 'cadOp' | 'joints' | 'configurations'
+>;
 
 /** The current project as file bytes. With a recovery name it is the recovery copy. */
 export function currentProjectBytes(st: ProjectState, recoveryName?: string): Promise<Uint8Array | string> {
@@ -63,10 +66,13 @@ export function clearRecoveryCopy(): void {
 export function scheduleRecoverySave(delayMs: number = RECOVERY_DELAY_MS, maxWaitMs: number = RECOVERY_MAX_WAIT_MS): void {
   if (recoveryTimer) clearTimeout(recoveryTimer);
   else waitingSince = Date.now();
-  recoveryTimer = setTimeout(() => {
-    recoveryTimer = null;
-    void writeRecoveryNow();
-  }, Math.max(0, Math.min(delayMs, waitingSince + maxWaitMs - Date.now())));
+  recoveryTimer = setTimeout(
+    () => {
+      recoveryTimer = null;
+      void writeRecoveryNow();
+    },
+    Math.max(0, Math.min(delayMs, waitingSince + maxWaitMs - Date.now())),
+  );
 }
 
 /** Cancel a pending recovery save. */
@@ -118,7 +124,6 @@ export async function flushRecoverySave(): Promise<void> {
   await writeRecoveryNow();
 }
 
-
 export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS, maxWaitMs: number = RECOVERY_MAX_WAIT_MS): () => void {
   if (!storeRef) return () => {};
   return storeRef.subscribe((s, prev) => {
@@ -141,4 +146,3 @@ export function attachRecoveryAutosave(delayMs: number = RECOVERY_DELAY_MS, maxW
     }
   });
 }
-

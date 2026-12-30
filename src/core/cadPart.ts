@@ -196,8 +196,7 @@ export function featureLabel(f: CadFeature): string {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x));
-const isPick = (v: unknown): v is Record<string, unknown> =>
-  isObj(v) && Number.isInteger(v.i) && Number.isInteger(v.n) && nums(v.at, 3);
+const isPick = (v: unknown): v is Record<string, unknown> => isObj(v) && Number.isInteger(v.i) && Number.isInteger(v.n) && nums(v.at, 3);
 const isFace = (v: unknown) => isPick(v) && typeof v.face === 'string';
 const isEdge = (v: unknown) => isPick(v) && typeof v.a === 'string' && typeof v.b === 'string';
 const allNums = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => Number.isFinite(o[k]));
@@ -228,7 +227,11 @@ export function isSketch(v: unknown): v is Sketch {
             : e.kind === 'spline' && Array.isArray(e.points) && e.points.length > 1 && e.points.every((p) => typeof p === 'string')),
     ) &&
     v.constraints.every(
-      (c) => isObj(c) && text(c, ['id', 'kind']) && (text(c, ['entity']) || text(c, ['a', 'b'])) && (!('value' in c) || Number.isFinite(c.value)),
+      (c) =>
+        isObj(c) &&
+        text(c, ['id', 'kind']) &&
+        (text(c, ['entity']) || text(c, ['a', 'b'])) &&
+        (!('value' in c) || Number.isFinite(c.value)),
     )
   );
 }

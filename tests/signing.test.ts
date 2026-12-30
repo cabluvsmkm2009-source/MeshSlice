@@ -18,31 +18,34 @@ describe('macOS signing', () => {
     expect(macSigning({ MESHSLICE_MAC_IDENTITY: 'A', MESHSLICE_MAC_NOTARY_PROFILE: 'p' })).toEqual({ identity: 'A', profile: 'p' });
   });
 
-  test.skipIf(process.platform === 'win32')('signs inner programs before the bundles around them, and skips links and plain files', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-sign-'));
-    dirs.push(dir);
-    const app = path.join(dir, 'X.app');
-    const code = Buffer.from('cffaedfe00000000', 'hex');
-    const files: [string, Buffer | string][] = [
-      ['Contents/MacOS/X', code],
-      ['Contents/Resources/app/main.cjs', 'js'],
-      ['Contents/Frameworks/F.framework/Versions/A/F', code],
-      ['Contents/Frameworks/F.framework/Versions/A/Helpers/crash', code],
-      ['Contents/Frameworks/H.app/Contents/MacOS/H', code],
-    ];
-    for (const [name, data] of files) {
-      await fs.mkdir(path.dirname(path.join(app, name)), { recursive: true });
-      await fs.writeFile(path.join(app, name), data);
-    }
-    await fs.symlink('A', path.join(app, 'Contents/Frameworks/F.framework/Versions/Current'));
-    const order = signingOrder(app).map((p) => path.relative(app, p));
-    const at = (name: string) => order.indexOf(name);
-    expect(order).toHaveLength(7);
-    expect(order.at(-1)).toBe('');
-    expect(at('Contents/Frameworks/F.framework/Versions/A/Helpers/crash')).toBeLessThan(at('Contents/Frameworks/F.framework'));
-    expect(at('Contents/Frameworks/H.app/Contents/MacOS/H')).toBeLessThan(at('Contents/Frameworks/H.app'));
-    expect(order.some((p) => p.includes('Current') || p.endsWith('.cjs'))).toBe(false);
-  });
+  test.skipIf(process.platform === 'win32')(
+    'signs inner programs before the bundles around them, and skips links and plain files',
+    async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-sign-'));
+      dirs.push(dir);
+      const app = path.join(dir, 'X.app');
+      const code = Buffer.from('cffaedfe00000000', 'hex');
+      const files: [string, Buffer | string][] = [
+        ['Contents/MacOS/X', code],
+        ['Contents/Resources/app/main.cjs', 'js'],
+        ['Contents/Frameworks/F.framework/Versions/A/F', code],
+        ['Contents/Frameworks/F.framework/Versions/A/Helpers/crash', code],
+        ['Contents/Frameworks/H.app/Contents/MacOS/H', code],
+      ];
+      for (const [name, data] of files) {
+        await fs.mkdir(path.dirname(path.join(app, name)), { recursive: true });
+        await fs.writeFile(path.join(app, name), data);
+      }
+      await fs.symlink('A', path.join(app, 'Contents/Frameworks/F.framework/Versions/Current'));
+      const order = signingOrder(app).map((p) => path.relative(app, p));
+      const at = (name: string) => order.indexOf(name);
+      expect(order).toHaveLength(7);
+      expect(order.at(-1)).toBe('');
+      expect(at('Contents/Frameworks/F.framework/Versions/A/Helpers/crash')).toBeLessThan(at('Contents/Frameworks/F.framework'));
+      expect(at('Contents/Frameworks/H.app/Contents/MacOS/H')).toBeLessThan(at('Contents/Frameworks/H.app'));
+      expect(order.some((p) => p.includes('Current') || p.endsWith('.cjs'))).toBe(false);
+    },
+  );
 });
 
 describe('Windows signing with Azure', () => {

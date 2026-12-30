@@ -19,7 +19,13 @@ export async function checkCad(cdp: Cdp, report: (ok: boolean, label: string, de
   const type = async (text: string) => {
     await cdp.send('Input.insertText', { text });
     for (const t of ['rawKeyDown', 'char', 'keyUp']) {
-      await cdp.send('Input.dispatchKeyEvent', { type: t, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: t === 'char' ? '\r' : undefined });
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: t,
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: 13,
+        text: t === 'char' ? '\r' : undefined,
+      });
     }
     await sleep(60);
   };
@@ -63,12 +69,23 @@ export async function checkCad(cdp: Cdp, report: (ok: boolean, label: string, de
   await sleep(300);
   await press('Fit view');
   await press('Line');
-  const corners = [[0, 0], [40, 0], [40, 10], [10, 10], [10, 30], [0, 30], [0, 0]];
+  const corners = [
+    [0, 0],
+    [40, 0],
+    [40, 10],
+    [10, 10],
+    [10, 30],
+    [0, 30],
+    [0, 0],
+  ];
   for (const [x, y] of corners) await canvas(x, y);
   await shot('cad-outline.png');
   await press('Select');
   // Give four sides their real size: pick the side, press Size, type the number.
-  for (const [x, y, size] of [[22, 0, 50], [50, 4, 6]]) {
+  for (const [x, y, size] of [
+    [22, 0, 50],
+    [50, 4, 6],
+  ]) {
     await canvas(x, y);
     await press('Size');
     await type(String(size));
@@ -115,17 +132,27 @@ export async function checkCad(cdp: Cdp, report: (ok: boolean, label: string, de
   await add(edge('{ a: at(6, 5, 6), b: at(6, 15, 6) }'), `{ kind: 'round', size: 4 }`);
   await add(edge('{ a: at(50, 0, 2), b: at(50, 0, 4) }', '{ a: at(50, 20, 2), b: at(50, 20, 4) }'), `{ kind: 'round', size: 4 }`);
   now = await state();
-  report(now.steps.join() === 'solid,hole,hole,round,round' && now.genus === 2, 'add holes and rounded edges', `${now.steps.join(', ')} ${now.error ?? ''}`);
+  report(
+    now.steps.join() === 'solid,hole,hole,round,round' && now.genus === 2,
+    'add holes and rounded edges',
+    `${now.steps.join(', ')} ${now.error ?? ''}`,
+  );
   await shot('cad-part.png');
 
-  await evaluate(`(() => { const s = window.__store.getState(); const o = s.objects.find((x) => x.id === s.selectedId); return s.openSketch({ featureId: o.cad.features[0].id }); })()`);
+  await evaluate(
+    `(() => { const s = window.__store.getState(); const o = s.objects.find((x) => x.id === s.selectedId); return s.openSketch({ featureId: o.cad.features[0].id }); })()`,
+  );
   await sleep(300);
   await press('50');
   await type('70');
   await press('Finish');
   await poll(async () => !(await state()).editing, 60_000);
   now = await state();
-  report(now.size.join() === '70,20,40' && now.genus === 2 && !now.error, 'change the first sketch', `${now.size.join(' × ')} mm, ${now.genus} holes ${now.error ?? ''}`);
+  report(
+    now.size.join() === '70,20,40' && now.genus === 2 && !now.error,
+    'change the first sketch',
+    `${now.size.join(' × ')} mm, ${now.genus} holes ${now.error ?? ''}`,
+  );
   // The history panel lists the steps, and a step opens with its sizes.
   await press('CAD');
   await sleep(200);
@@ -144,5 +171,9 @@ export async function checkCad(cdp: Cdp, report: (ok: boolean, label: string, de
     const count = (w) => res.text.split(w + '(').length - 1;
     return { solids: count('MANIFOLD_SOLID_BREP'), round: count('CYLINDRICAL_SURFACE'), read: back.parts?.length ?? 0, error: back.error };
   })()`);
-  report(step.solids === 1 && step.round === 7 && step.read === 1, 'export a clean STEP solid', `${step.solids} solid, ${step.round} round faces ${step.error ?? ''}`);
+  report(
+    step.solids === 1 && step.round === 7 && step.read === 1,
+    'export a clean STEP solid',
+    `${step.solids} solid, ${step.round} round faces ${step.error ?? ''}`,
+  );
 }

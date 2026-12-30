@@ -262,7 +262,8 @@ export class Viewport3D {
       this.drawnAt = now;
       this.renderer.render(this.scene, this.camera);
     };
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const) dom.addEventListener(type, this.redraw, { passive: true });
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const)
+      dom.addEventListener(type, this.redraw, { passive: true });
     this.gizmo.addEventListener('change', this.redraw);
     this.orbit.addEventListener('change', this.redraw);
     tick();
@@ -507,10 +508,7 @@ export class Viewport3D {
     const results = edgesInRect(st.objects, this.meshOf, this.camera, viewRect, box, st.directAngle);
     const chosen =
       results.find((r) => r.objectId === m.startObjectId) ??
-      results.reduce<(typeof results)[number] | null>(
-        (best, r) => (!best || r.edges.length > best.edges.length ? r : best),
-        null,
-      );
+      results.reduce<(typeof results)[number] | null>((best, r) => (!best || r.edges.length > best.edges.length ? r : best), null);
     this.callbacks.onSelectEdges(chosen?.objectId ?? null, chosen?.edges ?? [], m.additive);
   }
 
@@ -748,20 +746,12 @@ export class Viewport3D {
     const mk = (arr: number[], color: string, opacity: number) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      return new THREE.LineSegments(
-        g,
-        new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }),
-      );
+      return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
     };
     this.plateGroup.add(mk(minor, '#2a3345', 1));
     this.plateGroup.add(mk(major, '#3c4c69', 1));
 
-    const border = [
-      0, 0, 0.03, bedX, 0, 0.03,
-      bedX, 0, 0.03, bedX, bedY, 0.03,
-      bedX, bedY, 0.03, 0, bedY, 0.03,
-      0, bedY, 0.03, 0, 0, 0.03,
-    ];
+    const border = [0, 0, 0.03, bedX, 0, 0.03, bedX, 0, 0.03, bedX, bedY, 0.03, bedX, bedY, 0.03, 0, bedY, 0.03, 0, bedY, 0.03, 0, 0, 0.03];
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(border, 3));
     this.plateGroup.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: '#6b83ad' })));
@@ -840,11 +830,7 @@ export class Viewport3D {
         if (!sameVec([entry.mesh.position.x, entry.mesh.position.y, entry.mesh.position.z], obj.position)) {
           entry.mesh.position.set(obj.position[0], obj.position[1], obj.position[2]);
         }
-        const rot: Vec3 = [
-          entry.mesh.rotation.x * RAD2DEG,
-          entry.mesh.rotation.y * RAD2DEG,
-          entry.mesh.rotation.z * RAD2DEG,
-        ];
+        const rot: Vec3 = [entry.mesh.rotation.x * RAD2DEG, entry.mesh.rotation.y * RAD2DEG, entry.mesh.rotation.z * RAD2DEG];
         if (!sameVec(rot, obj.rotation, 1e-4)) {
           entry.mesh.rotation.set(obj.rotation[0] * DEG2RAD, obj.rotation[1] * DEG2RAD, obj.rotation[2] * DEG2RAD, 'XYZ');
         }
@@ -917,18 +903,9 @@ export class Viewport3D {
         if (!sameVec([target.position.x, target.position.y, target.position.z], pending.position)) {
           target.position.set(pending.position[0], pending.position[1], pending.position[2]);
         }
-        const rot: Vec3 = [
-          target.rotation.x * RAD2DEG,
-          target.rotation.y * RAD2DEG,
-          target.rotation.z * RAD2DEG,
-        ];
+        const rot: Vec3 = [target.rotation.x * RAD2DEG, target.rotation.y * RAD2DEG, target.rotation.z * RAD2DEG];
         if (!sameVec(rot, pending.rotation, 1e-4)) {
-          target.rotation.set(
-            pending.rotation[0] * DEG2RAD,
-            pending.rotation[1] * DEG2RAD,
-            pending.rotation[2] * DEG2RAD,
-            'XYZ',
-          );
+          target.rotation.set(pending.rotation[0] * DEG2RAD, pending.rotation[1] * DEG2RAD, pending.rotation[2] * DEG2RAD, 'XYZ');
         }
         if (kind === 'operand') {
           const sc: Vec3 = [target.scale.x, target.scale.y, target.scale.z];

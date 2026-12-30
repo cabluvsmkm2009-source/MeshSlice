@@ -637,7 +637,11 @@ describe('store: create and edit actions', () => {
     s().addShape('box');
     const a = s().objects[0].id;
     await s().hollow(a, 2);
-    expect(s().objects.find((o) => o.id === a)!.manifold.volume()).toBeCloseTo(30 ** 3 - 26 ** 3, 0);
+    expect(
+      s()
+        .objects.find((o) => o.id === a)!
+        .manifold.volume(),
+    ).toBeCloseTo(30 ** 3 - 26 ** 3, 0);
     expect(s().busy).toBe(false);
     expect(s().busyText).toBe('');
 
@@ -662,7 +666,11 @@ describe('store: create and edit actions', () => {
     await s().hollow(d, 20);
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toMatch(/too thick/);
-    expect(s().objects.find((o) => o.id === d)!.manifold.volume()).toBe(before);
+    expect(
+      s()
+        .objects.find((o) => o.id === d)!
+        .manifold.volume(),
+    ).toBe(before);
     expect(s().busy).toBe(false);
   });
 
@@ -670,7 +678,9 @@ describe('store: create and edit actions', () => {
     s().addShape('box');
     const id = s().selectedId!;
     await s().hollow(id, 2, { diameter: 4, count: 2 });
-    const vol = s().objects.find((o) => o.id === id)!.manifold.volume();
+    const vol = s()
+      .objects.find((o) => o.id === id)!
+      .manifold.volume();
     // Plain hollow of a 30 mm box leaves 30^3 - 26^3 = 9424 mm3. Two 4 mm holes in a 2 mm floor remove about 50 mm3.
     expect(vol).toBeLessThan(9424 - 45);
     expect(vol).toBeGreaterThan(9424 - 55);
@@ -681,11 +691,17 @@ describe('store: create and edit actions', () => {
     // Too large a hole is refused and keeps the solid.
     s().addShape('box');
     const other = s().selectedId!;
-    const prev = s().objects.find((o) => o.id === other)!.manifold.volume();
+    const prev = s()
+      .objects.find((o) => o.id === other)!
+      .manifold.volume();
     await s().hollow(other, 2, { diameter: 40, count: 1 });
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toMatch(/too large/);
-    expect(s().objects.find((o) => o.id === other)!.manifold.volume()).toBe(prev);
+    expect(
+      s()
+        .objects.find((o) => o.id === other)!
+        .manifold.volume(),
+    ).toBe(prev);
     expect(s().busy).toBe(false);
   });
 
@@ -811,7 +827,10 @@ describe('store: create and edit actions', () => {
     expect(s().measurePoints).toEqual([]);
     s().addMeasurePoint([0, 0, 0]);
     s().addMeasurePoint([3, 4, 0]);
-    expect(s().measurePoints).toEqual([[0, 0, 0], [3, 4, 0]]);
+    expect(s().measurePoints).toEqual([
+      [0, 0, 0],
+      [3, 4, 0],
+    ]);
     s().addMeasurePoint([1, 1, 1]);
     expect(s().measurePoints).toEqual([[1, 1, 1]]);
     s().clearMeasure();

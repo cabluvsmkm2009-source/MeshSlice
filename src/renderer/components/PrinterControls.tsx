@@ -24,8 +24,8 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
   if (printer.kind === 'prusalink') {
     return (
       <p className="muted small">
-        PrusaLink supports status, upload, pause, resume and cancel here. Direct G-code controls are not part of the
-        PrusaLink API; use the printer display or PrusaLink for temperatures and calibration.
+        PrusaLink supports status, upload, pause, resume and cancel here. Direct G-code controls are not part of the PrusaLink API; use the
+        printer display or PrusaLink for temperatures and calibration.
       </p>
     );
   }
@@ -33,8 +33,8 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
   if (printer.kind === 'bambu') {
     return (
       <p className="muted small">
-        MeshSlice Studio can pause, resume and cancel prints on a Bambu Lab printer. Use the printer screen or Bambu
-        Studio for temperatures, moves and calibration.
+        MeshSlice Studio can pause, resume and cancel prints on a Bambu Lab printer. Use the printer screen or Bambu Studio for
+        temperatures, moves and calibration.
       </p>
     );
   }
@@ -66,8 +66,8 @@ export function PrinterControls({ printer }: { printer: PrinterConfig }) {
       <div className="muted small">{current}</div>
       {jobActive && (
         <div className="muted small">
-          A print is active. Temperature, fan and speed can change; move, home, motors off, calibration and firmware are
-          locked until the print ends or is cancelled. Emergency stop stays available.
+          A print is active. Temperature, fan and speed can change; move, home, motors off, calibration and firmware are locked until the
+          print ends or is cancelled. Emergency stop stays available.
         </div>
       )}
       <div className="print-actions">

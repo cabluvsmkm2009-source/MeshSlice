@@ -95,13 +95,21 @@ describe('pre-slice checks', () => {
 
   test('a blade-like wedge is flagged as a sharp edge', () => {
     // A triangular prism with a 5.7 degree corner along the edge C-F.
-    const A = [0, 0, 0], B = [10, 0, 0], C = [0, 1, 0];
-    const D = [0, 0, 10], E = [10, 0, 10], F = [0, 1, 10];
+    const A = [0, 0, 0],
+      B = [10, 0, 0],
+      C = [0, 1, 0];
+    const D = [0, 0, 10],
+      E = [10, 0, 10],
+      F = [0, 1, 10];
     const tris = [
-      [A, C, B], [D, E, F],
-      [A, B, E], [A, E, D],
-      [B, C, F], [B, F, E],
-      [C, A, D], [C, D, F],
+      [A, C, B],
+      [D, E, F],
+      [A, B, E],
+      [A, E, D],
+      [B, C, F],
+      [B, F, E],
+      [C, A, D],
+      [C, D, F],
     ];
     const pos = new Float32Array(tris.flat(2));
     const report = preflightMesh(pos, settings());

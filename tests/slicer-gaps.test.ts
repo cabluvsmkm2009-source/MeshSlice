@@ -66,7 +66,10 @@ describe('built-in slicer bridges, gap fill, temperature and thin walls', () => 
     const lines = on.gcode.split('\n');
     const start = lines.findIndex((l) => l.startsWith(';TYPE:Gap-Fill'));
     expect(start).toBeGreaterThanOrEqual(0);
-    let x = 0, y = 0, width = -1, inBlock = false;
+    let x = 0,
+      y = 0,
+      width = -1,
+      inBlock = false;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (line.startsWith(';TYPE:')) {
@@ -75,7 +78,9 @@ describe('built-in slicer bridges, gap fill, temperature and thin walls', () => 
         continue;
       }
       if (!line.startsWith('G0 ') && !line.startsWith('G1 ')) continue;
-      let nx = x, ny = y, e = 0;
+      let nx = x,
+        ny = y,
+        e = 0;
       for (const p of line.split(' ')) {
         const v = parseFloat(p.slice(1));
         if (p[0] === 'X') nx = v;
@@ -175,7 +180,8 @@ describe('built-in slicer bridges, gap fill, temperature and thin walls', () => 
           name: 'Clip',
           color: '#6ea8fe',
           // Thick base slab (20 x 10 x 1.5) with a thin upright plate (20 x 0.3 x 10) on top.
-          manifold: M().cube([20, 10, 1.5], true)
+          manifold: M()
+            .cube([20, 10, 1.5], true)
             .translate([110, 110, 0.75])
             .add(M().cube([20, 0.3, 10], true).translate([110, 110, 6.5])),
           position: [0, 0, 0],
@@ -186,7 +192,18 @@ describe('built-in slicer bridges, gap fill, temperature and thin walls', () => 
       ],
       selectedId: 'thin-1',
       selectedIds: ['thin-1'],
-      settings: { ...DEFAULT_SETTINGS, engine: 'builtin', layerHeight: 1, firstLayerHeight: 1, adhesion: 'none', support: false, topLayers: 1, bottomLayers: 1, infillDensity: 0, perimeters: 2 },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        engine: 'builtin',
+        layerHeight: 1,
+        firstLayerHeight: 1,
+        adhesion: 'none',
+        support: false,
+        topLayers: 1,
+        bottomLayers: 1,
+        infillDensity: 0,
+        perimeters: 2,
+      },
       tool: null,
       notice: null,
       gcode: null,
@@ -217,7 +234,18 @@ describe('built-in slicer bridges, gap fill, temperature and thin walls', () => 
       ],
       selectedId: 'plate-1',
       selectedIds: ['plate-1'],
-      settings: { ...DEFAULT_SETTINGS, engine: 'builtin', layerHeight: 1, firstLayerHeight: 1, adhesion: 'none', support: false, topLayers: 1, bottomLayers: 1, infillDensity: 0, perimeters: 1 },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        engine: 'builtin',
+        layerHeight: 1,
+        firstLayerHeight: 1,
+        adhesion: 'none',
+        support: false,
+        topLayers: 1,
+        bottomLayers: 1,
+        infillDensity: 0,
+        perimeters: 1,
+      },
       tool: null,
       notice: null,
       gcode: null,

@@ -96,12 +96,7 @@ export function savePrinterSecret(file: string, codec: SecretCodec, id: string, 
   return oneAtATime(() => saveNow(file, codec, id, raw));
 }
 
-async function saveNow(
-  file: string,
-  codec: SecretCodec,
-  id: string,
-  raw: unknown,
-): Promise<SecretSaveResult> {
+async function saveNow(file: string, codec: SecretCodec, id: string, raw: unknown): Promise<SecretSaveResult> {
   const key = String(id ?? '').trim();
   if (!key) return { ok: false, error: 'The printer has no id.' };
   const secrets = cleanSecrets(raw);

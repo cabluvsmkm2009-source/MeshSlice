@@ -1,22 +1,10 @@
 // Store actions for tools: boolean and cut operands, lay flat, Face & edge, measure and sketch.
-import {
-  Euler,
-  Quaternion,
-  Vector3,
-} from 'three';
+import { Euler, Quaternion, Vector3 } from 'three';
 import type { Manifold, Mat4 } from 'manifold-3d';
 import { getKernel } from '../core/kernel';
-import {
-  type Vec3,
-} from '../core/types';
+import { type Vec3 } from '../core/types';
 import { coplanarFace, triangleKey } from '../core/paint';
-import {
-  curvedFacet,
-  edgeChain,
-  faceSummary,
-  nearestSharpEdge,
-  type SharpEdge,
-} from '../core/direct';
+import { curvedFacet, edgeChain, faceSummary, nearestSharpEdge, type SharpEdge } from '../core/direct';
 import {
   clearSculptMask as clearGridMask,
   invertSculptMask as invertGridMask,
@@ -65,14 +53,7 @@ import {
   type SculptPointer,
   type Snapshot,
 } from './store-types';
-import {
-  staleSlice,
-  stripFeatureFields,
-  applyFeature,
-  replayFeatures,
-  newFeatureId,
-  splitAfterReplay,
-} from './store-helpers';
+import { staleSlice, stripFeatureFields, applyFeature, replayFeatures, newFeatureId, splitAfterReplay } from './store-helpers';
 import { cadIsCurrent } from './cad-objects';
 import type { StoreApi } from './store-core';
 
@@ -295,7 +276,9 @@ function withFeatureAmount(f: DirectFeature, amount: number): DirectFeature {
   return { ...f, amount } as DirectFeature;
 }
 
-export function createToolsActions(c: StoreApi): Pick<
+export function createToolsActions(
+  c: StoreApi,
+): Pick<
   AppState,
   | 'startTool'
   | 'cancelTool'
@@ -500,7 +483,15 @@ export function createToolsActions(c: StoreApi): Pick<
       const st = get();
       const tool = st.tool;
       if (!tool) return;
-      if (tool.kind === 'layflat' || tool.kind === 'measure' || tool.kind === 'sketch' || tool.kind === 'paint' || tool.kind === 'direct' || tool.kind === 'select') return;
+      if (
+        tool.kind === 'layflat' ||
+        tool.kind === 'measure' ||
+        tool.kind === 'sketch' ||
+        tool.kind === 'paint' ||
+        tool.kind === 'direct' ||
+        tool.kind === 'select'
+      )
+        return;
       const sel = st.objects.find((o) => o.id === st.selectedId);
       if (!sel) {
         set({ notice: { kind: 'error', text: 'Select an object first.' } });
@@ -548,9 +539,7 @@ export function createToolsActions(c: StoreApi): Pick<
           other = worldManifold(op);
           otherId = op.id;
         } else {
-          other = basePrimitive(tool.shape).transform(
-            Array.from(mat4For(st.pending).elements) as unknown as Mat4,
-          );
+          other = basePrimitive(tool.shape).transform(Array.from(mat4For(st.pending).elements) as unknown as Mat4);
         }
         let res: Manifold;
         if (tool.op === 'add') res = world.add(other);
@@ -581,7 +570,7 @@ export function createToolsActions(c: StoreApi): Pick<
         return;
       }
       // Plane cut: split in two, keep both halves or only the chosen side (+ is the arrow side).
-      const keep: CutKeep = tool.kind === 'cut' ? tool.keep ?? 'both' : 'both';
+      const keep: CutKeep = tool.kind === 'cut' ? (tool.keep ?? 'both') : 'both';
       const q = new Quaternion().setFromEuler(
         new Euler(st.pending.rotation[0] * DEG, st.pending.rotation[1] * DEG, st.pending.rotation[2] * DEG, 'XYZ'),
       );
@@ -655,7 +644,10 @@ export function createToolsActions(c: StoreApi): Pick<
       if (wantJoint) {
         cutNotice =
           joints > 0
-            ? { kind: 'info', text: `Cut complete: ${joints} connector${joints === 1 ? '' : 's'} added${dowels.length ? ` and ${dowels.length} loose dowel${dowels.length === 1 ? '' : 's'}` : ''}.` }
+            ? {
+                kind: 'info',
+                text: `Cut complete: ${joints} connector${joints === 1 ? '' : 's'} added${dowels.length ? ` and ${dowels.length} loose dowel${dowels.length === 1 ? '' : 's'}` : ''}.`,
+              }
             : { kind: 'info', text: 'Cut complete. Connectors did not fit on this cut face, so the halves have flat faces.' };
       } else if (keep !== 'both' && st.cutJoint !== 'none' && !sel.negative && !sel.modifier) {
         cutNotice = { kind: 'info', text: 'Cut complete. Connectors need both halves: kept one side with a flat cut.' };
@@ -682,9 +674,7 @@ export function createToolsActions(c: StoreApi): Pick<
       }
       const from = new Vector3(normal[0] / len, normal[1] / len, normal[2] / len);
       const align = new Quaternion().setFromUnitVectors(from, new Vector3(0, 0, -1));
-      const oldQ = new Quaternion().setFromEuler(
-        new Euler(obj.rotation[0] * DEG, obj.rotation[1] * DEG, obj.rotation[2] * DEG, 'XYZ'),
-      );
+      const oldQ = new Quaternion().setFromEuler(new Euler(obj.rotation[0] * DEG, obj.rotation[1] * DEG, obj.rotation[2] * DEG, 'XYZ'));
       const nextQ = align.multiply(oldQ);
       const e = new Euler().setFromQuaternion(nextQ, 'XYZ');
       const rotation: Vec3 = [e.x / DEG, e.y / DEG, e.z / DEG];
@@ -721,7 +711,8 @@ export function createToolsActions(c: StoreApi): Pick<
         const edge = nearestSharpEdge(all, point);
         if (edge) {
           const chain = edgeChain(all, edge);
-          const samePoint = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) <= 1e-3 && Math.abs(a[1] - b[1]) <= 1e-3 && Math.abs(a[2] - b[2]) <= 1e-3;
+          const samePoint = (a: Vec3, b: Vec3) =>
+            Math.abs(a[0] - b[0]) <= 1e-3 && Math.abs(a[1] - b[1]) <= 1e-3 && Math.abs(a[2] - b[2]) <= 1e-3;
           const sameEdge = (a: SharpEdge, b: SharpEdge) =>
             (samePoint(a.a, b.a) && samePoint(a.b, b.b)) || (samePoint(a.a, b.b) && samePoint(a.b, b.a));
           // Shift-click adds an edge to the pick, or removes it when it is already picked.
@@ -898,7 +889,8 @@ export function createToolsActions(c: StoreApi): Pick<
         if (!additive) set({ directSelection: null });
         return;
       }
-      const samePoint = (a: Vec3, b: Vec3) => Math.abs(a[0] - b[0]) <= 1e-3 && Math.abs(a[1] - b[1]) <= 1e-3 && Math.abs(a[2] - b[2]) <= 1e-3;
+      const samePoint = (a: Vec3, b: Vec3) =>
+        Math.abs(a[0] - b[0]) <= 1e-3 && Math.abs(a[1] - b[1]) <= 1e-3 && Math.abs(a[2] - b[2]) <= 1e-3;
       const sameEdge = (a: SharpEdge, b: SharpEdge) =>
         (samePoint(a.a, b.a) && samePoint(a.b, b.b)) || (samePoint(a.a, b.b) && samePoint(a.b, b.a));
       const picked: SharpEdge[] = [];
@@ -965,7 +957,15 @@ export function createToolsActions(c: StoreApi): Pick<
       if (cadIsCurrent(obj) && (op === 'chamfer' || op === 'round' || op === 'hole')) {
         void st.addCadStep(
           op === 'hole'
-            ? { kind: 'hole', diameter: num, depth: Math.max(0.1, st.holeDepth), through: st.holeThrough, head: 'plain', headDiameter: num * 2, headDepth: num }
+            ? {
+                kind: 'hole',
+                diameter: num,
+                depth: Math.max(0.1, st.holeDepth),
+                through: st.holeThrough,
+                head: 'plain',
+                headDiameter: num * 2,
+                headDepth: num,
+              }
             : { kind: op === 'round' ? 'round' : 'bevel', size: num },
         );
         return;
@@ -1066,7 +1066,7 @@ export function createToolsActions(c: StoreApi): Pick<
         }
         const features = [...(obj.features ?? []), ...added];
         const edgeCount = sel.kind === 'edge' ? (sel.edges ?? [sel.edge]).length : 0;
-        const count = op === 'extrude' ? (sel.kind === 'face' ? sel.faces?.length ?? 1 : 1) : edgeCount || 1;
+        const count = op === 'extrude' ? (sel.kind === 'face' ? (sel.faces?.length ?? 1) : 1) : edgeCount || 1;
         const done =
           op === 'extrude'
             ? count > 1
@@ -1244,7 +1244,9 @@ export function createToolsActions(c: StoreApi): Pick<
     },
 
     setSculptBrush: (brush) => {
-      if (['grab', 'inflate', 'draw', 'clay', 'flatten', 'smooth', 'pinch', 'crease', 'scrape', 'twist', 'texture', 'mask'].includes(brush)) {
+      if (
+        ['grab', 'inflate', 'draw', 'clay', 'flatten', 'smooth', 'pinch', 'crease', 'scrape', 'twist', 'texture', 'mask'].includes(brush)
+      ) {
         set({ sculptBrush: brush });
       }
     },
@@ -1704,6 +1706,6 @@ export function createToolsActions(c: StoreApi): Pick<
         const msg = err instanceof Error ? err.message : 'Unknown error';
         set({ notice: { kind: 'error', text: `Sketch failed: ${msg}` } });
       }
-    }
+    },
   };
 }

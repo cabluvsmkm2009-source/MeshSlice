@@ -173,7 +173,7 @@ export const CALIBRATION_TOOLS: CalibrationDef[] = [
     id: 'temperature-tower',
     label: 'Temperature tower',
     description:
-      'A tower with six 10 mm sections (20, 18, 16, 14, 12 and 10 mm wide). Set Nozzle temp (for example 225 °C), Temp step (for example -5 °C) and Temp step height (10 mm) in the settings. The engine changes the nozzle temperature by one step at the start of each 10 mm section. Find the section with the best surface and strength.' ,
+      'A tower with six 10 mm sections (20, 18, 16, 14, 12 and 10 mm wide). Set Nozzle temp (for example 225 °C), Temp step (for example -5 °C) and Temp step height (10 mm) in the settings. The engine changes the nozzle temperature by one step at the start of each 10 mm section. Find the section with the best surface and strength.',
     build: temperatureTower,
   },
   {
@@ -188,7 +188,15 @@ export const CALIBRATION_TOOLS: CalibrationDef[] = [
     label: 'Flow ratio (wall)',
     description:
       'A thin 40 × 30 mm frame with 1 mm walls. Print it and measure the wall thickness with calipers at four sides. Flow ratio % = (average measured wall width ÷ Line width) × 100. Enter that value in Flow and print again to check. The guided settings use two perimeters, solid layers and no infill so the walls are clean to measure.',
-    recommended: { perimeters: 2, infillDensity: 100, infillPattern: 'grid', bottomLayers: 4, topLayers: 4, support: false, adhesion: 'none' },
+    recommended: {
+      perimeters: 2,
+      infillDensity: 100,
+      infillPattern: 'grid',
+      bottomLayers: 4,
+      topLayers: 4,
+      support: false,
+      adhesion: 'none',
+    },
     build: flowRatioFrame,
   },
   {
@@ -204,7 +212,15 @@ export const CALIBRATION_TOOLS: CalibrationDef[] = [
     label: 'Maximum flow tower',
     description:
       'A tall 12 × 12 × 50 mm tower printed at 100% infill. The guided settings turn the Max flow limit off. Print it at your normal speed, then raise Infill speed in steps and print again. When the top surface shows gaps, under-extrusion or the extruder skips, you are past the maximum flow. Max volumetric flow (mm³/s) ≈ speed (mm/s) × Line width (mm) × Layer height (mm). Enter a value a little below that in Max flow.',
-    recommended: { maxVolumetricSpeed: 0, infillDensity: 100, infillPattern: 'grid', bottomLayers: 6, topLayers: 0, support: false, adhesion: 'none' },
+    recommended: {
+      maxVolumetricSpeed: 0,
+      infillDensity: 100,
+      infillPattern: 'grid',
+      bottomLayers: 6,
+      topLayers: 0,
+      support: false,
+      adhesion: 'none',
+    },
     build: maxFlowTower,
   },
   {

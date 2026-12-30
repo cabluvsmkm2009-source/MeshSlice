@@ -5,7 +5,9 @@ import type { PrinterConfig, PrinterPushEvent } from '../src/shared/api';
 
 /** WebSocket address for a Moonraker base URL. Pure. */
 export function moonrakerWsUrl(rawUrl: string): string {
-  const raw = String(rawUrl ?? '').trim().replace(/\/+$/, '');
+  const raw = String(rawUrl ?? '')
+    .trim()
+    .replace(/\/+$/, '');
   if (!raw) throw new Error('The printer address is empty.');
   const withScheme = /^[a-z]+:\/\//i.test(raw) ? raw : `http://${raw}`;
   const url = new URL(withScheme);

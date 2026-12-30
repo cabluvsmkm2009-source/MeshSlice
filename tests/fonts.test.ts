@@ -94,11 +94,7 @@ describe('outline font text', () => {
 describe('curve flattening', () => {
   test('a cubic curve becomes a smooth closed contour on the exact curve', () => {
     const contours = flattenFontPath(
-      [
-        { type: 'M', x: 0, y: 0 },
-        { type: 'C', x1: 0, y1: -10, x2: 10, y2: -10, x: 10, y: 0 },
-        { type: 'Z' },
-      ],
+      [{ type: 'M', x: 0, y: 0 }, { type: 'C', x1: 0, y1: -10, x2: 10, y2: -10, x: 10, y: 0 }, { type: 'Z' }],
       0.5,
     );
     expect(contours.length).toBe(1);
@@ -415,7 +411,9 @@ describe('store font actions', () => {
 
   test('an add error is shown without the IPC prefix', async () => {
     api.openFont = async () => {
-      throw new Error("Error invoking remote method 'font:open': Error: This is not a font file MeshSlice can read. Use a TTF, OTF or WOFF file.");
+      throw new Error(
+        "Error invoking remote method 'font:open': Error: This is not a font file MeshSlice can read. Use a TTF, OTF or WOFF file.",
+      );
     };
     const res = await useStore.getState().addFont();
     expect(res).toBeNull();

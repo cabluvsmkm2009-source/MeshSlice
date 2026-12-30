@@ -129,10 +129,18 @@ export function indexTriangles(positions: Float32Array): IndexedTriangles {
       degenerate++;
       continue;
     }
-    const ax = verts[a * 3], ay = verts[a * 3 + 1], az = verts[a * 3 + 2];
-    const ux = verts[b * 3] - ax, uy = verts[b * 3 + 1] - ay, uz = verts[b * 3 + 2] - az;
-    const vx = verts[c * 3] - ax, vy = verts[c * 3 + 1] - ay, vz = verts[c * 3 + 2] - az;
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const ax = verts[a * 3],
+      ay = verts[a * 3 + 1],
+      az = verts[a * 3 + 2];
+    const ux = verts[b * 3] - ax,
+      uy = verts[b * 3 + 1] - ay,
+      uz = verts[b * 3 + 2] - az;
+    const vx = verts[c * 3] - ax,
+      vy = verts[c * 3 + 1] - ay,
+      vz = verts[c * 3 + 2] - az;
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
     if (Math.sqrt(nx * nx + ny * ny + nz * nz) < 1e-12) {
       degenerate++;
       continue;
@@ -144,7 +152,9 @@ export function indexTriangles(positions: Float32Array): IndexedTriangles {
     let other = table[slot];
     while (other >= 0) {
       const o = other * 3;
-      const p = tris[o], q = tris[o + 1], r = tris[o + 2];
+      const p = tris[o],
+        q = tris[o + 1],
+        r = tris[o + 2];
       if (p + q + r === sum && Math.min(p, q, r) === lo && Math.max(p, q, r) === hi) break;
       slot = (slot + 1) & mask;
       other = table[slot];
@@ -240,9 +250,13 @@ export function overlappingBoxes(verts: ArrayLike<number>, tris: ArrayLike<numbe
   const boxes = new Float32Array(n * 6);
   const all = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let t = 0; t < n; t++) {
-    const a = tris[t * 3] * 3, b = tris[t * 3 + 1] * 3, c = tris[t * 3 + 2] * 3;
+    const a = tris[t * 3] * 3,
+      b = tris[t * 3 + 1] * 3,
+      c = tris[t * 3 + 2] * 3;
     for (let k = 0; k < 3; k++) {
-      const x = verts[a + k], y = verts[b + k], z = verts[c + k];
+      const x = verts[a + k],
+        y = verts[b + k],
+        z = verts[c + k];
       const lo = Math.min(x, y, z);
       const hi = Math.max(x, y, z);
       boxes[t * 6 + k] = lo;
@@ -304,9 +318,7 @@ export function overlappingBoxes(verts: ArrayLike<number>, tris: ArrayLike<numbe
   }
 
   const touch = (p: Float32Array, i: number, q: Float32Array, j: number): boolean =>
-    p[i] <= q[j + 3] && q[j] <= p[i + 3] &&
-    p[i + 1] <= q[j + 4] && q[j + 1] <= p[i + 4] &&
-    p[i + 2] <= q[j + 5] && q[j + 2] <= p[i + 5];
+    p[i] <= q[j + 3] && q[j] <= p[i + 3] && p[i + 1] <= q[j + 4] && q[j + 1] <= p[i + 4] && p[i + 2] <= q[j + 5] && q[j + 2] <= p[i + 5];
 
   const groups = levels[0].length / 6;
   const stackLevel: number[] = [];

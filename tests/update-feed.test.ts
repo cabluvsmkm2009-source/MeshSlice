@@ -16,9 +16,7 @@ afterAll(async () => {
 describe('main-owned update feed address', () => {
   test('nothing is saved at first, so the GitHub feed is used', async () => {
     expect(await readUpdateFeedUrl(dir)).toBe(DEFAULT_UPDATE_FEED_URL);
-    expect(DEFAULT_UPDATE_FEED_URL).toBe(
-      'https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json',
-    );
+    expect(DEFAULT_UPDATE_FEED_URL).toBe('https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json');
   });
 
   test('an https or localhost http address is saved and read back', async () => {

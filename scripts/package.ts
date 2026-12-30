@@ -19,9 +19,7 @@ const pkg = JSON.parse(await fsp.readFile(path.join(root, 'package.json'), 'utf8
   version: string;
   description: string;
 };
-const electronPkg = JSON.parse(
-  await fsp.readFile(path.join(root, 'node_modules/electron/package.json'), 'utf8'),
-) as { version: string };
+const electronPkg = JSON.parse(await fsp.readFile(path.join(root, 'node_modules/electron/package.json'), 'utf8')) as { version: string };
 const electronVersion = electronPkg.version;
 const option = (flag: string): string => {
   const at = process.argv.indexOf(flag);

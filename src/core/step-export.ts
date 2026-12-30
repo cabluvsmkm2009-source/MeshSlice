@@ -119,8 +119,12 @@ export function manifoldsToStep(models: StepModel[], now = new Date()): string {
       const pa: Ref = { x: positions[a * 3], y: positions[a * 3 + 1], z: positions[a * 3 + 2] };
       const pb: Ref = { x: positions[b * 3], y: positions[b * 3 + 1], z: positions[b * 3 + 2] };
       const pc: Ref = { x: positions[c * 3], y: positions[c * 3 + 1], z: positions[c * 3 + 2] };
-      const ux = pb.x - pa.x, uy = pb.y - pa.y, uz = pb.z - pa.z;
-      const vx = pc.x - pa.x, vy = pc.y - pa.y, vz = pc.z - pa.z;
+      const ux = pb.x - pa.x,
+        uy = pb.y - pa.y,
+        uz = pb.z - pa.z;
+      const vx = pc.x - pa.x,
+        vy = pc.y - pa.y,
+        vz = pc.z - pa.z;
       let nx = uy * vz - uz * vy;
       let ny = uz * vx - ux * vz;
       let nz = ux * vy - uy * vx;

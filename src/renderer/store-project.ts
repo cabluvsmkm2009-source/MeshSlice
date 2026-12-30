@@ -8,7 +8,9 @@ import { clearRecoveryCopy, currentProjectBytes } from './recovery';
 import type { StoreApi } from './store-core';
 import { ipcMessage } from './store-helpers';
 
-export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
+export function createProjectActions(
+  c: StoreApi,
+): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
   const { set, get, applyLoaded } = c;
   /** Open project text as the current project and drop the old recovery copy. */
   const loadProject = async (res: OpenedProject): Promise<void> => {
@@ -115,6 +117,6 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
     discardRecovery: async () => {
       set({ recovery: null });
       clearRecoveryCopy();
-    }
+    },
   };
 }

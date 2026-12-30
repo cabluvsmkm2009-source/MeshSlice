@@ -13,22 +13,20 @@ interface MeshData {
 interface SliceRequest {
   id: number;
   wasmUrl: string;
-  objects: (
-    MeshData & {
-      id: string;
-      name: string;
-      settings?: Partial<ObjectSettings>;
-      heightRanges?: HeightRange[];
-      color?: string;
-      paint?: PaintTriangles[];
-      supportPaint?: SupportPaintGroup[];
-      seamPaint?: Float32Array;
-      fuzzyPaint?: Float32Array;
-      negative?: boolean;
-      modifier?: boolean;
-      hostId?: string;
-    }
-  )[];
+  objects: (MeshData & {
+    id: string;
+    name: string;
+    settings?: Partial<ObjectSettings>;
+    heightRanges?: HeightRange[];
+    color?: string;
+    paint?: PaintTriangles[];
+    supportPaint?: SupportPaintGroup[];
+    seamPaint?: Float32Array;
+    fuzzyPaint?: Float32Array;
+    negative?: boolean;
+    modifier?: boolean;
+    hostId?: string;
+  })[];
   blockers: MeshData[];
   settings: PrintSettings;
 }

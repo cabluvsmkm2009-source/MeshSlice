@@ -408,18 +408,14 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
             </div>
             {printers.length === 0 && !editing && (
               <p className="muted small">
-                No printers yet. Add an OctoPrint server, a Klipper printer with Moonraker, a Prusa printer with PrusaLink, or
-                a Bambu Lab printer.
+                No printers yet. Add an OctoPrint server, a Klipper printer with Moonraker, a Prusa printer with PrusaLink, or a Bambu Lab
+                printer.
               </p>
             )}
             {printers.length > 0 && (
               <div className="chips">
                 {printers.map((p) => (
-                  <button
-                    key={p.id}
-                    className={`chip ${p.id === activePrinterId ? 'active' : ''}`}
-                    onClick={() => setActivePrinter(p.id)}
-                  >
+                  <button key={p.id} className={`chip ${p.id === activePrinterId ? 'active' : ''}`} onClick={() => setActivePrinter(p.id)}>
                     {p.name} · {KIND_LABEL[p.kind]}
                   </button>
                 ))}
@@ -436,12 +432,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                   <div className="field">
                     <span className="field-label">Name</span>
                     <div className="field-input">
-                      <input
-                        type="text"
-                        value={name}
-                        placeholder="My printer"
-                        onChange={(e) => setName(e.target.value)}
-                      />
+                      <input type="text" value={name} placeholder="My printer" onChange={(e) => setName(e.target.value)} />
                     </div>
                   </div>
                   <div className="field">
@@ -459,18 +450,37 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       <input
                         type="text"
                         value={url}
-                        placeholder={kind === 'octoprint' ? 'http://octopi.local' : kind === 'bambu' ? 'IP address, for example 192.168.1.50' : kind === 'prusalink' ? 'http://prusalink.local' : 'http://klipper.local:7125'}
+                        placeholder={
+                          kind === 'octoprint'
+                            ? 'http://octopi.local'
+                            : kind === 'bambu'
+                              ? 'IP address, for example 192.168.1.50'
+                              : kind === 'prusalink'
+                                ? 'http://prusalink.local'
+                                : 'http://klipper.local:7125'
+                        }
                         onChange={(e) => setUrl(e.target.value)}
                       />
                     </div>
                   </div>
                   <div className="field">
-                    <span className="field-label">{kind === 'bambu' ? 'LAN access code' : 'API key'}{kind === 'moonraker' ? ' (optional)' : ''}</span>
+                    <span className="field-label">
+                      {kind === 'bambu' ? 'LAN access code' : 'API key'}
+                      {kind === 'moonraker' ? ' (optional)' : ''}
+                    </span>
                     <div className="field-input">
                       <input
                         type="password"
                         value={apiKey}
-                        placeholder={kind === 'octoprint' ? 'From OctoPrint settings' : kind === 'bambu' ? 'From the network page on the printer' : kind === 'prusalink' ? 'From the PrusaLink web page' : 'Only if your setup asks for one'}
+                        placeholder={
+                          kind === 'octoprint'
+                            ? 'From OctoPrint settings'
+                            : kind === 'bambu'
+                              ? 'From the network page on the printer'
+                              : kind === 'prusalink'
+                                ? 'From the PrusaLink web page'
+                                : 'Only if your setup asks for one'
+                        }
                         onChange={(e) => setApiKey(e.target.value)}
                       />
                     </div>
@@ -503,15 +513,15 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                       />
                     </div>
                     <span className="muted small">
-                      An MJPEG stream for live view, for example /webcam/?action=stream. The stream loads directly from
-                      the camera, so it must not need the API key. Leave it empty to use only snapshots.
+                      An MJPEG stream for live view, for example /webcam/?action=stream. The stream loads directly from the camera, so it
+                      must not need the API key. Leave it empty to use only snapshots.
                     </span>
                   </div>
                   <div className="field wide">
                     <span className="field-label">Obico (optional)</span>
                     <span className="muted small">
-                      Link the printer to Obico to see its AI failure detection in the Status box. The printer needs the
-                      Obico plugin for OctoPrint or the obico agent for Klipper. Leave the token empty to skip Obico.
+                      Link the printer to Obico to see its AI failure detection in the Status box. The printer needs the Obico plugin for
+                      OctoPrint or the obico agent for Klipper. Leave the token empty to skip Obico.
                     </span>
                   </div>
                   <div className="field">
@@ -578,8 +588,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                   <div className="field wide">
                     <span className="field-label">Spoolman (optional)</span>
                     <span className="muted small">
-                      Link a Spoolman spool to see how much filament is left, and to subtract the filament used when a
-                      print finishes.
+                      Link a Spoolman spool to see how much filament is left, and to subtract the filament used when a print finishes.
                     </span>
                   </div>
                   <div className="field">
@@ -611,8 +620,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                         )}
                         {spoolmanList.map((s) => (
                           <option key={s.id} value={s.id}>
-                            #{s.id} · {s.name} ·{' '}
-                            {s.remainingWeight !== null ? `${s.remainingWeight.toFixed(0)} g` : 'weight unknown'}
+                            #{s.id} · {s.name} · {s.remainingWeight !== null ? `${s.remainingWeight.toFixed(0)} g` : 'weight unknown'}
                           </option>
                         ))}
                       </select>
@@ -709,10 +717,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                   <FailureNoteBox printerId={activePrinter.id} />
                   {jobActive && (
                     <div className="progress">
-                      <div
-                        className="progress-fill"
-                        style={{ width: `${Math.max(0, Math.min(100, st.progress))}%` }}
-                      />
+                      <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, st.progress))}%` }} />
                     </div>
                   )}
                   {st.state !== 'offline' && (
@@ -783,9 +788,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                             </div>
                           )}
                           {st.obico.pausedByObico && (
-                            <div className="print-result err">
-                              Obico paused this print because it detected a possible failure.
-                            </div>
+                            <div className="print-result err">Obico paused this print because it detected a possible failure.</div>
                           )}
                           <div className="print-grid">
                             <div>
@@ -845,9 +848,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                             #{st.spoolman.spoolId} · {st.spoolman.name}
                           </span>
                           <span className="muted small">
-                            {st.spoolman.remainingWeight !== null
-                              ? `${st.spoolman.remainingWeight.toFixed(1)} g left`
-                              : 'Weight unknown'}
+                            {st.spoolman.remainingWeight !== null ? `${st.spoolman.remainingWeight.toFixed(1)} g left` : 'Weight unknown'}
                           </span>
                           <button
                             className="btn small"
@@ -892,9 +893,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
                     onLoad={() => setLiveReady(true)}
                     onError={() => setLiveError('failed')}
                   />
-                  <p className="muted small">
-                    Live stream: {liveStream}. If the stream does not load, use the snapshot below.
-                  </p>
+                  <p className="muted small">Live stream: {liveStream}. If the stream does not load, use the snapshot below.</p>
                 </>
               )}
               {liveStream && liveError && (
@@ -943,9 +942,7 @@ export function PrintDialog({ onClose }: { onClose: () => void }) {
             </div>
             {printHistory.length > 0 && (
               <p className="muted small">
-                {historyStats.successRate !== null
-                  ? `Success ${Math.round(historyStats.successRate * 100)} % · `
-                  : ''}
+                {historyStats.successRate !== null ? `Success ${Math.round(historyStats.successRate * 100)} % · ` : ''}
                 {historyStats.completed} finished, {historyStats.error} failed, {historyStats.cancelled} stopped
                 {historyStats.grams !== null ? ` · ${historyStats.grams.toFixed(1)} g` : ''}
                 {historyStats.cost !== null ? ` · $${historyStats.cost.toFixed(2)}` : ''}

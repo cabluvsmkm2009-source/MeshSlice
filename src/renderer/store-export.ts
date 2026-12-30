@@ -2,16 +2,23 @@
 import { manifoldsToBinarySTL } from '../core/stl';
 import { manifoldsToObj, safeExportBaseName } from '../core/exporters';
 import { exportSettingsText } from '../core/profile';
-import {
-  worldManifold,
-  worldPaint,
-  worldSupportPaint,
-} from './scene';
+import { worldManifold, worldPaint, worldSupportPaint } from './scene';
 import { type AppState, type SceneObject } from './store-types';
 import { exportName, ipcMessage, pickExportModels } from './store-helpers';
 import type { StoreApi } from './store-core';
 
-export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj' | 'exportModel3mf' | 'exportSelectedFiles' | 'exportModelStl' | 'exportGcode' | 'exportResinJob' | 'exportSettingsProfile'> {
+export function createExportActions(
+  c: StoreApi,
+): Pick<
+  AppState,
+  | 'exportModelObj'
+  | 'exportModel3mf'
+  | 'exportSelectedFiles'
+  | 'exportModelStl'
+  | 'exportGcode'
+  | 'exportResinJob'
+  | 'exportSettingsProfile'
+> {
   const { set, get } = c;
   /** Export the models from pickExportModels, then show the saved path or the error. */
   const runExport = async (
@@ -121,6 +128,6 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
       } catch (err) {
         set({ notice: { kind: 'error', text: ipcMessage(err) } });
       }
-    }
+    },
   };
 }

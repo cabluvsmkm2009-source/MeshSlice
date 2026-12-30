@@ -30,11 +30,7 @@ export function nearSharpEdgeOnScreen(
     const l2 = dx * dx + dy * dy;
     const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((clientX - ax) * dx + (clientY - ay) * dy) / l2)) : 0;
     if (Math.hypot(clientX - (ax + dx * t), clientY - (ay + dy * t)) > 8) continue;
-    probe.set(
-      edge.a[0] + (edge.b[0] - edge.a[0]) * t,
-      edge.a[1] + (edge.b[1] - edge.a[1]) * t,
-      edge.a[2] + (edge.b[2] - edge.a[2]) * t,
-    );
+    probe.set(edge.a[0] + (edge.b[0] - edge.a[0]) * t, edge.a[1] + (edge.b[1] - edge.a[1]) * t, edge.a[2] + (edge.b[2] - edge.a[2]) * t);
     const edgeDepth = probe.sub(camera.position).dot(camDir);
     if (edgeDepth > hitDepth + 0.2) continue;
     return true;

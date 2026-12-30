@@ -141,9 +141,7 @@ describe('Fix this print suggestions', () => {
   });
 
   test('low infill suggests an extra wall, and a missing settings record gives a safe fallback', () => {
-    const fixes = suggestPrintFixes(
-      outcome({ failureHeight: 15, settings: { ...DEFAULT_SETTINGS, support: true, infillDensity: 10 } }),
-    );
+    const fixes = suggestPrintFixes(outcome({ failureHeight: 15, settings: { ...DEFAULT_SETTINGS, support: true, infillDensity: 10 } }));
     expect(fixes.some((f) => f.id === 'walls')).toBe(true);
     const fallback = suggestPrintFixes(outcome({ settings: null }));
     expect(fallback.length).toBe(1);

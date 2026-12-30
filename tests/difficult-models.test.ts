@@ -26,7 +26,9 @@ describe('orientation of difficult models', () => {
   });
 
   test('a tilted bracket lies flat even when it has many small triangles', () => {
-    const bracket = box(60, 30, 6).add(box(6, 30, 50)).refineToLength(1.5);
+    const bracket = box(60, 30, 6)
+      .add(box(6, 30, 50))
+      .refineToLength(1.5);
     const count = bracket.numTri();
     expect(count).toBeGreaterThan(8000);
     const c = best(bracket.rotate([33, 48, 12]));
@@ -52,8 +54,7 @@ describe('orientation of difficult models', () => {
 describe('splitting difficult models', () => {
   const bed = { bedX: 80, bedY: 80, bedZ: 80 };
   const total = (parts: Manifold[]) => parts.reduce((sum, p) => sum + p.volume(), 0);
-  const fits = (parts: Manifold[]) =>
-    parts.every((p) => [0, 1, 2].every((k) => p.boundingBox().max[k] - p.boundingBox().min[k] <= 80.01));
+  const fits = (parts: Manifold[]) => parts.every((p) => [0, 1, 2].every((k) => p.boundingBox().max[k] - p.boundingBox().min[k] <= 80.01));
 
   test('cuts miss a hole in the middle', () => {
     const plate = box(120, 40, 10).subtract(M().cylinder(20, 14, 14, 48).translate([60, 20, -5]));
@@ -78,7 +79,10 @@ describe('splitting difficult models', () => {
 
   test('bits that lose their connection become their own parts', () => {
     // A long comb: a cut along Z separates the teeth from the back.
-    const comb = box(70, 10, 20).add(box(8, 10, 100)).add(box(8, 10, 100, [30, 0, 0])).add(box(8, 10, 100, [62, 0, 0]));
+    const comb = box(70, 10, 20)
+      .add(box(8, 10, 100))
+      .add(box(8, 10, 100, [30, 0, 0]))
+      .add(box(8, 10, 100, [62, 0, 0]));
     const smart = splitToFitBed(comb, { ...bed, smart: true });
     expect(smart.pieces.length).toBeGreaterThan(2);
     expect(smart.pieces.every((p) => p.decompose().length === 1)).toBe(true);

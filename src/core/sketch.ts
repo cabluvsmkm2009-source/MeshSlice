@@ -131,7 +131,12 @@ export function addSketchRectangle(s: Sketch, a: Pt2, b: Pt2): Sketch {
   const [y0, y1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
   const p = [nextId('p'), nextId('p'), nextId('p'), nextId('p')];
   const l = [nextId('e'), nextId('e'), nextId('e'), nextId('e')];
-  const at: Pt2[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const at: Pt2[] = [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ];
   return {
     points: [...s.points, ...p.map((id, i) => ({ id, x: at[i][0], y: at[i][1] }))],
     entities: [...s.entities, ...l.map((id, i) => ({ id, kind: 'line' as const, a: p[i], b: p[(i + 1) % 4] }))],
@@ -225,9 +230,7 @@ export function addSketchSpline(s: Sketch, length = 30): Sketch {
 /** Delete one entity and its constraints. Points that no entity uses are removed too. */
 export function removeSketchEntity(s: Sketch, entityId: string): Sketch {
   const entities = s.entities.filter((e) => e.id !== entityId);
-  const constraints = s.constraints.filter(
-    (c) => !('entity' in c && c.entity === entityId) && !('other' in c && c.other === entityId),
-  );
+  const constraints = s.constraints.filter((c) => !('entity' in c && c.entity === entityId) && !('other' in c && c.other === entityId));
   const used = new Set<string>();
   for (const e of entities) {
     if (e.kind === 'line') used.add(e.a), used.add(e.b);
@@ -646,11 +649,7 @@ export function splineControls(input: Pt2[], closed = false): Pt2[] {
   const out: Pt2[] = [at(0)];
   for (let i = 0; i < (ring ? n : n - 1); i++) {
     const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    out.push(
-      [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6],
-      [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6],
-      p2,
-    );
+    out.push([p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6], p2);
   }
   return out;
 }
@@ -718,7 +717,9 @@ export function sketchChains(s: Sketch): SketchLoop[] {
   for (const c of s.constraints) {
     if (c.kind === 'coincident' && alias.has(c.a) && alias.has(c.b)) alias.set(root(c.a), root(c.b));
   }
-  const entities = s.entities.filter((e) => !e.construction && entityEnds(e).every((id) => alias.has(id)) && sampleEntity(s, e).length >= 2);
+  const entities = s.entities.filter(
+    (e) => !e.construction && entityEnds(e).every((id) => alias.has(id)) && sampleEntity(s, e).length >= 2,
+  );
   const ends = entities.map((e) => {
     const [a, b] = entityEnds(e).map(root);
     return e.kind === 'spline' && e.closed ? [a, a] : [a, b];
@@ -790,9 +791,7 @@ export function sketchProfiles(s: Sketch): { outer: SketchLoop; holes: SketchLoo
   });
   const depth: number[] = [];
   parent.forEach((p, i) => (depth[i] = p < 0 ? 0 : depth[p] + 1));
-  return loops.flatMap((outer, i) =>
-    depth[i] % 2 ? [] : [{ outer, holes: loops.filter((_, j) => parent[j] === i) }],
-  );
+  return loops.flatMap((outer, i) => (depth[i] % 2 ? [] : [{ outer, holes: loops.filter((_, j) => parent[j] === i) }]));
 }
 
 /** Profiles as polygons. Outer loops run counter-clockwise, holes clockwise. */

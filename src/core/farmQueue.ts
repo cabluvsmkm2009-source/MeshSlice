@@ -91,8 +91,7 @@ export function busyPrinterIds(
   const out: string[] = [];
   for (const job of history) {
     if (job.state !== 'printing') continue;
-    const id =
-      job.printerId || printers.find((p) => p.name === job.printerName)?.id || '';
+    const id = job.printerId || printers.find((p) => p.name === job.printerName)?.id || '';
     if (id) out.push(id);
   }
   return out;

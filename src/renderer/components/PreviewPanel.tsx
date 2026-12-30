@@ -231,12 +231,7 @@ export function PreviewPanel() {
             <button className="sim-btn" onClick={() => seekSimulation(0)} title="Go to the start" aria-label="Go to the start">
               <SimIcon name="start" />
             </button>
-            <button
-              className="sim-btn"
-              onClick={() => stepSimulation(-step)}
-              title="Rewind 5% of the print"
-              aria-label="Rewind"
-            >
+            <button className="sim-btn" onClick={() => stepSimulation(-step)} title="Rewind 5% of the print" aria-label="Rewind">
               <SimIcon name="rewind" />
             </button>
             <button
@@ -248,31 +243,17 @@ export function PreviewPanel() {
               <SimIcon name={simPlaying ? 'pause' : 'play'} />
               <span>{simPlaying ? 'Pause' : 'Play'}</span>
             </button>
-            <button
-              className="sim-btn"
-              onClick={() => stepSimulation(step)}
-              title="Fast forward 5% of the print"
-              aria-label="Fast forward"
-            >
+            <button className="sim-btn" onClick={() => stepSimulation(step)} title="Fast forward 5% of the print" aria-label="Fast forward">
               <SimIcon name="forward" />
             </button>
-            <button
-              className="sim-btn"
-              onClick={() => seekSimulation(total)}
-              title="Go to the end"
-              aria-label="Go to the end"
-            >
+            <button className="sim-btn" onClick={() => seekSimulation(total)} title="Go to the end" aria-label="Go to the end">
               <SimIcon name="end" />
             </button>
           </div>
           <div className="sim-row">
             <label>
               Speed{' '}
-              <select
-                value={simSpeed}
-                onChange={(e) => setSimSpeed(Number(e.target.value))}
-                title="How fast the simulated print plays"
-              >
+              <select value={simSpeed} onChange={(e) => setSimSpeed(Number(e.target.value))} title="How fast the simulated print plays">
                 {(SIM_SPEEDS.includes(simSpeed) ? SIM_SPEEDS : [...SIM_SPEEDS, simSpeed]).map((sp) => (
                   <option key={sp} value={sp}>
                     {sp}×
@@ -303,9 +284,7 @@ export function PreviewPanel() {
             <SimIcon name="play" />
             Simulate print
           </button>
-          <p className="muted small">
-            Plays the print layer by layer. Pause, rewind or fast forward at any time.
-          </p>
+          <p className="muted small">Plays the print layer by layer. Pause, rewind or fast forward at any time.</p>
         </div>
       )}
 
@@ -336,7 +315,16 @@ export function PreviewPanel() {
             >
               <span className="swatch" style={{ background: FEATURE_COLORS[f] }} />
               <span className="legend-name">{FEATURE_LABELS[f]}</span>
-              <svg className="legend-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg
+                className="legend-eye"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
                 {hidden ? (
                   <>
                     <path d="M3 3l18 18" />
@@ -370,10 +358,8 @@ export function PreviewPanel() {
             <div className="stat">
               <span>Filament</span>
               <b>
-                {stats.filamentMm >= 1000
-                  ? `${(stats.filamentMm / 1000).toFixed(2)} m`
-                  : `${Math.round(stats.filamentMm)} mm`}{' '}
-                · {stats.filamentCm3.toFixed(1)} cm³
+                {stats.filamentMm >= 1000 ? `${(stats.filamentMm / 1000).toFixed(2)} m` : `${Math.round(stats.filamentMm)} mm`} ·{' '}
+                {stats.filamentCm3.toFixed(1)} cm³
               </b>
             </div>
           </>

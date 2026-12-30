@@ -213,7 +213,8 @@ function ToolBar() {
       <div className="toolbar">
         {!sel && (
           <span className="toolbar-hint">
-            Click a flat face to extrude it. Click a sharp edge to chamfer or round it. Shift-click more edges to add them, or Shift-click a picked edge to remove it. The angle limit in the settings sets which creases count as edges.
+            Click a flat face to extrude it. Click a sharp edge to chamfer or round it. Shift-click more edges to add them, or Shift-click a
+            picked edge to remove it. The angle limit in the settings sets which creases count as edges.
           </span>
         )}
         {sel && sel.kind === 'face' && (
@@ -344,14 +345,12 @@ function ToolBar() {
         : mode === 'faces'
           ? 'Drag a box over one model to select flat faces. Shift-drag adds faces. Click a face to pick it. Extrude the picked faces here.'
           : 'Drag a box over one model to select sharp edges. Shift-drag adds edges. Click an edge to pick its edge chain. Chamfer or fillet the picked edges here.';
-    const edges = sel && sel.kind === 'edge' ? sel.edges ?? [sel.edge] : [];
-    const faceCount = sel && sel.kind === 'face' ? sel.faces?.length ?? 1 : 0;
+    const edges = sel && sel.kind === 'edge' ? (sel.edges ?? [sel.edge]) : [];
+    const faceCount = sel && sel.kind === 'face' ? (sel.faces?.length ?? 1) : 0;
     return (
       <div className="toolbar">
         <span className="toolbar-hint">{hint}</span>
-        {mode === 'objects' && selectedIds.length > 0 && (
-          <span className="toolbar-hint">{selectedIds.length} selected.</span>
-        )}
+        {mode === 'objects' && selectedIds.length > 0 && <span className="toolbar-hint">{selectedIds.length} selected.</span>}
         {mode === 'faces' && sel && sel.kind === 'face' && (
           <>
             <span className="toolbar-hint">
@@ -478,27 +477,22 @@ function ToolBar() {
 
   const isCut = tool.kind === 'cut';
   const isBlocker = tool.kind === 'blocker';
-  const cutKeep = tool.kind === 'cut' ? tool.keep ?? 'both' : 'both';
+  const cutKeep = tool.kind === 'cut' ? (tool.keep ?? 'both') : 'both';
   const hint = isCut
     ? 'Move and turn the blue plane, then apply the cut. The arrow shows the + side.'
     : isBlocker
       ? 'Move, turn and resize the blocker over the overhang, then apply. Support will not print inside it.'
       : tool.kind === 'boolean'
-        ? `${tool.op === 'add' ? 'Union' : tool.op === 'subtract' ? 'Subtract' : 'Intersect'} with ${
-            SHAPE_LABELS[tool.shape].toLowerCase()
-          }: move, turn and resize the shape, then apply.`
+        ? `${tool.op === 'add' ? 'Union' : tool.op === 'subtract' ? 'Subtract' : 'Intersect'} with ${SHAPE_LABELS[
+            tool.shape
+          ].toLowerCase()}: move, turn and resize the shape, then apply.`
         : '';
   return (
     <div className="toolbar">
       <span className="toolbar-hint">{hint}</span>
       <div className="seg compact">
         {GIZMO_MODES.filter((m) => !isCut || m.id !== 'scale').map((m) => (
-          <button
-            key={m.id}
-            className={`seg-btn ${gizmoMode === m.id ? 'active' : ''}`}
-            onClick={() => setGizmoMode(m.id)}
-            title={m.title}
-          >
+          <button key={m.id} className={`seg-btn ${gizmoMode === m.id ? 'active' : ''}`} onClick={() => setGizmoMode(m.id)} title={m.title}>
             <ToolIcon name={m.icon} />
             {m.label}
           </button>
@@ -506,11 +500,7 @@ function ToolBar() {
       </div>
       {isCut && (
         <div className="seg compact">
-          <button
-            className={`seg-btn ${cutKeep === 'both' ? 'active' : ''}`}
-            onClick={() => setCutKeep('both')}
-            title="Keep both halves"
-          >
+          <button className={`seg-btn ${cutKeep === 'both' ? 'active' : ''}`} onClick={() => setCutKeep('both')} title="Keep both halves">
             Both
           </button>
           <button
@@ -818,19 +808,10 @@ export default function App() {
             <span>{printChip.text}</span>
           </button>
         )}
-        <button
-          className="btn"
-          onClick={() => setFarmOpen(true)}
-          title="All printers, queue, scheduling and G-code library"
-        >
+        <button className="btn" onClick={() => setFarmOpen(true)} title="All printers, queue, scheduling and G-code library">
           Farm…
         </button>
-        <button
-          className="btn"
-          onClick={() => setPrintOpen(true)}
-          disabled={busy}
-          title="Connect a printer and send the sliced plate"
-        >
+        <button className="btn" onClick={() => setPrintOpen(true)} disabled={busy} title="Connect a printer and send the sliced plate">
           Print…
         </button>
         <button className="btn" onClick={() => getViewport()?.resetView()} title="Reset the camera">

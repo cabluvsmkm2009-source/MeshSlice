@@ -43,12 +43,7 @@ function authHeaders(cfg: PrinterConfig): Record<string, string> {
   return cfg.apiKey?.trim() ? { 'X-Api-Key': cfg.apiKey.trim() } : {};
 }
 
-async function send(
-  cfg: PrinterConfig,
-  path: string,
-  init: RequestInit = {},
-  timeoutMs = TEST_TIMEOUT_MS,
-): Promise<Response> {
+async function send(cfg: PrinterConfig, path: string, init: RequestInit = {}, timeoutMs = TEST_TIMEOUT_MS): Promise<Response> {
   const root = baseUrl(cfg);
   try {
     return await fetch(root + path, {
@@ -57,9 +52,7 @@ async function send(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    throw new Error(
-      `Could not reach the printer at ${root}. Check the address and that the printer is on and on the same network.`,
-    );
+    throw new Error(`Could not reach the printer at ${root}. Check the address and that the printer is on and on the same network.`);
   }
 }
 
@@ -288,10 +281,7 @@ async function readPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
       const body = (await res.json()) as PrusaStatus;
       // The status page does not always carry the job file. Read the job when it is missing.
       const rawState = String(body.printer?.state ?? '').toUpperCase();
-      if (
-        (!body.job || (!body.job.file?.name && !body.job.file?.display_name)) &&
-        (rawState === 'PRINTING' || rawState === 'PAUSED')
-      ) {
+      if ((!body.job || (!body.job.file?.name && !body.job.file?.display_name)) && (rawState === 'PRINTING' || rawState === 'PAUSED')) {
         try {
           const job = await readPrusaJob(cfg);
           if (job) body.job = { ...body.job, ...job };
@@ -302,10 +292,7 @@ async function readPrinterStatus(cfg: PrinterConfig): Promise<PrinterStatus> {
       return mapPrusaLinkStatus(body);
     }
 
-    const res = await send(
-      cfg,
-      '/printer/objects/query?print_stats&virtual_sdcard&display_status&extruder&heater_bed',
-    );
+    const res = await send(cfg, '/printer/objects/query?print_stats&virtual_sdcard&display_status&extruder&heater_bed');
     if (!res.ok) return emptyStatus(await failText(cfg, res));
     const body = (await res.json()) as MoonStatus;
     const s = body.result?.status ?? {};
@@ -377,8 +364,7 @@ export async function printGcode(cfg: PrinterConfig, fileName: string, gcode: st
         if (body.effectivePrint === false) {
           return {
             ok: false,
-            error:
-              'The file was uploaded, but OctoPrint did not start the print. The printer may be busy or not operational.',
+            error: 'The file was uploaded, but OctoPrint did not start the print. The printer may be busy or not operational.',
           };
         }
       } catch {
@@ -469,10 +455,7 @@ const MAX_WEBCAM_HOPS = 3;
 const WEBCAM_TOO_LARGE = 'The webcam picture is too large (more than 5 MB).';
 
 function isTimeout(err: unknown): boolean {
-  return (
-    err instanceof Error &&
-    (err.name === 'TimeoutError' || err.name === 'AbortError' || /timed? ?out/i.test(err.message))
-  );
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError' || /timed? ?out/i.test(err.message));
 }
 
 /** Read one webcam snapshot. Never throws. Returns the picture as a data URL. */
@@ -601,14 +584,12 @@ export async function runPrinterAction(cfg: PrinterConfig, action: PrinterAction
         return { ok: false, error: 'PrusaLink has no active job to control.' };
       }
       const path = `/api/v1/job/${job.id}`;
-      const init: RequestInit =
-        action === 'cancel' ? { method: 'DELETE' } : { method: 'PUT' };
+      const init: RequestInit = action === 'cancel' ? { method: 'DELETE' } : { method: 'PUT' };
       const res = await send(cfg, action === 'cancel' ? path : `${path}/${action}`, init);
       if (!res.ok) return { ok: false, error: await failText(cfg, res) };
       return { ok: true };
     }
-    const path =
-      action === 'pause' ? '/printer/print/pause' : action === 'resume' ? '/printer/print/resume' : '/printer/print/cancel';
+    const path = action === 'pause' ? '/printer/print/pause' : action === 'resume' ? '/printer/print/resume' : '/printer/print/cancel';
     const res = await send(cfg, path, { method: 'POST' });
     if (!res.ok) return { ok: false, error: await failText(cfg, res) };
     return { ok: true };

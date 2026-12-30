@@ -97,7 +97,11 @@ describe('OpenSCAD parameters', () => {
     expect(mac).toContain('/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD');
     expect(mac).toContain('/Users/me/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD');
     expect(mac).toContain('/opt/homebrew/bin/openscad');
-    const win = openScadCandidates('win32', { PATH: 'C:\\Tools', ProgramFiles: 'C:\\Program Files', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' });
+    const win = openScadCandidates('win32', {
+      PATH: 'C:\\Tools',
+      ProgramFiles: 'C:\\Program Files',
+      LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local',
+    });
     expect(win[0]).toBe('C:\\Tools\\openscad.com');
     expect(win[1]).toBe('C:\\Tools\\openscad.exe');
     expect(win).toContain('C:\\Program Files\\OpenSCAD\\openscad.com');
@@ -121,7 +125,8 @@ describe('OpenSCAD parameters', () => {
     expect(openScadFailure(null, '', 180)).toBe('OpenSCAD did not finish in 180 seconds.');
     expect(openScadFailure(null, '', 1)).toBe('OpenSCAD did not finish in 1 second.');
     // Cache statistics are dropped when the real error lines are present.
-    const noisy = 'Geometries in cache: 1\nCGAL cache size in bytes: 9\nERROR: Parser error: syntax error in file a.scad, line 3\nCurrent top level object is not a 3D object.';
+    const noisy =
+      'Geometries in cache: 1\nCGAL cache size in bytes: 9\nERROR: Parser error: syntax error in file a.scad, line 3\nCurrent top level object is not a 3D object.';
     expect(openScadFailure(1, noisy, 0)).toBe(
       'OpenSCAD failed (exit 1). ERROR: Parser error: syntax error in file a.scad, line 3\nCurrent top level object is not a 3D object.',
     );
@@ -308,9 +313,9 @@ describe('store OpenSCAD import', () => {
     });
     useStore.getState().setOpenScadPath('/apps/openscad');
     useStore.getState().setOpenScadParams('size=30');
-    await useStore.getState().importFiles([
-      { name: 'box.scad', ext: 'scad', data: new TextEncoder().encode('cube(10);'), path: '/home/me/cad/box.scad' },
-    ]);
+    await useStore
+      .getState()
+      .importFiles([{ name: 'box.scad', ext: 'scad', data: new TextEncoder().encode('cube(10);'), path: '/home/me/cad/box.scad' }]);
     expect(calls.length).toBe(1);
     const req = calls[0] as { program: string; sourcePath: string; params: string; name: string };
     expect(req.program).toBe('/apps/openscad');
@@ -397,4 +402,3 @@ describe('OpenSCAD settings are kept between starts', () => {
     expect(bad.openScadParams).toBeUndefined();
   });
 });
-

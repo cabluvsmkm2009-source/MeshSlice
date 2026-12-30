@@ -96,7 +96,11 @@ export async function renderOpenScad(req: OpenScadRenderRequest, timeoutMs = REN
     return { ok: false, error: 'The OpenSCAD path must point to the OpenSCAD program itself (openscad, openscad.exe or OpenSCAD).' };
   }
   if (!program || !existsSync(program)) {
-    return { ok: false, error: 'The OpenSCAD program was not found. Install OpenSCAD from openscad.org, or set the program path in the OpenSCAD section on the left.' };
+    return {
+      ok: false,
+      error:
+        'The OpenSCAD program was not found. Install OpenSCAD from openscad.org, or set the program path in the OpenSCAD section on the left.',
+    };
   }
   let params: string[];
   try {

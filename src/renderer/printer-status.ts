@@ -255,7 +255,8 @@ function noteEnd(st: AppState, look: Look, ended: Ended): void {
 
 /** A camera picture: a fresh one while the shown printer prints, and one at the end of a failed or cancelled job. */
 async function takeFrame(c: StoreApi, look: Look): Promise<void> {
-  if (typeof window.api?.printerWebcam !== 'function') return;
+  // The answer of a printer can come after the window has closed.
+  if (typeof window === 'undefined' || typeof window.api?.printerWebcam !== 'function') return;
   const failed = look.ended !== null && look.ended !== 'completed';
   if (!(look.shown && look.isActive) && !failed) return;
   try {

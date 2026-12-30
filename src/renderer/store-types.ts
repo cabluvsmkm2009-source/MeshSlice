@@ -597,9 +597,9 @@ export interface AppState {
   smooth: (id: string) => void;
   simplify: (id: string) => void;
   /** Check the mesh and repair it: close holes, fix flipped normals, remove bad triangles. */
-  repairMesh: (id: string) => void;
+  repairMesh: (id: string) => Promise<void>;
   /** Check visible models before slicing: thin walls, overhangs, sharp edges, self-intersections and mesh defects. */
-  runPreflight: () => void;
+  runPreflight: () => Promise<void>;
   /** Turn the model so the face with the least overhang area rests on the bed. */
   autoOrient: (id: string) => void;
   /** Mark downward overhang faces to enforce support and turn support on. */
@@ -850,7 +850,7 @@ export interface AppState {
    * Start one queued job now, or the next job that fits an idle printer. The bed must be
    * confirmed clear: by setBedClear, or for this start by passing the printer id as bedClearOn.
    */
-  dispatchQueueJob: (jobId?: string, bedClearOn?: string) => Promise<void>;
+  dispatchQueueJob: (jobId?: string, bedClearOn?: string, onlyOn?: string) => Promise<void>;
   /** Confirm that the bed of an idle printer is clear, or take the confirmation back. */
   setBedClear: (printerId: string, clear: boolean) => void;
   setAutoDispatch: (on: boolean) => void;
@@ -874,7 +874,8 @@ export interface AppState {
   deleteLibraryFile: (id: string) => Promise<void>;
   /** Send a history job again from its saved G-code in the print library. */
   retryPrint: (jobId: string, printerId?: string) => Promise<void>;
-  refreshPrinterStatus: () => Promise<void>;
+  /** Ask every printer, or only this one. */
+  refreshPrinterStatus: (printerId?: string) => Promise<void>;
   startPrintWatch: () => void;
   stopPrintWatch: () => void;
   /** Read saved print outcomes from the app data folder. */

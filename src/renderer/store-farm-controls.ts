@@ -20,7 +20,7 @@ export function createFarmControlActions(
           set({ notice: { kind: 'error', text: res.error ?? 'The printer refused the command.' } });
           return;
         }
-        await get().refreshPrinterStatus();
+        await get().refreshPrinterStatus(printer.id);
       } catch (err) {
         set({ notice: { kind: 'error', text: errText(err) } });
       }
@@ -41,7 +41,7 @@ export function createFarmControlActions(
           return;
         }
         set({ notice: { kind: 'info', text: `Control sent to ${printer.name}.` } });
-        await get().refreshPrinterStatus();
+        await get().refreshPrinterStatus(printer.id);
       } catch (err) {
         set({ notice: { kind: 'error', text: errText(err) } });
       }

@@ -21,23 +21,35 @@ export interface RebuildResult {
 
 /** Squared distance from a point to a triangle (Ericson, Real-Time Collision Detection, 5.1.5). */
 function triangleDistance2(t: Float64Array, px: number, py: number, pz: number): number {
-  const abx = t[3] - t[0], aby = t[4] - t[1], abz = t[5] - t[2];
-  const acx = t[6] - t[0], acy = t[7] - t[1], acz = t[8] - t[2];
-  const apx = px - t[0], apy = py - t[1], apz = pz - t[2];
+  const abx = t[3] - t[0],
+    aby = t[4] - t[1],
+    abz = t[5] - t[2];
+  const acx = t[6] - t[0],
+    acy = t[7] - t[1],
+    acz = t[8] - t[2];
+  const apx = px - t[0],
+    apy = py - t[1],
+    apz = pz - t[2];
   const d1 = abx * apx + aby * apy + abz * apz;
   const d2 = acx * apx + acy * apy + acz * apz;
   const at = (v: number, w: number) => {
-    const x = apx - abx * v - acx * w, y = apy - aby * v - acy * w, z = apz - abz * v - acz * w;
+    const x = apx - abx * v - acx * w,
+      y = apy - aby * v - acy * w,
+      z = apz - abz * v - acz * w;
     return x * x + y * y + z * z;
   };
   if (d1 <= 0 && d2 <= 0) return at(0, 0);
-  const bpx = px - t[3], bpy = py - t[4], bpz = pz - t[5];
+  const bpx = px - t[3],
+    bpy = py - t[4],
+    bpz = pz - t[5];
   const d3 = abx * bpx + aby * bpy + abz * bpz;
   const d4 = acx * bpx + acy * bpy + acz * bpz;
   if (d3 >= 0 && d4 <= d3) return at(1, 0);
   const vc = d1 * d4 - d3 * d2;
   if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(d1 / (d1 - d3), 0);
-  const cpx = px - t[6], cpy = py - t[7], cpz = pz - t[8];
+  const cpx = px - t[6],
+    cpy = py - t[7],
+    cpz = pz - t[8];
   const d5 = abx * cpx + aby * cpy + abz * cpz;
   const d6 = acx * cpx + acy * cpy + acz * cpz;
   if (d6 >= 0 && d5 <= d6) return at(0, 1);

@@ -1,10 +1,7 @@
 // Store actions for plates.
-import {
-  plateUid,
-  type AppState,
-  type PlateRecord,
-} from './store-types';
+import { plateUid, type AppState, type PlateRecord } from './store-types';
 import { staleSlice } from './store-helpers';
+import { plateSliceOf, showSlice } from './store-slice';
 import type { StoreApi } from './store-core';
 
 export function createPlatesActions(c: StoreApi): Pick<AppState, 'addPlate' | 'switchPlate' | 'renamePlate' | 'deletePlate'> {
@@ -39,6 +36,7 @@ export function createPlatesActions(c: StoreApi): Pick<AppState, 'addPlate' | 's
       if (id === st.activePlateId || st.busy) return;
       const target = st.otherPlates.find((p) => p.id === id);
       if (!target) return;
+      const ready = plateSliceOf(st.plateSlices, target);
       // Switching a plate is only a view change: no undo step and no "unsaved changes" mark.
       set({
         ...staleSlice(st),
@@ -46,12 +44,13 @@ export function createPlatesActions(c: StoreApi): Pick<AppState, 'addPlate' | 's
         activePlateId: target.id,
         activePlateName: target.name,
         ...plateFields(target),
+        // A plate that was sliced and not changed since shows its layers again when Preview opens.
+        ...(ready ? { ...showSlice(ready), mode: 'model' as const } : {}),
         notice: null,
       });
     },
 
-    renamePlate: (name) =>
-      set((st) => ({ ...hist(st, 'plate-name'), activePlateName: String(name ?? '').slice(0, 60) })),
+    renamePlate: (name) => set((st) => ({ ...hist(st, 'plate-name'), activePlateName: String(name ?? '').slice(0, 60) })),
 
     deletePlate: (id) => {
       const st = get();
@@ -80,6 +79,6 @@ export function createPlatesActions(c: StoreApi): Pick<AppState, 'addPlate' | 's
         otherPlates: st.otherPlates.filter((p) => p.id !== id),
         notice: deletedNotice,
       });
-    }
+    },
   };
 }

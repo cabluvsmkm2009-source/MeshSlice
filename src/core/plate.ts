@@ -1,4 +1,4 @@
-import type { Box, CrossSection, Manifold } from 'manifold-3d';
+import type { Box, Manifold } from 'manifold-3d';
 import { crossSectionPolygons } from './crossSection';
 import type { PrintSettings } from './types';
 
@@ -35,10 +35,7 @@ export function checkPlate(solids: PlateSolid[], bedX: number, bedY: number, bed
   const boxes = solids.map((s) => s.manifold.boundingBox());
   for (let i = 0; i < solids.length; i++) {
     const b = boxes[i];
-    if (
-      b.min[0] < -EPS || b.min[1] < -EPS || b.min[2] < -EPS ||
-      b.max[0] > bedX + EPS || b.max[1] > bedY + EPS || b.max[2] > bedZ + EPS
-    ) {
+    if (b.min[0] < -EPS || b.min[1] < -EPS || b.min[2] < -EPS || b.max[0] > bedX + EPS || b.max[1] > bedY + EPS || b.max[2] > bedZ + EPS) {
       issues.push({
         kind: 'off-bed',
         text: `${solids[i].name} is outside the bed (${bedX} × ${bedY} × ${bedZ} mm). Move it inside the bed or pick a larger printer.`,
@@ -65,8 +62,10 @@ function pointInPolys(polys: Poly[], x: number, y: number): boolean {
   let inside = false;
   for (const poly of polys) {
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const xi = poly[i][0], yi = poly[i][1];
-      const xj = poly[j][0], yj = poly[j][1];
+      const xi = poly[i][0],
+        yi = poly[i][1];
+      const xj = poly[j][0],
+        yj = poly[j][1];
       if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
     }
   }
@@ -106,10 +105,7 @@ function rayHit(polys: Poly[], px: number, py: number, dx: number, dy: number): 
  * with a short step at one end, and an edge that runs the same way behind it, counts as a
  * thin layer of the step depth. A real thin wall has more area than one line width squared.
  */
-export function thinWallWarnings(
-  objects: { name: string; manifold: Manifold }[],
-  s: PrintSettings,
-): string[] {
+export function thinWallWarnings(objects: { name: string; manifold: Manifold }[], s: PrintSettings): string[] {
   const lw = Math.max(0.08, s.lineWidth);
   const limit = lw * lw;
   const step = Math.max(0.25, lw);

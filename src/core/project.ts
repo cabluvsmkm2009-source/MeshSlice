@@ -1,3 +1,4 @@
+import { sanitizeExtra } from './orcaExtra';
 import type { Manifold } from 'manifold-3d';
 import { manifoldFromTriangles, manifoldsToBinarySTL, stlToPositions, trianglesToBinarySTL } from './stl';
 import { isCadOp, isSketch, readCadPart } from './cadPart';
@@ -152,7 +153,7 @@ export interface ProjectExtra {
   configurations?: unknown[];
 }
 
-const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
+export const ENUM_SETTINGS: Partial<Record<keyof PrintSettings, readonly string[]>> = {
   infillPattern: INFILL_PATTERN_IDS,
   wallOrder: ['inner-first', 'outer-first'],
   seamPosition: ['aligned', 'nearest', 'random'],
@@ -182,6 +183,7 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
     out[key] = v;
   }
   const s = out as unknown as PrintSettings;
+  s.orcaExtra = sanitizeExtra(src.orcaExtra);
   // Variable layer height bands are a list, so they are read field by field. A band cannot be
   // thicker than the layer height.
   const layerCap = Math.max(0.02, s.layerHeight);
@@ -193,7 +195,9 @@ export function sanitizeSettings(raw: unknown): PrintSettings {
   if (s.minLayerHeight > s.layerHeight) s.minLayerHeight = Math.max(0.02, s.layerHeight);
   s.fuzzySkinThickness = Math.max(0.01, Math.min(5, s.fuzzySkinThickness));
   s.fuzzySkinPointDist = Math.max(0.1, Math.min(10, s.fuzzySkinPointDist));
-  s.printerName = String(s.printerName ?? '').trim().slice(0, 80);
+  s.printerName = String(s.printerName ?? '')
+    .trim()
+    .slice(0, 80);
   s.scarfLength = Math.max(0, Math.min(50, s.scarfLength));
   s.polyholeCompensation = Math.max(0, Math.min(1, s.polyholeCompensation));
   s.raftLayers = Math.max(2, Math.min(10, Math.round(s.raftLayers)));
@@ -326,17 +330,15 @@ function serializeObject(o: ProjectObjectInput): ProjectObjectRecord {
     scale: o.scale,
     visible: o.visible,
     ...(o.settings ? { settings: o.settings } : {}),
-    ...(o.heightRanges && o.heightRanges.length ? { heightRanges: o.heightRanges } : {}),
+    ...(o.heightRanges?.length ? { heightRanges: o.heightRanges } : {}),
     ...(o.blocker ? { blocker: true } : {}),
     ...(o.negative ? { negative: true } : {}),
     ...(o.modifier ? { modifier: true } : {}),
     ...(o.hostId ? { hostId: o.hostId } : {}),
-    ...(o.seamPaint && o.seamPaint.length ? { seamPaint: bytesToBase64(trianglesToBinarySTL(o.seamPaint)) } : {}),
-    ...(o.fuzzyPaint && o.fuzzyPaint.length ? { fuzzyPaint: bytesToBase64(trianglesToBinarySTL(o.fuzzyPaint)) } : {}),
-    ...(o.paint && o.paint.length
-      ? { paint: o.paint.map((g) => ({ color: g.color, stl: bytesToBase64(trianglesToBinarySTL(g.positions)) })) }
-      : {}),
-    ...(o.supportPaint && o.supportPaint.length
+    ...(o.seamPaint?.length ? { seamPaint: bytesToBase64(trianglesToBinarySTL(o.seamPaint)) } : {}),
+    ...(o.fuzzyPaint?.length ? { fuzzyPaint: bytesToBase64(trianglesToBinarySTL(o.fuzzyPaint)) } : {}),
+    ...(o.paint?.length ? { paint: o.paint.map((g) => ({ color: g.color, stl: bytesToBase64(trianglesToBinarySTL(g.positions)) })) } : {}),
+    ...(o.supportPaint?.length
       ? {
           supportPaint: o.supportPaint.map((g) => ({
             mode: g.mode,
@@ -421,9 +423,7 @@ function readPaint(raw: unknown): { color: string; positions: Float32Array }[] |
       const rawColor = typeof rec.color === 'string' ? rec.color.trim() : '';
       const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : '#ffffff';
       out.push({ color, positions });
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return out.length ? out : undefined;
 }
@@ -440,9 +440,7 @@ function readSupportPaint(raw: unknown): { mode: 'enforce' | 'block'; positions:
       const positions = stlToPositions(base64ToBytes(rec.stl));
       if (positions.length < 9) continue;
       out.push({ mode: rec.mode, positions });
-    } catch {
-      continue;
-    }
+    } catch {}
   }
   return out.length ? out : undefined;
 }
@@ -479,9 +477,7 @@ function readProjectObjects(raw: unknown): LoadedProjectObject[] {
     const seamPaint = readMaskPaint(po.seamPaint);
     const fuzzyPaint = readMaskPaint(po.fuzzyPaint);
     // CAD history, feature list and base solid are optional; drop them if damaged.
-    const features = Array.isArray(po.features)
-      ? (po.features.map(readFeature).filter((f: unknown) => f !== null) as unknown[])
-      : [];
+    const features = Array.isArray(po.features) ? (po.features.map(readFeature).filter((f: unknown) => f !== null) as unknown[]) : [];
     let base: Manifold | undefined;
     if (typeof po.baseStl === 'string') {
       try {
@@ -542,7 +538,7 @@ export function deserializeProject(text: string): LoadedProject {
   } catch {
     throw new Error('This file is not valid JSON and cannot be a MeshSlice Studio project.');
   }
-  if (!raw || raw.format !== 'meshslice-project' || !Array.isArray(raw.objects)) {
+  if (raw?.format !== 'meshslice-project' || !Array.isArray(raw.objects)) {
     throw new Error('This file is not a MeshSlice Studio project.');
   }
   const settings = sanitizeSettings(raw.settings);

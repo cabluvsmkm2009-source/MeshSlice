@@ -36,9 +36,7 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
 const DEG = Math.PI / 180;
 
 export function mat4For(object: { position: Vec3; rotation: Vec3; scale: Vec3 }): Matrix4 {
-  const q = new Quaternion().setFromEuler(
-    new Euler(object.rotation[0] * DEG, object.rotation[1] * DEG, object.rotation[2] * DEG, 'XYZ'),
-  );
+  const q = new Quaternion().setFromEuler(new Euler(object.rotation[0] * DEG, object.rotation[1] * DEG, object.rotation[2] * DEG, 'XYZ'));
   return new Matrix4().compose(
     new Vector3(object.position[0], object.position[1], object.position[2]),
     q,
@@ -52,10 +50,7 @@ export function worldManifold(obj: { manifold: Manifold; position: Vec3; rotatio
 }
 
 /** Move local triangle groups into plate coordinates with the object transform. */
-function trianglesToWorld(
-  groups: { positions: Float32Array }[] | undefined,
-  m: ReturnType<typeof mat4For>,
-): Float32Array[] {
+function trianglesToWorld(groups: { positions: Float32Array }[] | undefined, m: ReturnType<typeof mat4For>): Float32Array[] {
   const v = new Vector3();
   const out: Float32Array[] = [];
   for (const g of groups ?? []) {
@@ -162,10 +157,20 @@ export function worldPaintData(obj: {
  * Call this right after objectFromWorld, before the piece is moved or turned.
  */
 export function transferPaintFromWorld(
-  piece: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3; paint?: { color: string; positions: Float32Array }[]; supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[]; seamPaint?: Float32Array; fuzzyPaint?: Float32Array },
+  piece: {
+    manifold: Manifold;
+    position: Vec3;
+    rotation: Vec3;
+    scale: Vec3;
+    paint?: { color: string; positions: Float32Array }[];
+    supportPaint?: { mode: 'enforce' | 'block'; positions: Float32Array }[];
+    seamPaint?: Float32Array;
+    fuzzyPaint?: Float32Array;
+  },
   src: WorldPaintData,
 ): void {
-  const hasAny = src.paint.length > 0 || src.supportPaint.length > 0 || (src.seamPaint?.length ?? 0) > 0 || (src.fuzzyPaint?.length ?? 0) > 0;
+  const hasAny =
+    src.paint.length > 0 || src.supportPaint.length > 0 || (src.seamPaint?.length ?? 0) > 0 || (src.fuzzyPaint?.length ?? 0) > 0;
   if (!hasAny) return;
   // The piece is new (no rotation or scale yet), so world = local + position.
   const wt = worldTrianglePositions(piece);
@@ -173,17 +178,29 @@ export function transferPaintFromWorld(
 
   /** True when point p is inside triangle abc (same plane, within tolerance). */
   const inTri = (p: [number, number, number], o: number, s: Float32Array): boolean => {
-    const ax = s[o], ay = s[o + 1], az = s[o + 2];
-    const bx = s[o + 3], by = s[o + 4], bz = s[o + 5];
-    const cxx = s[o + 6], cyy = s[o + 7], czz = s[o + 8];
-    const v0x = bx - ax, v0y = by - ay, v0z = bz - az;
-    const v1x = cxx - ax, v1y = cyy - ay, v1z = czz - az;
+    const ax = s[o],
+      ay = s[o + 1],
+      az = s[o + 2];
+    const bx = s[o + 3],
+      by = s[o + 4],
+      bz = s[o + 5];
+    const cxx = s[o + 6],
+      cyy = s[o + 7],
+      czz = s[o + 8];
+    const v0x = bx - ax,
+      v0y = by - ay,
+      v0z = bz - az;
+    const v1x = cxx - ax,
+      v1y = cyy - ay,
+      v1z = czz - az;
     const nx = v0y * v1z - v0z * v1y;
     const ny = v0z * v1x - v0x * v1z;
     const nz = v0x * v1y - v0y * v1x;
     const nl = Math.hypot(nx, ny, nz);
     if (nl < 1e-9) return false;
-    const v2x = p[0] - ax, v2y = p[1] - ay, v2z = p[2] - az;
+    const v2x = p[0] - ax,
+      v2y = p[1] - ay,
+      v2z = p[2] - az;
     if (Math.abs(v2x * nx + v2y * ny + v2z * nz) / nl > 0.05) return false;
     const d00 = v0x * v0x + v0y * v0y + v0z * v0z;
     const d01 = v0x * v1x + v0y * v1y + v0z * v1z;
@@ -221,9 +238,12 @@ export function transferPaintFromWorld(
       const zs = [positions[o + 2], positions[o + 5], positions[o + 8]];
       boxes.push({
         o,
-        minX: Math.min(...xs), maxX: Math.max(...xs),
-        minY: Math.min(...ys), maxY: Math.max(...ys),
-        minZ: Math.min(...zs), maxZ: Math.max(...zs),
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+        minZ: Math.min(...zs),
+        maxZ: Math.max(...zs),
       });
     }
     if (boxes.length === 0) return new Float32Array(0);
@@ -242,7 +262,15 @@ export function transferPaintFromWorld(
       const py = (wt[t + 1] + wt[t + 4] + wt[t + 7]) / 3;
       const pz = (wt[t + 2] + wt[t + 5] + wt[t + 8]) / 3;
       for (const b of boxes) {
-        if (px < b.minX - 1e-4 || px > b.maxX + 1e-4 || py < b.minY - 1e-4 || py > b.maxY + 1e-4 || pz < b.minZ - 1e-4 || pz > b.maxZ + 1e-4) continue;
+        if (
+          px < b.minX - 1e-4 ||
+          px > b.maxX + 1e-4 ||
+          py < b.minY - 1e-4 ||
+          py > b.maxY + 1e-4 ||
+          pz < b.minZ - 1e-4 ||
+          pz > b.maxZ + 1e-4
+        )
+          continue;
         if (inTri([px, py, pz], b.o, positions)) {
           emit(out, t);
           break;
@@ -253,7 +281,9 @@ export function transferPaintFromWorld(
   };
   const paint = src.paint.map((g) => ({ color: g.color, positions: localPart(g.positions) })).filter((g) => g.positions.length > 0);
   if (paint.length) piece.paint = paint;
-  const supportPaint = src.supportPaint.map((g) => ({ mode: g.mode, positions: localPart(g.positions) })).filter((g) => g.positions.length > 0);
+  const supportPaint = src.supportPaint
+    .map((g) => ({ mode: g.mode, positions: localPart(g.positions) }))
+    .filter((g) => g.positions.length > 0);
   if (supportPaint.length) piece.supportPaint = supportPaint;
   if (src.seamPaint?.length) {
     const seam = localPart(src.seamPaint);
@@ -269,12 +299,7 @@ export function transferPaintFromWorld(
  * All triangles of an object in plate (world) coordinates, 9 numbers per triangle,
  * in the same triangle order as the 3D view mesh.
  */
-export function worldTrianglePositions(obj: {
-  manifold: Manifold;
-  position: Vec3;
-  rotation: Vec3;
-  scale: Vec3;
-}): Float32Array {
+export function worldTrianglePositions(obj: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3 }): Float32Array {
   const tris = trianglesOfManifold(obj.manifold);
   const m = mat4For(obj);
   const v = new Vector3();

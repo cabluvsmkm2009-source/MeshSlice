@@ -6,8 +6,29 @@ import path from 'node:path';
 import { isLocalAddress, PhoneServer, type PhoneHost } from '../electron/phone';
 import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 
-const printer: PrinterConfig = { id: 'p1', name: 'One', kind: 'octoprint', url: 'http://secret-host', apiKey: 'secret-key', serial: 'secret-serial', obicoToken: 'secret-token' };
-const st = { state: 'printing', stateText: '', fileName: '<b>x</b>.gcode', progress: 40, layer: 4, layers: 10, nozzleTemp: 200, nozzleTarget: 200, bedTemp: 60, bedTarget: 60, timeElapsed: 1, timeRemaining: 600 } as PrinterStatus;
+const printer: PrinterConfig = {
+  id: 'p1',
+  name: 'One',
+  kind: 'octoprint',
+  url: 'http://secret-host',
+  apiKey: 'secret-key',
+  serial: 'secret-serial',
+  obicoToken: 'secret-token',
+};
+const st = {
+  state: 'printing',
+  stateText: '',
+  fileName: '<b>x</b>.gcode',
+  progress: 40,
+  layer: 4,
+  layers: 10,
+  nozzleTemp: 200,
+  nozzleTarget: 200,
+  bedTemp: 60,
+  bedTarget: 60,
+  timeElapsed: 1,
+  timeRemaining: 600,
+} as PrinterStatus;
 const servers: PhoneServer[] = [];
 const dirs: string[] = [];
 
@@ -17,7 +38,11 @@ async function setup(patch: Partial<PhoneHost> = {}) {
   const calls: string[] = [];
   const host: PhoneHost = {
     file: path.join(dir, 'phone.json'),
-    codec: { available: async () => true, encrypt: async (t) => Buffer.from(t).toString('hex'), decrypt: async (d) => Buffer.from(d, 'hex').toString() },
+    codec: {
+      available: async () => true,
+      encrypt: async (t) => Buffer.from(t).toString('hex'),
+      decrypt: async (d) => Buffer.from(d, 'hex').toString(),
+    },
     act: async (cfg, action) => (calls.push(`${cfg.id}:${action}`), { ok: true }),
     camera: async () => (calls.push('camera'), { ok: true, dataUrl: 'data:image/png;base64,AAEC' }),
     changed: (id) => void calls.push(`changed:${id}`),
@@ -81,7 +106,11 @@ test('the state has what the page shows and no address, key or serial number', a
   phone.sync({ printers: [printer], statuses: { p1: st }, alerts: { p1: 'Look' }, queued: 2 });
   const text = await (await ask('/api/state')).text();
   expect(text).not.toContain('secret');
-  expect(JSON.parse(text)).toMatchObject({ ageSec: 0, queued: 2, printers: [{ id: 'p1', name: 'One', alert: 'Look', state: 'printing', progress: 40, left: 600 }] });
+  expect(JSON.parse(text)).toMatchObject({
+    ageSec: 0,
+    queued: 2,
+    printers: [{ id: 'p1', name: 'One', alert: 'Look', state: 'printing', progress: 40, left: 600 }],
+  });
 });
 
 test('pause and stop reach the printer, and wrong requests do not', async () => {
@@ -128,6 +157,7 @@ test('a port in use gives a reason, and only local addresses are served', async 
   const { phone } = await setup({ port: (blocker.address() as { port: number }).port });
   expect(await phone.set(true)).toMatchObject({ on: false, error: expect.stringContaining('Another program') });
   blocker.close();
-  for (const ip of ['127.0.0.1', '::ffff:192.168.1.4', '10.0.0.1', '172.20.1.1', '100.100.1.1', 'fd00::1', 'fe80::1']) expect(isLocalAddress(ip)).toBe(true);
+  for (const ip of ['127.0.0.1', '::ffff:192.168.1.4', '10.0.0.1', '172.20.1.1', '100.100.1.1', 'fd00::1', 'fe80::1'])
+    expect(isLocalAddress(ip)).toBe(true);
   for (const ip of ['8.8.8.8', '172.32.0.1', '192.169.0.1', '2001:db8::1', '', undefined]) expect(isLocalAddress(ip)).toBe(false);
 });

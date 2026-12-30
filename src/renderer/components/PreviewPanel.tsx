@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { FEATURES, FEATURE_COLORS, FEATURE_LABELS } from '../../core/types';
-import { getPrintTimeline, SIM_SPEEDS } from '../../core/simulate';
+import { SimulationControls } from './preview/SimulationControls';
+import { PreviewLegend } from './preview/PreviewLegend';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getPrintTimeline } from '../../core/simulate';
 import { clampLayerIndex, layerStartPoint, parseLayerJump } from '../../core/layers';
+import { filamentGrams } from '../../core/printInfo';
 import { useStore } from '../store';
 
 function fmtTime(sec: number): string {
@@ -12,16 +14,6 @@ function fmtTime(sec: number): string {
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m}m ${r}s`;
   return `${r}s`;
-}
-
-/** Clock text for the simulation: h:mm:ss or m:ss. */
-function fmtClock(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const r = s % 60;
-  const ss = String(r).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 type SimIconName = 'start' | 'rewind' | 'play' | 'pause' | 'forward' | 'end';
@@ -72,26 +64,16 @@ export function PreviewPanel() {
   const preview = useStore((s) => s.preview);
   const layer = useStore((s) => s.previewLayer);
   const setLayer = useStore((s) => s.setPreviewLayer);
-  const hiddenFeatures = useStore((s) => s.hiddenFeatures);
-  const toggleFeature = useStore((s) => s.toggleFeature);
-  const showGhost = useStore((s) => s.showGhost);
-  const setShowGhost = useStore((s) => s.setShowGhost);
   const stats = useStore((s) => s.sliceStats);
   const source = useStore((s) => s.sliceSource);
+  const gcode = useStore((s) => s.gcode);
+  const diameter = useStore((s) => s.settings.filamentDiameter);
+  const grams = useMemo(() => (gcode ? filamentGrams(gcode, stats, diameter) : null), [gcode, stats, diameter]);
   const warnings = useStore((s) => s.sliceWarnings);
-  const showSeams = useStore((s) => s.showSeams);
-  const setShowSeams = useStore((s) => s.setShowSeams);
   const simulating = useStore((s) => s.simulating);
   const simPlaying = useStore((s) => s.simPlaying);
-  const simTime = useStore((s) => s.simTime);
   const simTotal = useStore((s) => s.simTotal);
-  const simSpeed = useStore((s) => s.simSpeed);
   const startSimulation = useStore((s) => s.startSimulation);
-  const stopSimulation = useStore((s) => s.stopSimulation);
-  const setSimPlaying = useStore((s) => s.setSimPlaying);
-  const setSimSpeed = useStore((s) => s.setSimSpeed);
-  const seekSimulation = useStore((s) => s.seekSimulation);
-  const stepSimulation = useStore((s) => s.stepSimulation);
   const [layerInput, setLayerInput] = useState('1');
   const layerInputRef = useRef<HTMLInputElement>(null);
   const layerCount = preview ? preview.layers.length : 0;
@@ -142,7 +124,26 @@ export function PreviewPanel() {
 
   return (
     <div className="preview-panel">
-      <div className="panel-title">Preview</div>
+      <div className="section-head">
+        <h3>Preview</h3>
+      </div>
+      <div className="stats stats-top">
+        {stats && (
+          <>
+            <div className="stat">
+              <span>Print time</span>
+              <b>{fmtTime(stats.timeSec)}</b>
+            </div>
+            <div className="stat">
+              <span>Filament</span>
+              <b>
+                {grams !== null ? `${grams.toFixed(1)} g · ` : ''}
+                {stats.filamentMm >= 1000 ? `${(stats.filamentMm / 1000).toFixed(2)} m` : `${Math.round(stats.filamentMm)} mm`}
+              </b>
+            </div>
+          </>
+        )}
+      </div>
       {warnings.length > 0 && (
         <ul className="slice-warnings" aria-label="Slicer warnings">
           {warnings.map((w) => (
@@ -210,88 +211,7 @@ export function PreviewPanel() {
       </p>
 
       {simulating ? (
-        <div className="sim-box">
-          <div className="sim-head">
-            <span className="sim-title">Print simulation</span>
-            <span className="sim-clock">
-              {fmtClock(simTime)} / {fmtClock(total)}
-            </span>
-          </div>
-          <input
-            className="slider sim-slider"
-            type="range"
-            min={0}
-            max={Math.max(0.01, total)}
-            step={0.05}
-            value={Math.min(total, simTime)}
-            onChange={(e) => seekSimulation(Number(e.target.value))}
-            aria-label="Simulated print time"
-          />
-          <div className="sim-btns">
-            <button className="sim-btn" onClick={() => seekSimulation(0)} title="Go to the start" aria-label="Go to the start">
-              <SimIcon name="start" />
-            </button>
-            <button
-              className="sim-btn"
-              onClick={() => stepSimulation(-step)}
-              title="Rewind 5% of the print"
-              aria-label="Rewind"
-            >
-              <SimIcon name="rewind" />
-            </button>
-            <button
-              className="sim-btn primary"
-              onClick={() => setSimPlaying(!simPlaying)}
-              title={simPlaying ? 'Pause (Space)' : 'Play (Space)'}
-              aria-label={simPlaying ? 'Pause' : 'Play'}
-            >
-              <SimIcon name={simPlaying ? 'pause' : 'play'} />
-              <span>{simPlaying ? 'Pause' : 'Play'}</span>
-            </button>
-            <button
-              className="sim-btn"
-              onClick={() => stepSimulation(step)}
-              title="Fast forward 5% of the print"
-              aria-label="Fast forward"
-            >
-              <SimIcon name="forward" />
-            </button>
-            <button
-              className="sim-btn"
-              onClick={() => seekSimulation(total)}
-              title="Go to the end"
-              aria-label="Go to the end"
-            >
-              <SimIcon name="end" />
-            </button>
-          </div>
-          <div className="sim-row">
-            <label>
-              Speed{' '}
-              <select
-                value={simSpeed}
-                onChange={(e) => setSimSpeed(Number(e.target.value))}
-                title="How fast the simulated print plays"
-              >
-                {(SIM_SPEEDS.includes(simSpeed) ? SIM_SPEEDS : [...SIM_SPEEDS, simSpeed]).map((sp) => (
-                  <option key={sp} value={sp}>
-                    {sp}×
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="btn small" onClick={stopSimulation} title="Stop the simulation and show the full preview">
-              Stop
-            </button>
-          </div>
-          <label className="check-line">
-            <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} />
-            Show unprinted outline (dim)
-          </label>
-          <p className="muted small sim-hint">
-            Orange dot: nozzle. Green dot: layer start.{showGhost ? ' Dim lines are not printed yet.' : ' Only printed lines are shown.'}
-          </p>
-        </div>
+        <SimulationControls total={total} step={step} />
       ) : (
         <div className="sim-box sim-idle">
           <button
@@ -303,81 +223,13 @@ export function PreviewPanel() {
             <SimIcon name="play" />
             Simulate print
           </button>
-          <p className="muted small">
-            Plays the print layer by layer. Pause, rewind or fast forward at any time.
-          </p>
+          <p className="muted small">Plays the print layer by layer. Pause, rewind or fast forward at any time.</p>
         </div>
       )}
 
-      <div className="legend">
-        <div className="legend-head">
-          <span>Show in preview</span>
-          {hiddenFeatures.length > 0 && (
-            <button
-              type="button"
-              className="legend-all"
-              onClick={() => hiddenFeatures.forEach((f) => toggleFeature(f))}
-              title="Show all layer types again"
-            >
-              Show all
-            </button>
-          )}
-        </div>
-        {FEATURES.map((f) => {
-          const hidden = hiddenFeatures.includes(f);
-          return (
-            <button
-              key={f}
-              type="button"
-              className={`legend-row legend-toggle${hidden ? ' off' : ''}`}
-              aria-pressed={!hidden}
-              onClick={() => toggleFeature(f)}
-              title={hidden ? `Show ${FEATURE_LABELS[f]} in the preview` : `Hide ${FEATURE_LABELS[f]} in the preview`}
-            >
-              <span className="swatch" style={{ background: FEATURE_COLORS[f] }} />
-              <span className="legend-name">{FEATURE_LABELS[f]}</span>
-              <svg className="legend-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {hidden ? (
-                  <>
-                    <path d="M3 3l18 18" />
-                    <path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1" />
-                    <path d="M6.6 6.6A17.4 17.4 0 0 0 2 12s4 7 10 7c1.7 0 3.2-.5 4.5-1.2" />
-                  </>
-                ) : (
-                  <>
-                    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </>
-                )}
-              </svg>
-            </button>
-          );
-        })}
-        <label className="check-line">
-          <input type="checkbox" checked={showSeams} onChange={(e) => setShowSeams(e.target.checked)} />
-          Seams (white dots where outer walls start)
-        </label>
-        <p className="muted small legend-hint">Click a type to hide or show it in the 3D view.</p>
-      </div>
+      <PreviewLegend />
 
       <div className="stats">
-        {stats && (
-          <>
-            <div className="stat">
-              <span>Time</span>
-              <b>{fmtTime(stats.timeSec)}</b>
-            </div>
-            <div className="stat">
-              <span>Filament</span>
-              <b>
-                {stats.filamentMm >= 1000
-                  ? `${(stats.filamentMm / 1000).toFixed(2)} m`
-                  : `${Math.round(stats.filamentMm)} mm`}{' '}
-                · {stats.filamentCm3.toFixed(1)} cm³
-              </b>
-            </div>
-          </>
-        )}
         <div className="stat">
           <span>Segments</span>
           <b>{preview.segCount.toLocaleString()}</b>

@@ -13,10 +13,7 @@ import {
 
 // Two layers: layer 0 has one 10 mm segment and one 10 mm travel; layer 1 has one 20 mm segment.
 const preview: ParsedGcode = {
-  segments: new Float32Array([
-    0, 0, 0.2, 10, 0, 0.2,
-    0, 0, 0.4, 20, 0, 0.4,
-  ]),
+  segments: new Float32Array([0, 0, 0.2, 10, 0, 0.2, 0, 0, 0.4, 20, 0, 0.4]),
   colors: new Float32Array(12),
   travels: new Float32Array([0, 0, 0.2, 0, 10, 0.2]),
   layers: [
@@ -27,8 +24,7 @@ const preview: ParsedGcode = {
   travelCount: 1,
 };
 
-const RAW_TOTAL =
-  SIM_LAYER_OVERHEAD + 10 / SIM_TRAVEL_SPEED + 10 / SIM_PRINT_SPEED + SIM_LAYER_OVERHEAD + 20 / SIM_PRINT_SPEED;
+const RAW_TOTAL = SIM_LAYER_OVERHEAD + 10 / SIM_TRAVEL_SPEED + 10 / SIM_PRINT_SPEED + SIM_LAYER_OVERHEAD + 20 / SIM_PRINT_SPEED;
 
 describe('print simulation time line', () => {
   test('segment and layer times follow the path lengths and overhead', () => {

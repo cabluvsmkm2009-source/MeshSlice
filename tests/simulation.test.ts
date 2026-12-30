@@ -9,16 +9,11 @@ import type { AppState } from '../src/renderer/store-types';
 // Time line: 0.3 s layer change + 10/150 s travel + 2 * 10/60 s extrusion = 0.7 s per layer, 2.1 s total.
 const preview: ParsedGcode = {
   segments: new Float32Array([
-    0, 0, 0.2, 10, 0, 0.2, 10, 0, 0.2, 20, 0, 0.2,
-    0, 0, 0.4, 10, 0, 0.4, 10, 0, 0.4, 20, 0, 0.4,
-    0, 0, 0.6, 10, 0, 0.6, 10, 0, 0.6, 20, 0, 0.6,
+    0, 0, 0.2, 10, 0, 0.2, 10, 0, 0.2, 20, 0, 0.2, 0, 0, 0.4, 10, 0, 0.4, 10, 0, 0.4, 20, 0, 0.4, 0, 0, 0.6, 10, 0, 0.6, 10, 0, 0.6, 20, 0,
+    0.6,
   ]),
   colors: new Float32Array(36),
-  travels: new Float32Array([
-    0, 0, 0.2, 0, 10, 0.2,
-    0, 0, 0.4, 0, 10, 0.4,
-    0, 0, 0.6, 0, 10, 0.6,
-  ]),
+  travels: new Float32Array([0, 0, 0.2, 0, 10, 0.2, 0, 0, 0.4, 0, 10, 0.4, 0, 0, 0.6, 0, 10, 0.6]),
   layers: [
     { index: 0, z: 0.2, segStart: 0, travelStart: 0 },
     { index: 1, z: 0.4, segStart: 2, travelStart: 1 },

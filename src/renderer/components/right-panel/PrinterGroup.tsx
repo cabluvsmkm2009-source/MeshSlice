@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { PRINTER_PRESETS, allMaterialPresets, allPrinterPresets, printerChoices } from '../../../core/presets';
-import { Group, Num, Select } from './controls';
+import { PRINTER_TYPES, type PrinterType } from '../../../core/types';
+import { Findable, Group, Num, Select } from './controls';
 
 export function PrinterGroup({ active }: { active: boolean }) {
   const s = useStore((st) => st.settings);
@@ -40,6 +41,7 @@ export function PrinterGroup({ active }: { active: boolean }) {
 
   return (
     <Group title="Printer" active={active}>
+      <Select<PrinterType> label="Printer type" k="printerType" value={s.printerType} options={PRINTER_TYPES} />
       <input
         type="search"
         className="printer-search"
@@ -49,18 +51,20 @@ export function PrinterGroup({ active }: { active: boolean }) {
         onChange={(e) => setPrinterQuery(e.target.value)}
       />
       {printerQueryText && printerMatchCount === 0 && <p className="muted small">No printer matches “{printerQueryText}”.</p>}
-      <label className="field col">
-        <span className="field-label">Printer name for external engines</span>
-        <input
-          type="text"
-          value={s.printerName}
-          maxLength={80}
-          placeholder="MeshSlice"
-          onChange={(e) => set({ printerName: e.target.value })}
-        />
-      </label>
+      <Findable name="Printer name for external engines">
+        <label className="field col">
+          <span className="field-label">Printer name for external engines</span>
+          <input
+            type="text"
+            value={s.printerName}
+            maxLength={80}
+            placeholder="MeshSlice"
+            onChange={(e) => set({ printerName: e.target.value })}
+          />
+        </label>
+      </Findable>
       <Select
-        label="Printer"
+        label="Printer preset"
         value={printerPreset}
         options={printerOptions}
         onChange={(id) => {
@@ -95,7 +99,7 @@ export function PrinterGroup({ active }: { active: boolean }) {
         )}
       </div>
       <Select
-        label="Material"
+        label="Material preset"
         value={materialPreset}
         options={[{ id: '', label: 'Custom' }, ...allMaterialPresets(userMaterials).map((p) => ({ id: p.id, label: p.label }))]}
         onChange={applyMaterialPreset}
@@ -125,14 +129,12 @@ export function PrinterGroup({ active }: { active: boolean }) {
           </button>
         )}
       </div>
-      <Num label="Bed X" value={s.bedX} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedX: v })} />
-      <Num label="Bed Y" value={s.bedY} min={50} max={1000} step={5} unit="mm" onChange={(v) => set({ bedY: v })} />
-      <Num label="Bed Z" value={s.bedZ} min={50} max={2000} step={5} unit="mm" onChange={(v) => set({ bedZ: v })} />
-      <Num label="Nozzle" value={s.nozzle} min={0.1} max={2} step={0.05} unit="mm" onChange={(v) => set({ nozzle: v })} />
-      <Num label="Filament" value={s.filamentDiameter} min={1} max={3} step={0.05} unit="mm" onChange={(v) => set({ filamentDiameter: v })} />
-      <p className="muted small">
-        A preset fills in the printer and material fields. Saved presets and settings are kept between starts.
-      </p>
+      <Num label="Bed X" k="bedX" min={50} max={1000} step={5} unit="mm" />
+      <Num label="Bed Y" k="bedY" min={50} max={1000} step={5} unit="mm" />
+      <Num label="Bed Z" k="bedZ" min={50} max={2000} step={5} unit="mm" />
+      <Num label="Nozzle size" k="nozzle" min={0.1} max={2} step={0.05} unit="mm" />
+      <Num label="Filament diameter" k="filamentDiameter" min={1} max={3} step={0.05} unit="mm" />
+      <p className="muted small">A preset fills in the printer and material fields. Saved presets and settings are kept between starts.</p>
       <div className="btn-row">
         <button
           className="btn small"

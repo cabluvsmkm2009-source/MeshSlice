@@ -81,19 +81,10 @@ const S: PrintSettings = {
 };
 
 // The +X face of the box (x = 120) as two world-space triangles.
-const X_FACE = new Float32Array([
-  120, 100, 0, 120, 120, 0, 120, 120, 10,
-  120, 100, 0, 120, 120, 10, 120, 100, 10,
-]);
+const X_FACE = new Float32Array([120, 100, 0, 120, 120, 0, 120, 120, 10, 120, 100, 0, 120, 120, 10, 120, 100, 10]);
 // The top face (z = 10) and the bottom face (z = 0), as two triangles each.
-const TOP_FACE = new Float32Array([
-  100, 100, 10, 120, 100, 10, 120, 120, 10,
-  100, 100, 10, 120, 120, 10, 100, 120, 10,
-]);
-const BOTTOM_FACE = new Float32Array([
-  100, 100, 0, 120, 120, 0, 120, 100, 0,
-  100, 100, 0, 100, 120, 0, 120, 120, 0,
-]);
+const TOP_FACE = new Float32Array([100, 100, 10, 120, 100, 10, 120, 120, 10, 100, 100, 10, 120, 120, 10, 100, 120, 10]);
+const BOTTOM_FACE = new Float32Array([100, 100, 0, 120, 120, 0, 120, 100, 0, 100, 100, 0, 100, 120, 0, 120, 120, 0]);
 
 interface Move {
   x: number;
@@ -234,10 +225,7 @@ describe('built-in slicer paint colors', () => {
   test('a single-layer part with a painted bottom face still prints in the paint color', () => {
     // A 0.5 mm plate with 0.5 mm layers has one layer only (both top and bottom band).
     const m = getKernel().Manifold.cube([20, 20, 0.5], true).translate([110, 110, 0.25]);
-    const bottom = new Float32Array([
-      100, 100, 0, 120, 120, 0, 120, 100, 0,
-      100, 100, 0, 100, 120, 0, 120, 120, 0,
-    ]);
+    const bottom = new Float32Array([100, 100, 0, 120, 120, 0, 120, 100, 0, 100, 100, 0, 100, 120, 0, 120, 120, 0]);
     const obj: SliceObject = { id: 'a', name: 'plate', manifold: m, color: BASE, paint: [{ color: RED, positions: bottom }] };
     const { gcode } = slice([obj], S);
     const solid = extrusionMoves(gcode).filter((mv) => mv.feature === 'Solid');
@@ -287,7 +275,7 @@ describe('built-in slicer paint colors', () => {
     };
     const { gcode } = slice([obj], S);
     const parsed = parseGcode(gcode);
-    const paintRgb = [parseInt('22', 16) / 255, parseInt('c5', 16) / 255, parseInt('5e', 16) / 255];
+    const paintRgb = [0x22 / 255, 0xc5 / 255, 0x5e / 255];
     const wallRgb = [
       parseInt(FEATURE_COLORS['Wall-Outer'].slice(1, 3), 16) / 255,
       parseInt(FEATURE_COLORS['Wall-Outer'].slice(3, 5), 16) / 255,
@@ -478,7 +466,10 @@ describe('store paint colors in slicing and 3MF export', () => {
     const o = s().objects[0];
     s().paintTriangles(id, localXFace(o), GREEN, false);
 
-    const calls: { objects: { name: string; stl: Uint8Array; color?: string; paint?: { color: string; positions: Float32Array }[] }[]; settings: PrintSettings }[] = [];
+    const calls: {
+      objects: { name: string; stl: Uint8Array; color?: string; paint?: { color: string; positions: Float32Array }[] }[];
+      settings: PrintSettings;
+    }[] = [];
     Object.defineProperty(globalThis, 'window', {
       value: {
         api: {
@@ -634,7 +625,10 @@ describe('prime tower', () => {
     const full = findPrimeTower(S, [{ min: [0, 0, 0], max: [220, 220, 10] }]);
     expect(full).toBeNull();
     const gcode = slice(
-      [paintedBox(), { id: 'b', name: 'wall', manifold: getKernel().Manifold.cube([200, 200, 10], true).translate([110, 110, 5]), color: '#f4a261' }],
+      [
+        paintedBox(),
+        { id: 'b', name: 'wall', manifold: getKernel().Manifold.cube([200, 200, 10], true).translate([110, 110, 5]), color: '#f4a261' },
+      ],
       { ...S, primeTower: true, bedX: 220, bedY: 220 },
     ).gcode;
     expect(gcode).toContain(';prime_tower=0 (no free spot on the plate)');

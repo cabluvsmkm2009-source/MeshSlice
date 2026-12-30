@@ -1,19 +1,13 @@
-import { useEffect, useState } from 'react';
-import { useStore, worldDims, type GizmoMode } from '../store';
+import { useState } from 'react';
+import { pickGizmoMode } from '../actions';
+import { Icon } from '../icons';
+import { getViewport } from '../viewport/instance';
+import { useStore, worldDims } from '../store';
 import { GIZMO_MODES, ToolIcon } from '../tool-icons';
+import { NumberInput } from './NumberInput';
 import type { Vec3 } from '../../core/types';
 
 const AXES = ['X', 'Y', 'Z'] as const;
-
-/** Allowed range for the custom Drag speed (1 is normal; below 1 is finer, above 1 is faster). */
-const SPEED_MIN = 0.1;
-const SPEED_MAX = 10;
-const SPEED_STEP = 0.25;
-
-const fmtNum = (v: number) => {
-  const r = Math.round(v * 100) / 100;
-  return String(Object.is(r, -0) ? 0 : r);
-};
 
 function replaceAxis(vec: Vec3, index: number, value: number): Vec3 {
   const next = [...vec] as Vec3;
@@ -21,7 +15,7 @@ function replaceAxis(vec: Vec3, index: number, value: number): Vec3 {
   return next;
 }
 
-/** Small number box for one axis: the axis letter, then the value. Typing works freely; every valid number is sent. */
+/** Small number box for one axis: the axis letter, then the value. */
 function AxisField(props: {
   axis: string;
   value: number;
@@ -31,95 +25,33 @@ function AxisField(props: {
   title?: string;
   onChange: (v: number) => void;
 }) {
-  const [focused, setFocused] = useState(false);
-  const [text, setText] = useState(fmtNum(props.value));
-  useEffect(() => {
-    if (!focused) setText(fmtNum(props.value));
-  }, [props.value, focused]);
-  const commit = (raw: string) => {
-    setText(raw);
-    const v = Number(raw);
-    if (raw.trim() === '' || !Number.isFinite(v)) return;
-    let next = v;
-    if (props.min !== undefined) next = Math.max(props.min, next);
-    props.onChange(next);
-  };
   return (
     <label className="tf-axis" title={props.title}>
       <span className="tf-axis-label">{props.axis}</span>
-      <input
-        type="number"
-        value={text}
+      <NumberInput
+        value={Math.round(props.value * 100) / 100}
         min={props.min}
-        step={props.step ?? 1}
+        step={props.step}
         disabled={props.disabled}
-        aria-label={`${props.axis}: ${props.title ?? ''}`}
         title={props.title}
-        onFocus={() => {
-          setFocused(true);
-          setText(fmtNum(props.value));
-        }}
-        onChange={(e) => commit(e.target.value)}
-        onBlur={() => {
-          setFocused(false);
-          setText(fmtNum(props.value));
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        }}
+        label={`${props.axis}: ${props.title ?? ''}`}
+        onChange={props.onChange}
       />
     </label>
   );
 }
 
-/** Custom drag speed number box. Typing works freely; every valid number goes to the store, which limits it to 0.1–10. */
-function SpeedField(props: { value: number; onChange: (v: number) => void }) {
-  const [focused, setFocused] = useState(false);
-  const [text, setText] = useState(fmtNum(props.value));
-  useEffect(() => {
-    if (!focused) setText(fmtNum(props.value));
-  }, [props.value, focused]);
-  const commit = (raw: string) => {
-    setText(raw);
-    const v = Number(raw);
-    if (raw.trim() === '' || !Number.isFinite(v)) return;
-    props.onChange(v);
-  };
-  const title = `Drag speed: 1 is normal. Below 1 is finer, above 1 is faster (allowed ${SPEED_MIN} to ${SPEED_MAX}).`;
-  return (
-    <div className="tf-speed" role="group" aria-label="Drag speed">
-      <span className="tf-title">Drag speed</span>
-      <label className="tf-axis" title={title}>
-        <input
-          type="number"
-          value={text}
-          min={SPEED_MIN}
-          max={SPEED_MAX}
-          step={SPEED_STEP}
-          aria-label="Drag speed multiplier"
-          title={title}
-          onFocus={() => {
-            setFocused(true);
-            setText(fmtNum(props.value));
-          }}
-          onChange={(e) => commit(e.target.value)}
-          onBlur={() => {
-            setFocused(false);
-            setText(fmtNum(props.value));
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          }}
-        />
-        <span className="tf-axis-label">×</span>
-      </label>
-    </div>
-  );
-}
-
 function LockIcon({ locked }: { locked: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <rect x="5" y="11" width="14" height="9" rx="2" />
       {locked ? <path d="M8 11V8a4 4 0 0 1 8 0v3" /> : <path d="M8 11V8a4 4 0 0 1 7.5-2" />}
       <circle cx="12" cy="15.5" r="1.4" fill="currentColor" stroke="none" />
@@ -129,29 +61,19 @@ function LockIcon({ locked }: { locked: boolean }) {
 
 /**
  * Transform bar in the top left corner of the view: the Move, Rotate and Scale icon buttons, then the
- * position, rotation or size boxes for the selected button when one model is selected, then the custom
- * Drag speed. The lock button keeps the three sizes in proportion: change one and the other two follow.
+ * position, rotation or size boxes for the selected button when one model is selected. The lock button keeps the three sizes in proportion: change one and the other two follow.
  */
 export function TransformOverlay() {
   const selected = useStore((s) => s.objects.find((o) => o.id === s.selectedId) ?? null);
   const selectedIds = useStore((s) => s.selectedIds);
   const tool = useStore((s) => s.tool);
   const gizmoMode = useStore((s) => s.gizmoMode);
-  const setGizmoMode = useStore((s) => s.setGizmoMode);
-  const gizmoSpeed = useStore((s) => s.gizmoSpeed);
-  const setGizmoSpeed = useStore((s) => s.setGizmoSpeed);
-  const cancelTool = useStore((s) => s.cancelTool);
   const updateTransform = useStore((s) => s.updateTransform);
   const duplicate = useStore((s) => s.duplicate);
   const [lockScale, setLockScale] = useState(false);
 
   // The cut, combine shapes and support blocker tools use the gizmo. The other tools hide it.
   const usesGizmo = tool !== null && (tool.kind === 'cut' || tool.kind === 'boolean' || tool.kind === 'blocker');
-  const modalTool = tool !== null && !usesGizmo;
-  const pick = (mode: GizmoMode) => {
-    if (modalTool) cancelTool();
-    setGizmoMode(mode);
-  };
 
   const toolActive = tool !== null;
   const single = selected !== null && selectedIds.length === 1;
@@ -194,7 +116,7 @@ export function TransformOverlay() {
               aria-pressed={isActive}
               aria-label={m.label}
               disabled={blocked}
-              onClick={() => pick(m.id)}
+              onClick={() => pickGizmoMode(m.id)}
               title={blocked ? 'The cut plane can turn, but it cannot scale. Use Rotate.' : m.title}
             >
               <ToolIcon name={m.icon} />
@@ -280,13 +202,23 @@ export function TransformOverlay() {
         </div>
       )}
 
-      <SpeedField value={gizmoSpeed} onChange={setGizmoSpeed} />
-
       {single && worldSize && (
         <span className="tf-onplate" title="Size on the plate after rounding and turning">
           {worldSize[0].toFixed(1)} × {worldSize[1].toFixed(1)} × {worldSize[2].toFixed(1)} mm
         </span>
       )}
+
+      <div className="tf-icons">
+        <button
+          type="button"
+          className="tf-btn"
+          onClick={() => getViewport()?.resetView()}
+          aria-label="Reset view"
+          title="Reset the view (Home)"
+        >
+          <Icon name="home" />
+        </button>
+      </div>
     </div>
   );
 }

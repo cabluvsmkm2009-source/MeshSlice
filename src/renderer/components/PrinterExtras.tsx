@@ -88,8 +88,8 @@ export function PrinterExtras({
           </datalist>
         </div>
         <span className="muted small">
-          Files sliced for another model are not sent to this printer. The queue needs the model to pick this printer for
-          a job marked Any idle printer.
+          Files sliced for another model are not sent to this printer. The queue needs the model to pick this printer for a job marked Any
+          idle printer.
         </span>
       </div>
 
@@ -145,11 +145,7 @@ export function PrinterExtras({
       <div className="field wide">
         <span className="field-label">Failed print check</span>
         <label className="small">
-          <input
-            type="checkbox"
-            checked={value.failureWatch === true}
-            onChange={(e) => onChange({ failureWatch: e.target.checked })}
-          />{' '}
+          <input type="checkbox" checked={value.failureWatch === true} onChange={(e) => onChange({ failureWatch: e.target.checked })} />{' '}
           Watch the camera and pause a print that looks failed
         </label>
         {value.failureWatch && <FailureModelBox />}
@@ -167,8 +163,8 @@ export function PrinterExtras({
         </select>
         {value.autoClear && (
           <div className="print-result err">
-            Only for a printer with hardware that takes the print off, such as a belt, a plate changer or a push-off kit.
-            MeshSlice Studio does not check that the bed is really empty. If a part stays, the next print runs into it.
+            Only for a printer with hardware that takes the print off, such as a belt, a plate changer or a push-off kit. MeshSlice Studio
+            does not check that the bed is really empty. If a part stays, the next print runs into it.
           </div>
         )}
       </div>
@@ -223,8 +219,8 @@ function FailureModelBox() {
   return (
     <>
       <span className="muted small">
-        A camera picture is checked on this computer every 10 seconds while a print runs. It finds loose, stringy filament
-        best. It misses some failures and can pause a good print, so do not rely on it for safety.
+        A camera picture is checked on this computer every 10 seconds while a print runs. It finds loose, stringy filament best. It misses
+        some failures and can pause a good print, so do not rely on it for safety.
       </span>
       {model && (
         <div className="print-actions">

@@ -22,7 +22,6 @@ export function PreflightSection({ active }: { active: boolean }) {
   if (!active) return null;
 
   const visible = objects.filter((o) => o.visible && !o.blocker && !o.negative && !o.modifier);
-  const selected = objects.find((o) => o.id === selectedId && !o.blocker);
   const multiple = visible.length > 1;
 
   const applyFix = (issue: PreflightIssue) => {
@@ -57,11 +56,6 @@ export function PreflightSection({ active }: { active: boolean }) {
         <button type="button" className="btn small" onClick={() => void runPreflight()} disabled={visible.length === 0}>
           Run checks
         </button>
-        {selected && (
-          <button type="button" className="btn small" onClick={() => autoOrient(selected.id)} title="Turn the selected model so the face with the least overhang sits on the bed">
-            Auto-orient
-          </button>
-        )}
       </div>
       <div className="row-label">Analysis maps</div>
       <div className="seg compact tool-seg">
@@ -96,13 +90,16 @@ export function PreflightSection({ active }: { active: boolean }) {
       {visible.length === 0 && <p className="muted small">Add a visible model to check it before slicing.</p>}
       {visible.length > 0 && !preflight && <p className="muted small">Checking the plate…</p>}
       {preflight && visible.length > 0 && preflight.ok && (
-        <p className="sim-result ok">No problems found. {preflight.triangles} triangles checked: walls, overhangs, sharp edges, shells and mesh.</p>
+        <p className="sim-result ok">
+          No problems found. {preflight.triangles} triangles checked: walls, overhangs, sharp edges, shells and mesh.
+        </p>
       )}
       {preflight && preflight.issues.length > 0 && (
         <>
           <p className="muted small">
             Warning dots show on the model: <span className="pf-dot thin-wall" /> thin wall, <span className="pf-dot overhang" /> overhang,{' '}
-            <span className="pf-dot sharp-edge" /> sharp edge, <span className="pf-dot shells" /> separate shells, <span className="pf-dot bad" /> mesh.
+            <span className="pf-dot sharp-edge" /> sharp edge, <span className="pf-dot shells" /> separate shells,{' '}
+            <span className="pf-dot bad" /> mesh.
           </p>
           <div className="preflight-list">
             {preflight.issues.map((issue, i) => (
@@ -125,9 +122,9 @@ export function PreflightSection({ active }: { active: boolean }) {
         </>
       )}
       <p className="muted small">
-        Checks run while this panel is open, after a model or setting change. They look for walls thinner than two line widths, downward faces past the
-        support overhang angle, edges under 20°, faces that cross each other, separate shells and mesh defects. The maps show overhang angle and wall
-        thickness on the model before you slice. Warnings are guides, not a print guarantee.
+        The checks run again after each change while this panel is open. They look for walls thinner than two line widths, downward faces
+        past the support overhang angle, edges under 20°, faces that cross each other, separate shells and mesh defects. The maps show
+        overhang angle and wall thickness on the model before you slice. Warnings are guides, not a print guarantee.
       </p>
     </div>
   );

@@ -38,12 +38,7 @@ export function normalizeFeature(raw: string): Feature | null {
   if (n.includes('gap fill') || n.includes('gap-fill') || n.includes('gapfill')) return 'Gap-Fill';
   if (n.includes('support')) return 'Support';
   if (n.includes('wall-outer') || n.includes('external perimeter') || n.includes('outer wall')) return 'Wall-Outer';
-  if (
-    n.includes('wall-inner') ||
-    n.includes('perimeter') ||
-    n.includes('inner wall') ||
-    n.includes('overhang wall')
-  ) {
+  if (n.includes('wall-inner') || n.includes('perimeter') || n.includes('inner wall') || n.includes('overhang wall')) {
     return 'Wall-Inner';
   }
   if (n.includes('ironing')) return 'Ironing';
@@ -56,11 +51,7 @@ function colorTable(): Record<Feature, [number, number, number]> {
   const table = {} as Record<Feature, [number, number, number]>;
   for (const f of FEATURES) {
     const hex = FEATURE_COLORS[f];
-    table[f] = [
-      parseInt(hex.slice(1, 3), 16) / 255,
-      parseInt(hex.slice(3, 5), 16) / 255,
-      parseInt(hex.slice(5, 7), 16) / 255,
-    ];
+    table[f] = [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
   }
   return table;
 }
@@ -104,7 +95,7 @@ function arcPoints(
     const c2: [number, number] = [mx - px * h, my - py * h];
     const cross = (c: [number, number]) => (sx - c[0]) * (ey - c[1]) - (sy - c[1]) * (ex - c[0]);
     // A minor arc turns left for G3 and right for G2; a major arc turns the other way.
-    const wantSign = clockwise !== (radius < 0) ? -1 : 1;
+    const wantSign = clockwise !== radius < 0 ? -1 : 1;
     const c = Math.sign(cross(c1)) === wantSign ? c1 : c2;
     cx = c[0];
     cy = c[1];
@@ -194,11 +185,7 @@ export function parseGcode(gcode: string): ParsedGcode {
       } else if (comment.startsWith('COLOR:')) {
         const v = comment.slice(6).trim();
         if (/^#[0-9a-fA-F]{6}$/.test(v)) {
-          paintColor = [
-            parseInt(v.slice(1, 3), 16) / 255,
-            parseInt(v.slice(3, 5), 16) / 255,
-            parseInt(v.slice(5, 7), 16) / 255,
-          ];
+          paintColor = [parseInt(v.slice(1, 3), 16) / 255, parseInt(v.slice(3, 5), 16) / 255, parseInt(v.slice(5, 7), 16) / 255];
         } else {
           paintColor = null;
         }

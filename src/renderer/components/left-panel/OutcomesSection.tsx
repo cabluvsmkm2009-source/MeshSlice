@@ -85,8 +85,8 @@ export function OutcomesSection({ active }: { active: boolean }) {
   return (
     <div className="menu-section outcomes-section">
       <p className="muted small">
-        Fix this print saves what happened — exact G-code, settings, material spool, failure height and webcam frame — then suggests one or two
-        concrete fixes and slices again. Failed and cancelled prints from the Print dialog are saved here automatically.
+        Fix this print saves what happened — exact G-code, settings, material spool, failure height and webcam frame — then suggests one or
+        two concrete fixes and slices again. Failed and cancelled prints from the Print dialog are saved here automatically.
       </p>
 
       <div className="outcome-record">
@@ -107,10 +107,22 @@ export function OutcomesSection({ active }: { active: boolean }) {
         <label className="field">
           <span className="field-label">What happened (optional)</span>
           <span className="field-input">
-            <input type="text" value={notes} maxLength={300} placeholder="For example: knocked loose" onChange={(e) => setNotes(e.target.value)} />
+            <input
+              type="text"
+              value={notes}
+              maxLength={300}
+              placeholder="For example: knocked loose"
+              onChange={(e) => setNotes(e.target.value)}
+            />
           </span>
         </label>
-        <button type="button" className="btn small" onClick={() => void record()} disabled={!gcode || busy} title={gcode ? 'Save the sliced G-code and settings with the failure height' : 'Slice the plate first'}>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => void record()}
+          disabled={!gcode || busy}
+          title={gcode ? 'Save the sliced G-code and settings with the failure height' : 'Slice the plate first'}
+        >
           Save failed outcome
         </button>
         {!gcode && <span className="muted small">Slice the plate first so the exact G-code can be saved.</span>}
@@ -123,7 +135,8 @@ export function OutcomesSection({ active }: { active: boolean }) {
           <select value={open?.id ?? ''} onChange={(e) => setOpenId(e.target.value)}>
             {outcomes.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.state === 'failed' ? 'Failed' : o.state === 'cancelled' ? 'Stopped' : 'Finished'} · {o.fileName || 'print'} · {when(o.savedAt)}
+                {o.state === 'failed' ? 'Failed' : o.state === 'cancelled' ? 'Stopped' : 'Finished'} · {o.fileName || 'print'} ·{' '}
+                {when(o.savedAt)}
               </option>
             ))}
           </select>
@@ -139,13 +152,16 @@ export function OutcomesSection({ active }: { active: boolean }) {
             <div className="muted">
               {open.state === 'failed' ? 'Failed' : open.state === 'cancelled' ? 'Stopped' : 'Finished'} · {when(open.savedAt)}
               {open.failureHeight !== null ? ` · failure at ${open.failureHeight.toFixed(1)} mm` : ''}
-              {open.failureLayer !== null ? ` · layer ${open.failureLayer}${open.totalLayers !== null ? ` of ${open.totalLayers}` : ''}` : ''}
+              {open.failureLayer !== null
+                ? ` · layer ${open.failureLayer}${open.totalLayers !== null ? ` of ${open.totalLayers}` : ''}`
+                : ''}
               {open.obicoAlert ? ' · Obico alert' : ''}
               {open.spoolId ? ` · spool #${open.spoolId}` : ''}
             </div>
             {open.notes && <div className="muted">Note: {open.notes}</div>}
             <div className="muted">
-              Saved with {Math.round(open.gcode.length / 1024)} KB of G-code ({open.settings ? `${open.settings.layerHeight} mm layers, ${open.settings.infillDensity}% infill` : 'no settings'}
+              Saved with {Math.round(open.gcode.length / 1024)} KB of G-code (
+              {open.settings ? `${open.settings.layerHeight} mm layers, ${open.settings.infillDensity}% infill` : 'no settings'}
               {open.webcamFrame ? ', webcam frame' : ''}).
             </div>
           </div>

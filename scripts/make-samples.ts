@@ -15,7 +15,6 @@ const { Manifold } = wasm;
 await fs.mkdir(path.join(root, 'samples'), { recursive: true });
 
 // 1. Plate with a hole and a boss: a small "bracket" test part.
-const plate = Manifold.cube([60, 40, 6], true).translate([0, 0, 3]);
 const hole = Manifold.cylinder(20, 6, 6, 48, true).translate([-18, 0, 3]);
 const hole2 = Manifold.cylinder(20, 6, 6, 48, true).translate([18, 0, 3]);
 const boss = Manifold.cylinder(14, 9, 9, 48, true).translate([0, 0, 10]);

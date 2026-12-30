@@ -1,3 +1,4 @@
+import { ask } from '../ask';
 import { useState } from 'react';
 import { useStore } from '../store';
 import type { PrinterConfig } from '../../shared/api';
@@ -63,8 +64,8 @@ export function SpoolPanel({ printer }: { printer: PrinterConfig | null }) {
           </label>
         ))}
       <p className="muted small">
-        Each print started from MeshSlice Studio is subtracted when it ends. For a stopped print the amount is an estimate
-        from its progress. A print with several filaments counts on this one spool.
+        Each print started from MeshSlice Studio is subtracted when it ends. For a stopped print the amount is an estimate from its
+        progress. A print with several filaments counts on this one spool.
       </p>
       {slots && slots.length > 0 && (
         <div className="spoolman-line small">
@@ -128,8 +129,16 @@ export function SpoolPanel({ printer }: { printer: PrinterConfig | null }) {
               </button>
               <button
                 className="btn small"
-                onClick={() => {
-                  if (window.confirm(`Delete the spool "${s.name}"?`)) deleteSpool(s.id);
+                onClick={async () => {
+                  if (
+                    await ask({
+                      title: 'Delete the spool?',
+                      text: `"${s.name}" is removed from the list.`,
+                      action: 'Delete spool',
+                      danger: true,
+                    })
+                  )
+                    deleteSpool(s.id);
                 }}
               >
                 Delete

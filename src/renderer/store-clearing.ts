@@ -24,9 +24,10 @@ export function runClearing(c: StoreApi, statuses: Record<string, PrinterStatus>
     if (only && id !== only) continue;
     const st = get();
     const printer = st.printers.find((p) => p.id === id);
-    const step = printer && st.autoDispatch
-      ? stepClearing(state, printer, statuses[id], st.printAlerts[id] ?? '', now)
-      : { next: null, action: 'none' as const };
+    const step =
+      printer && st.autoDispatch
+        ? stepClearing(state, printer, statuses[id], st.printAlerts[id] ?? '', now)
+        : { next: null, action: 'none' as const };
     set((cur) => {
       const clearing = { ...cur.clearing };
       if (step.next) clearing[id] = step.next;
@@ -55,7 +56,12 @@ async function sendClearing(c: StoreApi, printer: PrinterConfig): Promise<void> 
     return {
       clearing,
       ...(error
-        ? { notice: { kind: 'error' as const, text: `${printer.name} did not clear its bed: ${error} Clear it by hand, then click Bed is clear.` } }
+        ? {
+            notice: {
+              kind: 'error' as const,
+              text: `${printer.name} did not clear its bed: ${error} Clear it by hand, then click Bed is clear.`,
+            },
+          }
         : {}),
     };
   });

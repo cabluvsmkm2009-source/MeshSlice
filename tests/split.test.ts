@@ -106,9 +106,7 @@ describe('split to fit bed', () => {
   });
 
   test('a model that needs more than 64 parts is refused', () => {
-    expect(() => splitToFitBed(cube([100, 100, 100]), { bedX: 20, bedY: 20, bedZ: 20, joint: 'none' })).toThrow(
-      /more than 64/,
-    );
+    expect(() => splitToFitBed(cube([100, 100, 100]), { bedX: 20, bedY: 20, bedZ: 20, joint: 'none' })).toThrow(/more than 64/);
   });
 
   test('a model exactly the bed size is not split, same as the plate check', () => {
@@ -125,7 +123,12 @@ describe('split to fit bed', () => {
 
   test('the cut position moves a single cut, but both parts still fit the bed', () => {
     const shifted = splitToFitBed(cube([100, 40, 20]), { bedX: 80, bedY: 80, bedZ: 80, joint: 'none', cutPosition: 0.3 });
-    const widths = shifted.pieces.map((p) => { const b = p.boundingBox(); return b.max[0] - b.min[0]; }).sort((a, b) => a - b);
+    const widths = shifted.pieces
+      .map((p) => {
+        const b = p.boundingBox();
+        return b.max[0] - b.min[0];
+      })
+      .sort((a, b) => a - b);
     expect(widths[0]).toBeCloseTo(30, 2);
     expect(widths[1]).toBeCloseTo(70, 2);
     // Too near one end: clamped so the long part is still no more than the usable bed.

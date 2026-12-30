@@ -2,16 +2,25 @@
 import { manifoldsToBinarySTL } from '../core/stl';
 import { manifoldsToObj, safeExportBaseName } from '../core/exporters';
 import { exportSettingsText } from '../core/profile';
-import {
-  worldManifold,
-  worldPaint,
-  worldSupportPaint,
-} from './scene';
-import { type AppState, type SceneObject } from './store-types';
+import { worldManifold, worldPaint, worldSupportPaint } from './scene';
+import type { AppState, SceneObject } from './store-types';
 import { exportName, ipcMessage, pickExportModels } from './store-helpers';
+import { allPlates, plateSliceOf } from './store-slice';
 import type { StoreApi } from './store-core';
 
-export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj' | 'exportModel3mf' | 'exportSelectedFiles' | 'exportModelStl' | 'exportGcode' | 'exportResinJob' | 'exportSettingsProfile'> {
+export function createExportActions(
+  c: StoreApi,
+): Pick<
+  AppState,
+  | 'exportModelObj'
+  | 'exportModel3mf'
+  | 'exportSelectedFiles'
+  | 'exportModelStl'
+  | 'exportGcode'
+  | 'exportAllPlates'
+  | 'exportResinJob'
+  | 'exportSettingsProfile'
+> {
   const { set, get } = c;
   /** Export the models from pickExportModels, then show the saved path or the error. */
   const runExport = async (
@@ -98,6 +107,29 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
       if (saved) set({ notice: { kind: 'info', text: `Saved ${saved}` } });
     },
 
+    exportAllPlates: async () => {
+      if (!(await get().sliceAllPlates())) return;
+      const st = get();
+      const used = new Set<string>();
+      const files = allPlates(st).flatMap((p) => {
+        const s = plateSliceOf(st.plateSlices, p);
+        if (!s) return [];
+        const ext = s.resinJob ? 'zip' : 'gcode';
+        const stem = safeExportBaseName(`${st.projectName || 'project'}-${p.name.trim() || 'Plate'}`);
+        // Two plates can have the same name.
+        let name = stem;
+        for (let n = 2; used.has(name.toLowerCase()); n++) name = `${stem}-${n}`;
+        used.add(name.toLowerCase());
+        return [{ name: `${name}.${ext}`, data: s.resinJob?.zip ?? new TextEncoder().encode(s.gcode ?? '') }];
+      });
+      try {
+        const res = await window.api.saveFiles('plates', files);
+        if (res) set({ notice: { kind: 'info', text: `Saved ${res.count} plate${res.count === 1 ? '' : 's'} to ${res.folder}` } });
+      } catch (err) {
+        set({ notice: { kind: 'error', text: ipcMessage(err) || 'Export failed.' } });
+      }
+    },
+
     exportResinJob: async () => {
       const job = get().resinJob;
       if (!job) {
@@ -121,6 +153,6 @@ export function createExportActions(c: StoreApi): Pick<AppState, 'exportModelObj
       } catch (err) {
         set({ notice: { kind: 'error', text: ipcMessage(err) } });
       }
-    }
+    },
   };
 }

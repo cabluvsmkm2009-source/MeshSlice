@@ -20,9 +20,7 @@ export async function readKnownProjects(userDataDir: string): Promise<string[]> 
   try {
     const raw: unknown = JSON.parse(await fs.readFile(storePath(userDataDir), 'utf8'));
     if (!Array.isArray(raw)) return [];
-    return raw
-      .filter((p): p is string => typeof p === 'string' && isProjectPath(p))
-      .map((p) => path.resolve(p));
+    return raw.filter((p): p is string => typeof p === 'string' && isProjectPath(p)).map((p) => path.resolve(p));
   } catch {
     return [];
   }

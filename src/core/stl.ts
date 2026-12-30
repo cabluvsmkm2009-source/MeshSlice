@@ -90,11 +90,21 @@ export function manifoldsToBinarySTL(manifolds: Manifold[]): Uint8Array {
       const a = tv[t] * np;
       const b = tv[t + 1] * np;
       const c = tv[t + 2] * np;
-      const ax = vp[a], ay = vp[a + 1], az = vp[a + 2];
-      const bx = vp[b], by = vp[b + 1], bz = vp[b + 2];
-      const cx = vp[c], cy = vp[c + 1], cz = vp[c + 2];
-      const ux = bx - ax, uy = by - ay, uz = bz - az;
-      const vx = cx - ax, vy = cy - ay, vz = cz - az;
+      const ax = vp[a],
+        ay = vp[a + 1],
+        az = vp[a + 2];
+      const bx = vp[b],
+        by = vp[b + 1],
+        bz = vp[b + 2];
+      const cx = vp[c],
+        cy = vp[c + 1],
+        cz = vp[c + 2];
+      const ux = bx - ax,
+        uy = by - ay,
+        uz = bz - az;
+      const vx = cx - ax,
+        vy = cy - ay,
+        vz = cz - az;
       let nx = uy * vz - uz * vy;
       let ny = uz * vx - ux * vz;
       let nz = ux * vy - uy * vx;
@@ -132,11 +142,21 @@ export function trianglesToBinarySTL(positions: Float32Array): Uint8Array {
   let off = 84;
   for (let t = 0; t < triCount; t++) {
     const o = t * 9;
-    const ax = positions[o], ay = positions[o + 1], az = positions[o + 2];
-    const bx = positions[o + 3], by = positions[o + 4], bz = positions[o + 5];
-    const cx = positions[o + 6], cy = positions[o + 7], cz = positions[o + 8];
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const ax = positions[o],
+      ay = positions[o + 1],
+      az = positions[o + 2];
+    const bx = positions[o + 3],
+      by = positions[o + 4],
+      bz = positions[o + 5];
+    const cx = positions[o + 6],
+      cy = positions[o + 7],
+      cz = positions[o + 8];
+    const ux = bx - ax,
+      uy = by - ay,
+      uz = bz - az;
+    const vx = cx - ax,
+      vy = cy - ay,
+      vz = cz - az;
     let nx = uy * vz - uz * vy;
     let ny = uz * vx - ux * vz;
     let nz = ux * vy - uy * vx;

@@ -20,7 +20,7 @@ export function filamentGrams(gcode: string, stats: SliceStats | null, filamentD
   if (oneG) return round2(Number(oneG[1]));
   const mm = gcode.match(/;\s*(?:total\s+)?filament used \[mm\]\s*=\s*([0-9.]+)/i);
   if (mm) {
-    const area = Math.PI * Math.pow(Math.max(0.5, filamentDiameter) / 2, 2);
+    const area = Math.PI * (Math.max(0.5, filamentDiameter) / 2) ** 2;
     return round2(((Number(mm[1]) * area) / 1000) * DENSITY);
   }
   return null;

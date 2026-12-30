@@ -1,12 +1,6 @@
 // Pure helpers of the store: export picking, recovery of imported objects, direct-edit features.
 import type { Manifold } from 'manifold-3d';
-import {
-  chamferEdges,
-  extrudeFace,
-  replaceFaceManifold,
-  roundEdges,
-  roundEdgesVariable,
-} from '../core/direct';
+import { chamferEdges, extrudeFace, replaceFaceManifold, roundEdges, roundEdgesVariable } from '../core/direct';
 import { holeManifold } from '../core/cad';
 import { safeExportBaseName } from '../core/exporters';
 import type { ThreeMfObject } from '../core/threemf';
@@ -62,11 +56,18 @@ export function pickExportModels(
       error: hidden ? 'The models on this plate are hidden. Show a model first.' : 'There is nothing to export.',
     };
   }
-    return { list: models, chosen: [] };
+  return { list: models, chosen: [] };
 }
 
 /** Short text that says what mesh repair did. Empty when the mesh needed no repair. */
-export function repairSummary(solid: { repaired: boolean; holesFilled: number; flippedTriangles: number; removedTriangles: number; selfIntersections?: number; rebuiltDetail?: number }): string {
+export function repairSummary(solid: {
+  repaired: boolean;
+  holesFilled: number;
+  flippedTriangles: number;
+  removedTriangles: number;
+  selfIntersections?: number;
+  rebuiltDetail?: number;
+}): string {
   if (!solid.repaired) return '';
   if (solid.rebuiltDetail) return `surface built again, details smaller than ${solid.rebuiltDetail.toFixed(1)} mm are lost`;
   const parts: string[] = [];

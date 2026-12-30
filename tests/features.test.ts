@@ -8,7 +8,7 @@ import { deserializeProject, sanitizeSettings, serializeProject } from '../src/c
 import { expandTemplate, mergeStartTemplate, planEndTemplateUpdate } from '../src/core/gcode';
 import { evaluateExpression, renderTemplate } from '../src/core/templateExpr';
 import { buildConfigIni, buildOrcaProfiles } from '../electron/external-slicer';
-import { DEFAULT_SETTINGS, FEATURE_COLORS, FLAVOR_END_GCODE, FLAVOR_START_GCODE, type Feature, type PrintSettings } from '../src/core/types';
+import { DEFAULT_SETTINGS, FEATURE_COLORS, FLAVOR_END_GCODE, FLAVOR_START_GCODE, type PrintSettings } from '../src/core/types';
 import {
   MATERIAL_PRESETS,
   MAX_RECENT_PRINTERS,
@@ -44,8 +44,12 @@ const obj = (m: ReturnType<typeof cube>) => [{ id: 'a', name: 'part', manifold: 
 
 /** X/Y bounds of extruding moves, optionally only inside one ";TYPE:" block name. */
 function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: number; minZ: number; maxZ: number } {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  let x = 0, y = 0, z = 0;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
+  let x = 0,
+    z = 0;
   let type = '';
   for (const line of gcode.split('\n')) {
     if (line.startsWith(';TYPE:')) type = line.slice(6).trim();
@@ -54,14 +58,15 @@ function boundsOf(gcode: string, typeFilter?: string): { minX: number; maxX: num
     for (const p of line.split(' ')) {
       const v = parseFloat(p.slice(1));
       if (p[0] === 'X') x = v;
-      else if (p[0] === 'Y') y = v;
       else if (p[0] === 'Z') z = v;
       else if (p[0] === 'E') e = v;
     }
     if (!line.startsWith('G1 ') || e <= 0) continue;
     if (typeFilter && type !== typeFilter) continue;
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
   }
   return { minX, maxX, minZ, maxZ };
 }
@@ -249,11 +254,7 @@ describe('supports', () => {
     const p = parseGcode(res.gcode);
     // Find a vertex colour that matches the support colour.
     const hex = FEATURE_COLORS.Support;
-    const target = [
-      parseInt(hex.slice(1, 3), 16) / 255,
-      parseInt(hex.slice(3, 5), 16) / 255,
-      parseInt(hex.slice(5, 7), 16) / 255,
-    ];
+    const target = [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
     let found = false;
     for (let i = 0; i < p.colors.length; i += 3) {
       if (
@@ -486,9 +487,9 @@ describe('start and end G-code templates', () => {
   test('template expressions: ternary, strings and unknown values', () => {
     const values = { filament_type: ['PETG'], filament_abrasive: [0], nozzle_high_flow: [1] };
     expect(renderTemplate('M104 S{filament_type[0] == "PETG" ? 240 : 215}', values)).toBe('M104 S240');
-    expect(
-      renderTemplate('M862.1 P0.4 A{(filament_abrasive[0] ? 1 : 0)} F{(nozzle_high_flow[0] ? 1 : 0)}', values),
-    ).toBe('M862.1 P0.4 A0 F1');
+    expect(renderTemplate('M862.1 P0.4 A{(filament_abrasive[0] ? 1 : 0)} F{(nozzle_high_flow[0] ? 1 : 0)}', values)).toBe(
+      'M862.1 P0.4 A0 F1',
+    );
     expect(renderTemplate('G1 E{-(filament_type[0] == "FLEX" ? 4 : 2)} F2400', values)).toBe('G1 E-2 F2400');
     expect(evaluateExpression('10 / 4', {})).toBe(2.5);
     expect(evaluateExpression('not (1 > 2)', {})).toBe(true);
@@ -552,7 +553,9 @@ describe('start and end G-code templates', () => {
     const part = obj(cube([10, 10, 2], [110, 110, 1]));
     const startOf = (g: string) => g.slice(0, g.indexOf(';LAYER:0'));
     const meshLines = (g: string) =>
-      startOf(g).split('\n').filter((l) => /^(M420|G29|BED_MESH)/.test(l));
+      startOf(g)
+        .split('\n')
+        .filter((l) => /^(M420|G29|BED_MESH)/.test(l));
 
     // Off (the default): no mesh command in any flavor.
     for (const flavor of ['marlin', 'klipper', 'reprap'] as const) {
@@ -578,7 +581,9 @@ describe('start and end G-code templates', () => {
     // Klipper: BED_MESH_PROFILE LOAD=default loads, BED_MESH_CALIBRATE probes; no Marlin mesh commands.
     const kLoad = slice(part, { ...S, flavor: 'klipper', startGcode: FLAVOR_START_GCODE.klipper, bedMesh: 'load' }).gcode;
     expect(meshLines(kLoad)).toEqual(['BED_MESH_PROFILE LOAD=default ; load saved bed mesh']);
-    expect(kLoad.indexOf('BED_MESH_PROFILE LOAD=default')).toBeGreaterThan(kLoad.indexOf('TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM=60 ; wait for bed'));
+    expect(kLoad.indexOf('BED_MESH_PROFILE LOAD=default')).toBeGreaterThan(
+      kLoad.indexOf('TEMPERATURE_WAIT SENSOR=heater_bed MINIMUM=60 ; wait for bed'),
+    );
     expect(kLoad.indexOf('BED_MESH_PROFILE LOAD=default')).toBeLessThan(kLoad.indexOf('M109 S215 ; wait for nozzle'));
     const kProbe = slice(part, { ...S, flavor: 'klipper', startGcode: FLAVOR_START_GCODE.klipper, bedMesh: 'probe' }).gcode;
     expect(meshLines(kProbe)).toEqual(['BED_MESH_CALIBRATE ; probe the bed mesh']);
@@ -622,16 +627,16 @@ describe('start and end G-code templates', () => {
     expect(plain.gcode).toBe(stock);
 
     // Custom lines added by the user stay, after the new stock lines.
-    const withCustom = oldStock + '\nM420 S1 ; my-mesh\nM109 S200 ; my-wait';
+    const withCustom = `${oldStock}\nM420 S1 ; my-mesh\nM109 S200 ; my-wait`;
     const merged = mergeStartTemplate(withCustom, stock);
     expect(merged.kept).toBe(2);
-    expect(merged.gcode).toBe(stock + '\nM420 S1 ; my-mesh\nM109 S200 ; my-wait');
+    expect(merged.gcode).toBe(`${stock}\nM420 S1 ; my-mesh\nM109 S200 ; my-wait`);
     expect(merged.gcode).toContain('G1 X110 Y3 Z0.3 F1500 E6 ; prime line');
 
     // A line edited by the user is kept as a custom line and is not replaced.
-    const edited = oldStock.replace('M104 S{nozzle_temp} ; set nozzle temp', 'M104 S{nozzle_temp} ; my nozzle') + '\nM109 S180 ; custom';
+    const edited = `${oldStock.replace('M104 S{nozzle_temp} ; set nozzle temp', 'M104 S{nozzle_temp} ; my nozzle')}\nM109 S180 ; custom`;
     const editedMerge = mergeStartTemplate(edited, stock);
-    expect(editedMerge.gcode).toBe(stock + '\nM104 S{nozzle_temp} ; my nozzle\nM109 S180 ; custom');
+    expect(editedMerge.gcode).toBe(`${stock}\nM104 S{nozzle_temp} ; my nozzle\nM109 S180 ; custom`);
 
     // A template with no stock line is left alone, so a fully custom start code is safe.
     const customOnly = 'M104 S200 ; custom-start\nG28 ; custom-home';
@@ -660,16 +665,16 @@ describe('start and end G-code templates', () => {
     expect(hasPrinterEndGcode('klipper', 'voron-350')).toBe(false);
     expect(stockEndGcode('klipper', 'voron-350')).toBe(FLAVOR_END_GCODE.klipper);
     // Custom text with old stock lines has no current stock lines, so Restore defaults is the way out.
-    const customOld = old + '\nM117 done';
+    const customOld = `${old}\nM117 done`;
     const noMerge = planEndTemplateUpdate(customOld, stock, isStockEndGcode(customOld));
     expect(noMerge.oldStock).toBe(false);
     expect(noMerge.canUpdate).toBe(false);
     // Custom end text that contains current stock lines merges and keeps the custom line after them.
-    const edited = 'M117 done\n' + stock;
+    const edited = `M117 done\n${stock}`;
     const merged = planEndTemplateUpdate(edited, stock, isStockEndGcode(edited));
     expect(merged.oldStock).toBe(false);
     expect(merged.canUpdate).toBe(true);
-    expect(merged.gcode).toBe(stock + '\nM117 done');
+    expect(merged.gcode).toBe(`${stock}\nM117 done`);
   });
 
   test('Prusa presets use their own start G-code from the PrusaSlicer profiles', () => {
@@ -844,10 +849,7 @@ describe('start and end G-code templates', () => {
     expect(end).not.toContain('M142 S36');
 
     // With 3 tools the mesh probe area grows to 300 and tool 2 is purged too.
-    const three = [
-      ...twoColors,
-      { id: 'c', name: 'part-c', manifold: cube([10, 10, 2], [180, 100, 1]), color: '#22c55e' },
-    ];
+    const three = [...twoColors, { id: 'c', name: 'part-c', manifold: cube([10, 10, 2], [180, 100, 1]), color: '#22c55e' }];
     const g3 = slice(three, { ...S, ...xl.patch }).gcode;
     expect(g3).toContain('G29 P1 X30 Y0 W300 H20 C');
     expect(g3).toContain('; purge tool 2');
@@ -1013,7 +1015,10 @@ describe('start and end G-code templates', () => {
     expect(moves.length).toBeGreaterThan(0);
     // Each wipe line stays within 2 mm of the line end before it.
     const i = lines.findIndex((l) => /^G1 X.* Y.* E-0\.80000 F2100$/.test(l));
-    const prev = lines.slice(0, i).reverse().find((l) => /^G1 X.* E/.test(l));
+    const prev = lines
+      .slice(0, i)
+      .reverse()
+      .find((l) => /^G1 X.* E/.test(l));
     const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
     const [px, py] = xy(prev ?? '');
     const [wx, wy] = xy(lines[i]);
@@ -1042,7 +1047,11 @@ describe('start and end G-code templates', () => {
     expect(i).toBeGreaterThan(0);
     const wipe = on[i];
     // The wipe comes right after the last extrusion and right before a travel move.
-    const ext = on.slice(0, i).reverse().find((l) => /^G1 X.* E/.test(l)) ?? '';
+    const ext =
+      on
+        .slice(0, i)
+        .reverse()
+        .find((l) => /^G1 X.* E/.test(l)) ?? '';
     expect(ext).toContain(' E');
     const after = on.slice(i + 1).find((l) => !l.startsWith(';')) ?? '';
     expect(after.startsWith('G0 X') && !after.includes(' Z')).toBe(true);
@@ -1089,7 +1098,11 @@ describe('start and end G-code templates', () => {
     const ePerMm = (txt: string) => {
       const ls = txt.split('\n');
       const i = ls.findIndex((l) => l.startsWith('G1 X') && l.includes(' E'));
-      const start = ls.slice(0, i).reverse().find((l) => /^G0 X.* Y/.test(l)) ?? '';
+      const start =
+        ls
+          .slice(0, i)
+          .reverse()
+          .find((l) => /^G0 X.* Y/.test(l)) ?? '';
       const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
       const [sx, sy] = xy(start);
       const [ex, ey] = xy(ls[i]);
@@ -1119,16 +1132,14 @@ describe('start and end G-code templates', () => {
       const ls = block.split('\n');
       const dirs: number[] = [];
       let lx = 0;
-      let ly = 0;
       const xy = (l: string) => (/X(-?[\d.]+) Y(-?[\d.]+)/.exec(l) ?? []).slice(1).map(Number);
       for (const l of ls) {
         if (/^G0 X.* Y/.test(l)) {
-          [lx, ly] = xy(l);
+          [lx] = xy(l);
         } else if (/^G1 X.* Y.* E/.test(l) && !l.includes(' E-')) {
-          const [x, y] = xy(l);
+          const [x] = xy(l);
           dirs.push(x - lx);
           lx = x;
-          ly = y;
         }
       }
       return dirs;
@@ -1162,17 +1173,13 @@ describe('start and end G-code templates', () => {
     const block = cube([20, 20, 4], [110, 110, 2]);
     const skirt = feedsByType(slice(obj(block), { ...S, skirtLoops: 1, firstLayerSpeed: 25, skirtSpeed: 15 }).gcode);
     expect(skirt.get('Skirt')?.has(15 * 60)).toBe(true);
-    const brim = feedsByType(
-      slice(obj(block), { ...S, adhesion: 'brim', brimWidth: 2, firstLayerSpeed: 25, brimSpeed: 10 }).gcode,
-    );
+    const brim = feedsByType(slice(obj(block), { ...S, adhesion: 'brim', brimWidth: 2, firstLayerSpeed: 25, brimSpeed: 10 }).gcode);
     expect(brim.get('Brim')?.has(10 * 60)).toBe(true);
     const thin = cube([20, 2.0, 10], [110, 110, 5]);
     const gap = feedsByType(slice(obj(thin), { ...S, gapFill: true, gapFillSpeed: 35 }).gcode);
     expect(gap.get('Gap-Fill')?.has(35 * 60)).toBe(true);
     const part = cube([12, 12, 20], [110, 110, 10]).add(cube([46, 12, 8], [110, 110, 24]));
-    const sup = feedsByType(
-      slice(obj(part), { ...S, support: true, supportSpeed: 80, supportInterfaceSpeed: 45, skirtLoops: 0 }).gcode,
-    );
+    const sup = feedsByType(slice(obj(part), { ...S, support: true, supportSpeed: 80, supportInterfaceSpeed: 45, skirtLoops: 0 }).gcode);
     expect(sup.get('Support')?.has(80 * 60)).toBe(true);
     expect(sup.get('Support')?.has(45 * 60)).toBe(true);
     const over = feedsByType(slice(obj(part), { ...S, wallSpeed: 60, overhangSpeed: 25, skirtLoops: 0 }).gcode);
@@ -1375,7 +1382,18 @@ describe('project save and load', () => {
     const m = cube([10, 10, 10], [110, 110, 5]);
     const parsed = JSON.parse(
       serializeProject(
-        [{ id: 'obj_1', name: 'part', color: '#6ea8fe', position: [110, 110, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, manifold: m }],
+        [
+          {
+            id: 'obj_1',
+            name: 'part',
+            color: '#6ea8fe',
+            position: [110, 110, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            visible: true,
+            manifold: m,
+          },
+        ],
         { ...S },
       ),
     );
@@ -1447,7 +1465,17 @@ describe('printer and material presets', () => {
     expect(byId.get('elegoo-orangestorm-giga')?.patch).toMatchObject({ bedX: 800, bedY: 800, bedZ: 1000 });
     expect(byId.get('voron-0')?.patch).toMatchObject({ bedX: 120, bedY: 120, bedZ: 120, flavor: 'klipper' });
     // Stock Klipper printers use the Klipper flavor and start template.
-    for (const id of ['creality-k1', 'creality-k2-plus', 'creality-ender-3-v3-ke', 'elegoo-neptune-4', 'qidi-q1-pro', 'sovol-sv08', 'flsun-v400-round-bed', 'flashforge-ad5x', 'artillery-sidewinder-x4-plus']) {
+    for (const id of [
+      'creality-k1',
+      'creality-k2-plus',
+      'creality-ender-3-v3-ke',
+      'elegoo-neptune-4',
+      'qidi-q1-pro',
+      'sovol-sv08',
+      'flsun-v400-round-bed',
+      'flashforge-ad5x',
+      'artillery-sidewinder-x4-plus',
+    ]) {
       expect(byId.get(id)?.patch.flavor).toBe('klipper');
       expect(byId.get(id)?.patch.startGcode).toBe(BRAND_START_GCODE[id] ?? FLAVOR_START_GCODE.klipper);
     }
@@ -1524,12 +1552,25 @@ describe('printer and material presets', () => {
     expect(prusa.options.some((p) => p.id === 'prusa-sl1s')).toBe(true);
     expect(printerChoices(all, 'generic-220', [], '  XL   prusa ').options.map((p) => p.id)).toContain('prusa-xl');
     // Brand text still matches (Voron (DIY) is not in the label), and the group name matches too.
-    expect(printerChoices(all, '', [], 'diy').options.map((p) => p.id).filter((id) => id !== '').sort()).toEqual(
-      PRINTER_PRESETS.filter((p) => p.brand === 'Voron (DIY)').map((p) => p.id).sort(),
+    expect(
+      printerChoices(all, '', [], 'diy')
+        .options.map((p) => p.id)
+        .filter((id) => id !== '')
+        .sort(),
+    ).toEqual(
+      PRINTER_PRESETS.filter((p) => p.brand === 'Voron (DIY)')
+        .map((p) => p.id)
+        .sort(),
     );
     expect(printerChoices(all, '', [], 'resin').matched).toBe(5);
-    expect(printerChoices(all, 'voron-0', [], 'klipper').options.map((p) => p.id).sort()).toEqual(
-      PRINTER_PRESETS.filter((p) => p.patch.flavor === 'klipper').map((p) => p.id).sort(),
+    expect(
+      printerChoices(all, 'voron-0', [], 'klipper')
+        .options.map((p) => p.id)
+        .sort(),
+    ).toEqual(
+      PRINTER_PRESETS.filter((p) => p.patch.flavor === 'klipper')
+        .map((p) => p.id)
+        .sort(),
     );
     // A number must be a whole number: "ender 3" finds the Ender 3 models, not the Ender 5 or Ender 2.
     const ender3 = printerChoices(all, 'voron-350', [], 'ender 3').options.map((p) => p.id);

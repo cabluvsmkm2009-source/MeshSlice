@@ -25,11 +25,7 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
 const unit = (a: Vec3): Vec3 => {
   const l = norm(a);
@@ -80,15 +76,11 @@ export function faceSummary(tris: ArrayLike<number>): { normal: Vec3; area: numb
 }
 
 const Q = 1000; // Vertex keys at 0.001 mm.
-const vkey = (p: Vec3): string =>
-  `${Math.round(p[0] * Q)},${Math.round(p[1] * Q)},${Math.round(p[2] * Q)}`;
+const vkey = (p: Vec3): string => `${Math.round(p[0] * Q)},${Math.round(p[1] * Q)},${Math.round(p[2] * Q)}`;
 
 function canonDir(u: Vec3): Vec3 {
   const near0 = 1e-9;
-  if (
-    u[0] < -near0 ||
-    (Math.abs(u[0]) <= near0 && (u[1] < -near0 || (Math.abs(u[1]) <= near0 && u[2] < 0)))
-  ) {
+  if (u[0] < -near0 || (Math.abs(u[0]) <= near0 && (u[1] < -near0 || (Math.abs(u[1]) <= near0 && u[2] < 0)))) {
     return [-u[0], -u[1], -u[2]];
   }
   return u;
@@ -377,9 +369,7 @@ export function edgeChain(edges: SharpEdge[], seed: SharpEdge): SharpEdge[] {
 /** Size of the solid's bounding box measured along a unit direction. */
 function extentAlong(bb: { min: ArrayLike<number>; max: ArrayLike<number> }, dir: Vec3): number {
   return (
-    Math.abs(dir[0]) * (bb.max[0] - bb.min[0]) +
-    Math.abs(dir[1]) * (bb.max[1] - bb.min[1]) +
-    Math.abs(dir[2]) * (bb.max[2] - bb.min[2])
+    Math.abs(dir[0]) * (bb.max[0] - bb.min[0]) + Math.abs(dir[1]) * (bb.max[1] - bb.min[1]) + Math.abs(dir[2]) * (bb.max[2] - bb.min[2])
   );
 }
 
@@ -389,11 +379,7 @@ function rotateAround(v: Vec3, axis: Vec3, angle: number): Vec3 {
   const s = Math.sin(angle);
   const kxv = cross(axis, v);
   const kd = dot(axis, v) * (1 - c);
-  return [
-    v[0] * c + kxv[0] * s + axis[0] * kd,
-    v[1] * c + kxv[1] * s + axis[1] * kd,
-    v[2] * c + kxv[2] * s + axis[2] * kd,
-  ];
+  return [v[0] * c + kxv[0] * s + axis[0] * kd, v[1] * c + kxv[1] * s + axis[1] * kd, v[2] * c + kxv[2] * s + axis[2] * kd];
 }
 
 /**
@@ -401,12 +387,7 @@ function rotateAround(v: Vec3, axis: Vec3, angle: number): Vec3 {
  * material; negative distance pushes the face into the solid and makes a pocket.
  * faceTris are the face triangles in world space; normal is the outward unit normal.
  */
-export function extrudeFace(
-  solid: Manifold,
-  faceTris: ArrayLike<number>,
-  normal: Vec3,
-  distance: number,
-): Manifold {
+export function extrudeFace(solid: Manifold, faceTris: ArrayLike<number>, normal: Vec3, distance: number): Manifold {
   if (!Number.isFinite(distance) || Math.abs(distance) < 1e-6) {
     throw new Error('Enter an extrude distance that is not zero.');
   }
@@ -683,13 +664,7 @@ function orderEdgeChain(edges: SharpEdge[]): { edge: SharpEdge; t0: number; t1: 
  * A single edge is cut in short pieces with a radius that steps from r1 to r2, so it is a
  * close stepped approximation of a true variable-radius fillet.
  */
-export function roundEdgesVariable(
-  solid: Manifold,
-  edges: SharpEdge[],
-  r1: number,
-  r2: number,
-  segments?: number,
-): Manifold {
+export function roundEdgesVariable(solid: Manifold, edges: SharpEdge[], r1: number, r2: number, segments?: number): Manifold {
   checkAmount(r1, 'Start radius');
   checkAmount(r2, 'End radius');
   if (edges.length === 0) throw new Error('Pick an edge to chamfer or round.');
@@ -765,11 +740,7 @@ export function replaceFaceManifold(
   tiltXDeg = 0,
   tiltYDeg = 0,
 ): Manifold {
-  if (
-    Math.abs(offset) < 1e-7 &&
-    Math.abs(tiltXDeg) < 1e-7 &&
-    Math.abs(tiltYDeg) < 1e-7
-  ) {
+  if (Math.abs(offset) < 1e-7 && Math.abs(tiltXDeg) < 1e-7 && Math.abs(tiltYDeg) < 1e-7) {
     throw new Error('Enter a face offset or tilt that is not zero.');
   }
   if (![offset, tiltXDeg, tiltYDeg].every(Number.isFinite)) throw new Error('Enter numbers for the face offset and tilt.');

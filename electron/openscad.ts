@@ -1,5 +1,6 @@
 // OpenSCAD command-line support: find the program and render a .scad file to an STL mesh.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -25,7 +26,7 @@ interface RunResult {
 
 function run(exe: string, args: string[], timeoutMs: number, cwd?: string): Promise<RunResult> {
   return new Promise((resolve) => {
-    let child;
+    let child: ChildProcessByStdio<null, Readable, Readable>;
     const env = { ...process.env };
     // OpenSCAD on a headless Linux machine needs the offscreen display plugin.
     if (process.platform === 'linux' && !env.QT_QPA_PLATFORM) env.QT_QPA_PLATFORM = 'offscreen';
@@ -96,7 +97,11 @@ export async function renderOpenScad(req: OpenScadRenderRequest, timeoutMs = REN
     return { ok: false, error: 'The OpenSCAD path must point to the OpenSCAD program itself (openscad, openscad.exe or OpenSCAD).' };
   }
   if (!program || !existsSync(program)) {
-    return { ok: false, error: 'The OpenSCAD program was not found. Install OpenSCAD from openscad.org, or set the program path in the OpenSCAD section on the left.' };
+    return {
+      ok: false,
+      error:
+        'The OpenSCAD program was not found. Install OpenSCAD from openscad.org, or set the program path in the OpenSCAD section on the left.',
+    };
   }
   let params: string[];
   try {

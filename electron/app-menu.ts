@@ -15,6 +15,7 @@ export function buildMenuTemplate(opts: {
           label: appName,
           submenu: [
             { label: 'About MeshSlice Studio', click: () => onAction('about') },
+            { label: 'Preferences…', accelerator: 'CmdOrCtrl+,', click: () => onAction('preferences') },
             { type: 'separator' },
             { role: 'hide' },
             { role: 'hideOthers' },
@@ -28,10 +29,10 @@ export function buildMenuTemplate(opts: {
   const fileMenu: MenuItemConstructorOptions = {
     label: 'File',
     submenu: [
-      { label: 'Import model…', click: () => onAction('import') },
-      { label: 'Open project…', click: () => onAction('open-project') },
+      { label: 'Import model…', accelerator: 'CmdOrCtrl+I', click: () => onAction('import') },
+      { label: 'Open project…', accelerator: 'CmdOrCtrl+O', click: () => onAction('open-project') },
       { label: 'Open G-code…', click: () => onAction('open-gcode') },
-      { label: 'Save project…', click: () => onAction('save-project') },
+      { label: 'Save project…', accelerator: 'CmdOrCtrl+S', click: () => onAction('save-project') },
       { type: 'separator' },
       {
         label: 'Export',
@@ -42,10 +43,17 @@ export function buildMenuTemplate(opts: {
           { label: 'STEP (B-rep)', click: () => onAction('export-step') },
           { label: 'Selected as files…', click: () => onAction('export-selected') },
           { label: 'G-code', click: () => onAction('export-gcode') },
+          { label: 'G-code of all plates…', click: () => onAction('export-all-plates') },
         ],
       },
       // Quit lives in the app menu on macOS; elsewhere it stays at the end of File.
-      ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const }]),
+      ...(isMac
+        ? []
+        : [
+            { type: 'separator' as const },
+            { label: 'Preferences…', accelerator: 'CmdOrCtrl+,', click: () => onAction('preferences') },
+            { role: 'quit' as const },
+          ]),
     ],
   };
   return [
@@ -57,6 +65,7 @@ export function buildMenuTemplate(opts: {
     {
       label: 'Help',
       submenu: [
+        { label: 'Keyboard Shortcuts', click: () => onAction('shortcuts') },
         { label: 'About MeshSlice Studio', click: () => onAction('about') },
         { label: 'Check for Updates…', click: () => onAction('check-updates') },
       ],

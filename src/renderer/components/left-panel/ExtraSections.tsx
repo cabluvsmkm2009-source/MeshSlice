@@ -34,7 +34,9 @@ export function AssemblySection() {
         <select value={a} onChange={(e) => setA(e.target.value)}>
           <option value="">Pick a model</option>
           {objects.map((o) => (
-            <option key={o.id} value={o.id}>{o.name}</option>
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
           ))}
         </select>
       </label>
@@ -43,7 +45,9 @@ export function AssemblySection() {
         <select value={b} onChange={(e) => setB(e.target.value)}>
           <option value="">Pick a model</option>
           {objects.map((o) => (
-            <option key={o.id} value={o.id}>{o.name}</option>
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
           ))}
         </select>
       </label>
@@ -58,18 +62,31 @@ export function AssemblySection() {
         />
       )}
       <div className="row-actions">
-        <button type="button" className="btn primary" onClick={() => addJoint(kind, a, b, value)}>Add joint</button>
-        <button type="button" className="btn" disabled={joints.length === 0} onClick={solveJoints}>Solve joints</button>
+        <button type="button" className="btn primary" onClick={() => addJoint(kind, a, b, value)}>
+          Add joint
+        </button>
+        <button type="button" className="btn" disabled={joints.length === 0} onClick={solveJoints}>
+          Solve joints
+        </button>
       </div>
       {joints.map((j) => (
         <div className="inline-op" key={j.id}>
           <span className="row-label">
-            {j.kind === 'fixed' ? `Fixed ${nameOf(j.a)} → ${nameOf(j.b)}` : j.kind === 'distance' ? `Distance ${j.value} mm: ${nameOf(j.a)} → ${nameOf(j.b)}` : `Angle ${j.value}°: ${nameOf(j.a)} → ${nameOf(j.b)}`}
+            {j.kind === 'fixed'
+              ? `Fixed ${nameOf(j.a)} → ${nameOf(j.b)}`
+              : j.kind === 'distance'
+                ? `Distance ${j.value} mm: ${nameOf(j.a)} → ${nameOf(j.b)}`
+                : `Angle ${j.value}°: ${nameOf(j.a)} → ${nameOf(j.b)}`}
           </span>
-          <button type="button" className="btn" onClick={() => removeJoint(j.id)}>Remove</button>
+          <button type="button" className="btn" onClick={() => removeJoint(j.id)}>
+            Remove
+          </button>
         </div>
       ))}
-      <p className="muted small">A joint moves B from A. Fixed keeps the offset B had when the joint was made. Distance keeps the center spacing. Angle turns B around Z. Solve again after you move the anchor.</p>
+      <p className="muted small">
+        A joint moves B from A. Fixed keeps the offset B had when the joint was made. Distance keeps the center spacing. Angle turns B
+        around Z. Solve again after you move the anchor.
+      </p>
     </section>
   );
 }
@@ -102,12 +119,21 @@ export function ConfigsSection() {
       </button>
       {configurations.map((c) => (
         <div className="inline-op" key={c.id}>
-          <span className="row-label">{c.name} ({c.objects.length} models)</span>
-          <button type="button" className="btn" onClick={() => applyConfig(c.id)}>Apply</button>
-          <button type="button" className="btn" onClick={() => removeConfig(c.id)}>Remove</button>
+          <span className="row-label">
+            {c.name} ({c.objects.length} models)
+          </span>
+          <button type="button" className="btn" onClick={() => applyConfig(c.id)}>
+            Apply
+          </button>
+          <button type="button" className="btn" onClick={() => removeConfig(c.id)}>
+            Remove
+          </button>
         </div>
       ))}
-      <p className="muted small">A configuration saves the pose, size, color and visibility of the models on the current plate. Apply it to switch an assembly between layouts in one click.</p>
+      <p className="muted small">
+        A configuration saves the pose, size, color and visibility of the models on the current plate. Apply it to switch an assembly
+        between layouts in one click.
+      </p>
     </section>
   );
 }
@@ -121,14 +147,27 @@ export function DrawingSection() {
         <h3>Drawing and STEP</h3>
       </div>
       <div className="row-actions">
-        <button type="button" className="btn" onClick={() => void exportDrawingSvg()} title="Save a top, front and right view with overall dimensions as SVG">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void exportDrawingSvg()}
+          title="Save a top, front and right view with overall dimensions as SVG"
+        >
           Export drawing SVG
         </button>
-        <button type="button" className="btn" onClick={() => void exportModelStep()} title="Save the chosen models as STEP solids for other CAD programs">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => void exportModelStep()}
+          title="Save the chosen models as STEP solids for other CAD programs"
+        >
           Export STEP
         </button>
       </div>
-      <p className="muted small">The drawing has top, front and right views with overall width, depth and height. STEP keeps the true curves of CAD parts. Other models are written with flat faces.</p>
+      <p className="muted small">
+        The drawing has top, front and right views with overall width, depth and height. STEP keeps the true curves of CAD parts. Other
+        models are written with flat faces.
+      </p>
     </section>
   );
 }
@@ -150,7 +189,9 @@ export function SimulationSection() {
         <span className="field-label">Material</span>
         <select value={material} onChange={(e) => setMaterial(e.target.value as SimulationMaterial)}>
           {(Object.keys(SIMULATION_MATERIALS) as SimulationMaterial[]).map((m) => (
-            <option key={m} value={m}>{SIMULATION_MATERIALS[m].label}</option>
+            <option key={m} value={m}>
+              {SIMULATION_MATERIALS[m].label}
+            </option>
           ))}
         </select>
       </label>
@@ -174,7 +215,11 @@ export function SimulationSection() {
         >
           Use selected size
         </button>
-        <button type="button" className="btn primary" onClick={() => setResult(beamAnalysis({ lengthMm: length, widthMm: width, heightMm: height, loadN: load, material }))}>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setResult(beamAnalysis({ lengthMm: length, widthMm: width, heightMm: height, loadN: load, material }))}
+        >
           Run check
         </button>
       </div>
@@ -187,7 +232,10 @@ export function SimulationSection() {
           <div>{result.message}</div>
         </div>
       )}
-      <p className="muted small">First-order cantilever check: one end fixed, the load at the other end. It gives a quick idea of stress, sag and safety factor before you print; it is not a full FEA study.</p>
+      <p className="muted small">
+        First-order cantilever check: one end fixed, the load at the other end. It gives a quick idea of stress, sag and safety factor
+        before you print; it is not a full FEA study.
+      </p>
     </section>
   );
 }
@@ -206,10 +254,18 @@ export function GenerativeSection() {
       <NumField label="Wall (mm)" value={wall} min={0.2} step={0.5} onChange={setWall} />
       <NumField label="Hole spacing (mm)" value={spacing} min={2} step={1} onChange={setSpacing} />
       <NumField label="Hole diameter (mm)" value={holeDiameter} min={0.5} step={0.5} onChange={setHoleDiameter} />
-      <button type="button" className="btn wide primary" disabled={!selected || selected.blocker} onClick={() => generativeDesign({ wall, spacing, holeDiameter })}>
+      <button
+        type="button"
+        className="btn wide primary"
+        disabled={!selected || selected.blocker}
+        onClick={() => generativeDesign({ wall, spacing, holeDiameter })}
+      >
         Generate lightened concept
       </button>
-      <p className="muted small">Generative design hollows the selected model with a shell and cuts a grid of lightening holes through it. It adds the lightened result next to the original as a new model. Check the result before printing.</p>
+      <p className="muted small">
+        Generative design hollows the selected model with a shell and cuts a grid of lightening holes through it. It adds the lightened
+        result next to the original as a new model. Check the result before printing.
+      </p>
     </section>
   );
 }

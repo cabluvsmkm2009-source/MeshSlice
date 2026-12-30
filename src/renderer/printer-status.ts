@@ -7,6 +7,7 @@ import { isOtherFile } from '../core/machineMatch';
 import { evaluateWatchdog, newWatchdogState, type WatchdogState } from '../core/printWatchdog';
 import { gramsUsed, takeFromSpool } from '../core/spools';
 import { beginClearing, runClearing } from './store-clearing';
+import { countPrintTime } from './store-care';
 import type { StoreApi } from './store-core';
 import { pauseFailedPrint, runFailureChecks } from './store-failure';
 import { notifyUser } from './store-print-runtime';
@@ -93,9 +94,19 @@ async function askPrinter(printer: PrinterConfig): Promise<PrinterStatus> {
 
 const isRunning = (status: PrinterStatus | null) => status?.state === 'printing' || status?.state === 'paused';
 
-async function handleStatus(c: StoreApi, print: PrintHelpers, printer: PrinterConfig, status: PrinterStatus, askedAt: number): Promise<void> {
+async function handleStatus(
+  c: StoreApi,
+  print: PrintHelpers,
+  printer: PrinterConfig,
+  status: PrinterStatus,
+  askedAt: number,
+): Promise<void> {
   // A print that a person started in Bambu Connect.
-  if (printer.kind === 'bambu' && isRunning(status) && !c.get().printHistory.some((j) => j.state === 'printing' && j.printerId === printer.id)) {
+  if (
+    printer.kind === 'bambu' &&
+    isRunning(status) &&
+    !c.get().printHistory.some((j) => j.state === 'printing' && j.printerId === printer.id)
+  ) {
     print.claimHandOff(printer, status.fileName);
   }
   const look = firstView(c.get(), printer, status, askedAt);
@@ -103,7 +114,10 @@ async function handleStatus(c: StoreApi, print: PrintHelpers, printer: PrinterCo
   if (c.get().printWatching) noteLostLink(look);
   noteObico(look);
   look.ended = howItEnded(look);
-  if (look.ended) noteEnd(c.get(), look, look.ended);
+  if (look.ended) {
+    noteEnd(c.get(), look, look.ended);
+    countPrintTime(c, printer, printedMs(look));
+  }
   await takeFrame(c, look);
 
   let failed: JobContext | null = null;
@@ -227,18 +241,26 @@ function howItEnded({ status, job, now, tooOld, isActive, wasActive }: Look): En
   return null;
 }
 
+/** How long the print ran. The printer's own count is best; it can be gone once the print has ended. */
+function printedMs({ status, prev, job, now }: Look): number {
+  const sec = Math.max(status.timeElapsed ?? 0, prev?.timeElapsed ?? 0);
+  return sec > 0 ? sec * 1000 : job && !job.restored ? now - job.startedAt : 0;
+}
+
 function noteEnd(st: AppState, look: Look, ended: Ended): void {
   const { printer, status, job } = look;
   if (job) look.changed = { ...job, state: ended, endedAt: look.now };
   const label = ended === 'completed' ? 'Print finished' : ended === 'error' ? 'Print stopped with an error' : 'Print stopped';
   const name = status.fileName || job?.fileName || 'job';
   const clearsItself = ended === 'completed' && job && !look.firstLook && printer.autoClear;
-  const next = clearsItself ? ' The printer clears its bed now.' : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.';
+  const next = clearsItself
+    ? ' The printer clears its bed now.'
+    : ' Clear the bed, then click Bed is clear in Farm to start the next queued job.';
   look.notice = {
     kind: ended === 'completed' ? 'info' : 'error',
     text: `${label}: ${name} on ${printer.name}.${st.autoDispatch && st.printQueue.length > 0 ? next : ''}`,
   };
-  notifyUser(`${label} on ${printer.name}`, name);
+  notifyUser(`${label} on ${printer.name}`, name, ended === 'completed' ? 'done' : 'trouble');
 }
 
 /** A camera picture: a fresh one while the shown printer prints, and one at the end of a failed or cancelled job. */

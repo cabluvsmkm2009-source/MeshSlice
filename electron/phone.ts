@@ -5,14 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
-import type {
-  PhoneInfo,
-  PhoneSync,
-  PrinterAction,
-  PrinterActionResult,
-  PrinterConfig,
-  PrinterWebcamResult,
-} from '../src/shared/api';
+import type { PhoneInfo, PhoneSync, PrinterAction, PrinterActionResult, PrinterConfig, PrinterWebcamResult } from '../src/shared/api';
 import { PHONE_PAGE, PHONE_PAGE_CSP } from './phone-page';
 import type { SecretCodec } from './secrets';
 
@@ -35,13 +28,22 @@ export interface PhoneHost {
 
 /** True for addresses inside a home or office network, including a private VPN such as Tailscale. */
 export function isLocalAddress(raw: string | undefined): boolean {
-  const ip = String(raw ?? '').replace(/^::ffff:/i, '').toLowerCase();
+  const ip = String(raw ?? '')
+    .replace(/^::ffff:/i, '')
+    .toLowerCase();
   if (ip === '::1') return true;
   if (/^f[cd][0-9a-f]{2}:/.test(ip) || /^fe[89ab][0-9a-f]:/.test(ip)) return true;
   const p = ip.split('.').map(Number);
   if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
   const [a, b] = p;
-  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b < 32) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128);
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b < 32) ||
+    (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b < 128)
+  );
 }
 
 /** Addresses of this computer that a phone can reach, home networks first. */
@@ -190,7 +192,10 @@ export class PhoneServer {
     const refused = this.refuse(req);
     if (refused) {
       return json(refused, {
-        error: refused === 429 ? 'Too many wrong tries. Wait a minute.' : 'This link is no longer valid. Scan the code in MeshSlice Studio again.',
+        error:
+          refused === 429
+            ? 'Too many wrong tries. Wait a minute.'
+            : 'This link is no longer valid. Scan the code in MeshSlice Studio again.',
       });
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return json(200, this.view());

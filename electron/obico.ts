@@ -16,17 +16,14 @@ function msg(err: unknown): string {
 }
 
 function obicoBaseUrl(raw: string | undefined): string {
-  const s = String(raw ?? '').trim().replace(/\/+$/, '');
+  const s = String(raw ?? '')
+    .trim()
+    .replace(/\/+$/, '');
   if (!s) return 'https://app.obico.io';
   return /^https?:\/\//i.test(s) ? s : `https://${s}`;
 }
 
-async function obicoSend(
-  url: string | undefined,
-  token: string | undefined,
-  path: string,
-  init: RequestInit = {},
-): Promise<Response> {
+async function obicoSend(url: string | undefined, token: string | undefined, path: string, init: RequestInit = {}): Promise<Response> {
   const root = obicoBaseUrl(url);
   const key = String(token ?? '').trim();
   if (!key) throw new Error('Add the Obico API token first.');
@@ -143,17 +140,13 @@ export async function fetchObicoInfo(cfg: PrinterConfig): Promise<PrinterObicoIn
     const res = await obicoSend(cfg.obicoUrl, cfg.obicoToken, `/api/v1/printers/${encodeURIComponent(id)}/`);
     if (!res.ok) return obicoInfo({ error: await obicoFailText(res) });
     const p = (await res.json()) as Record<string, unknown>;
-    const cur =
-      p.current_print && typeof p.current_print === 'object' ? (p.current_print as Record<string, unknown>) : null;
+    const cur = p.current_print && typeof p.current_print === 'object' ? (p.current_print as Record<string, unknown>) : null;
     const str = (v: unknown) => (typeof v === 'string' ? v : '');
     const alertedAt = cur ? str(cur.alerted_at) : '';
     const acknowledgedAt = cur ? str(cur.alert_acknowledged_at) : '';
     const mutedAt = cur ? str(cur.alert_muted_at) : '';
     const pausedAt = cur ? str(cur.paused_at) : '';
-    const risk =
-      typeof p.normalized_p === 'number' && Number.isFinite(p.normalized_p)
-        ? Math.max(0, Math.min(1, p.normalized_p))
-        : null;
+    const risk = typeof p.normalized_p === 'number' && Number.isFinite(p.normalized_p) ? Math.max(0, Math.min(1, p.normalized_p)) : null;
     const printing = !!cur;
     const muted = !!mutedAt;
     const reason = str(p.not_watching_reason);

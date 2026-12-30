@@ -1,7 +1,19 @@
 // Links between objects on the plate and their CAD history: placement, picking and exact STEP export.
 import type { Manifold } from 'manifold-3d';
-import { Matrix4, Vector3 } from 'three';
-import { edgeRef, flatFaceAt, nearestPartEdge, sameEdge, toFrame, type CadPart, type EdgeRef, type PartFace, type PartMesh } from '../core/cadPart';
+import { Matrix4, Triangle, Vector3 } from 'three';
+import {
+  edgeRef,
+  faceRef,
+  flatFaceAt,
+  nearestPartEdge,
+  sameEdge,
+  toFrame,
+  type CadPart,
+  type EdgeRef,
+  type FaceRef,
+  type PartFace,
+  type PartMesh,
+} from '../core/cadPart';
 import type { Pt2 } from '../core/sketch';
 import { manifoldFromTriangles } from '../core/stl';
 import type { Vec3 } from '../core/types';
@@ -79,13 +91,53 @@ export function pickedFace(o: SceneObject, mesh: PartMesh, sel: DirectSelection 
   return face ? { face, point } : null;
 }
 
+/** The round part face at a place on the plate, or null for any other face. */
+export async function roundFaceAt(
+  o: SceneObject,
+  point: Vec3,
+): Promise<{ face: FaceRef; faceTriangles: Float32Array; radius: number } | null> {
+  const mesh = await partMeshOf(o);
+  const m = partMatrix(o);
+  const p = new Vector3(...point).applyMatrix4(m.clone().invert());
+  const [t, near] = [new Triangle(), new Vector3()];
+  const load = (i: number) => [t.a, t.b, t.c].forEach((v, k) => v.fromArray(mesh.positions, i * 9 + k * 3));
+  let best = -1;
+  let limit = 0.1;
+  mesh.triFace.forEach((f, i) => {
+    load(i);
+    const d = t.closestPointToPoint(p, near).distanceTo(p);
+    if (d < limit) [limit, best] = [d, f];
+  });
+  const face = mesh.faces[best];
+  if (face?.type !== 'CYLINDRE') return null;
+  const out: number[] = [];
+  mesh.triFace.forEach((f, i) => {
+    if (f !== best) return;
+    load(i);
+    for (const v of [t.a, t.b, t.c]) out.push(...v.applyMatrix4(m).toArray());
+  });
+  return { face: faceRef(face), faceTriangles: new Float32Array(out), radius: face.radius ?? 0 };
+}
+
+const evenScale = ({ scale: [x, y, z] }: SceneObject) => x > 0 && Math.abs(x - y) < 1e-9 && Math.abs(x - z) < 1e-9;
+
+/** Place of another CAD part in the coordinates of this one: 16 numbers, column by column. */
+export function placeInPart(o: SceneObject, other: SceneObject): number[] {
+  if (!evenScale(o) || !evenScale(other))
+    throw new Error('A part that is stretched in one direction cannot be combined. Reset its size first.');
+  return [...partMatrix(o).invert().multiply(partMatrix(other)).elements];
+}
+
 /** Part edges under the picked edges. One round edge is picked as many short lines. */
 export function pickedEdges(o: SceneObject, mesh: PartMesh, sel: DirectSelection | null): EdgeRef[] {
   if (sel?.kind !== 'edge' || sel.objectId !== o.id) return [];
   const back = partMatrix(o).invert();
   const out: EdgeRef[] = [];
   for (const e of sel.edges) {
-    const p = new Vector3(...e.a).add(new Vector3(...e.b)).multiplyScalar(0.5).applyMatrix4(back);
+    const p = new Vector3(...e.a)
+      .add(new Vector3(...e.b))
+      .multiplyScalar(0.5)
+      .applyMatrix4(back);
     const found = nearestPartEdge(mesh, [p.x, p.y, p.z], 0.3);
     if (found && !out.some((x) => sameEdge(x, found))) out.push(edgeRef(found));
   }
@@ -104,8 +156,7 @@ export function faceOutline(mesh: PartMesh, face: PartFace): Pt2[][] {
 
 /** STEP item with true curves, or null when the model no longer is an exact CAD shape. */
 export function exactStepItem(o: SceneObject): CadExportItem | null {
-  const [x, y, z] = o.scale;
-  if (!cadIsCurrent(o) || !(x > 0) || Math.abs(x - y) > 1e-9 || Math.abs(x - z) > 1e-9) return null;
+  if (!cadIsCurrent(o) || !evenScale(o)) return null;
   return { name: o.name, color: o.color, features: o.cad!.features, matrix: [...partMatrix(o).elements] };
 }
 

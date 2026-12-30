@@ -7,14 +7,21 @@ const start = emptySketch();
 
 describe('drawing in a sketch', () => {
   test('an arc passes through the third click on both sides', () => {
-    for (const through of [[5, 5], [5, -5], [5, 12], [5, -1]] as Pt2[]) {
+    for (const through of [
+      [5, 5],
+      [5, -5],
+      [5, 12],
+      [5, -1],
+    ] as Pt2[]) {
       const s = drawArc(start, { at: [0, 0] }, { at: [10, 0] }, through);
       const pts = sampleEntity(s, s.entities[0]);
-      const gap = Math.min(...pts.slice(1).map((p, i) => {
-        const a = pts[i];
-        const t = Math.max(0, Math.min(1, ((through[0] - a[0]) * (p[0] - a[0]) + (through[1] - a[1]) * (p[1] - a[1])) / near(a, p) ** 2));
-        return near(through, [a[0] + (p[0] - a[0]) * t, a[1] + (p[1] - a[1]) * t]);
-      }));
+      const gap = Math.min(
+        ...pts.slice(1).map((p, i) => {
+          const a = pts[i];
+          const t = Math.max(0, Math.min(1, ((through[0] - a[0]) * (p[0] - a[0]) + (through[1] - a[1]) * (p[1] - a[1])) / near(a, p) ** 2));
+          return near(through, [a[0] + (p[0] - a[0]) * t, a[1] + (p[1] - a[1]) * t]);
+        }),
+      );
       expect(gap).toBeLessThan(0.05);
       expect(near(pts[0], [0, 0])).toBeLessThan(1e-6);
       expect(near(pts[pts.length - 1], [10, 0])).toBeLessThan(1e-6);

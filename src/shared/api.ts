@@ -121,6 +121,8 @@ export interface ExternalSliceResponse {
   warnings?: string[];
   /** Lowest bed corner of the printer: the G-code is moved by this against the MeshSlice plate. */
   origin?: [number, number];
+  /** Names of changed OrcaSlicer settings it did not take. */
+  ignored?: string[];
 }
 
 /** Answer of an OrcaSlicer profile request. */
@@ -378,6 +380,23 @@ export interface FailureModelInfo {
   sizeBytes: number;
 }
 
+/** Something that happened at a printer, for an alert on the phone. */
+export interface PhoneAlert {
+  kind: 'done' | 'trouble';
+  title: string;
+  body: string;
+}
+
+export interface PhoneAlertSettings {
+  on: boolean;
+  /** ntfy server. */
+  server: string;
+  /** Private topic name. Anyone who knows it can read the alerts. */
+  topic: string;
+  /** Put printer names, file names and reasons in the alerts. */
+  details: boolean;
+}
+
 /** What the phone view shows. Sent by the window after every status check. */
 export interface PhoneSync {
   printers: PrinterConfig[];
@@ -511,6 +530,8 @@ export interface UpdateProgress {
 /** Item picked from the title bar File or Help menu. */
 export type MenuAction =
   | 'about'
+  | 'shortcuts'
+  | 'preferences'
   | 'check-updates'
   | 'import'
   | 'open-gcode'
@@ -521,7 +542,8 @@ export type MenuAction =
   | 'export-obj'
   | 'export-step'
   | 'export-selected'
-  | 'export-gcode';
+  | 'export-gcode'
+  | 'export-all-plates';
 
 export interface UpdateDownloadResult {
   ok: boolean;
@@ -586,6 +608,8 @@ export interface FontFile {
 export interface MeshSliceApi {
   openModels(): Promise<OpenedFile[]>;
   /** Pick one or two .gcode files from any slicer to view or compare. */
+  /** Where a file dropped on the window is on this computer ('' when it is not on a disk). */
+  pathOfFile?(file: File): string;
   openGcode(): Promise<OpenedFile[]>;
   /** Pick one .svg logo file to extrude into a solid. */
   openSvg(): Promise<OpenedFile[]>;
@@ -604,11 +628,7 @@ export interface MeshSliceApi {
   /** Write models to STEP text. */
   exportCad(items: CadExportItem[]): Promise<CadExportResult>;
   saveGcode(defaultName: string, content: string): Promise<string | null>;
-  saveBinary(
-    defaultName: string,
-    data: Uint8Array | string,
-    kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip',
-  ): Promise<string | null>;
+  saveBinary(defaultName: string, data: Uint8Array | string, kind: 'stl' | 'obj' | 'step' | 'svg' | 'zip'): Promise<string | null>;
   /** Save the plate as a 3MF file (PrusaSlicer-compatible settings, world-space meshes). */
   save3mf(defaultName: string, req: Export3mfRequest): Promise<string | null>;
   /** Pick a folder and write each file there. Names that exist get a -2, -3 suffix. */
@@ -622,6 +642,8 @@ export interface MeshSliceApi {
   detectSlicers(): Promise<ExternalSlicer[]>;
   runSlicer(req: ExternalSliceRequest): Promise<ExternalSliceResponse>;
   /** Every printer OrcaSlicer has a profile for. */
+  /** OrcaSlicer's settings that MeshSlice has no control for, with the values these settings give them. */
+  orcaSettings(settings: PrintSettings): Promise<OrcaReply<Record<string, string>>>;
   orcaPrinters(): Promise<OrcaReply<OrcaPrinterEntry[]>>;
   /** Process and filament profiles for one printer. */
   orcaOptions(vendor: string, printer: string): Promise<OrcaReply<OrcaPrinterOptions>>;
@@ -671,18 +693,17 @@ export interface MeshSliceApi {
   /** Make a new private link. Phones with the old one lose access. */
   phoneNewLink(): Promise<PhoneInfo>;
   phoneSync(state: PhoneSync): void;
+  alertsInfo(): Promise<PhoneAlertSettings>;
+  alertsSet(patch: Partial<PhoneAlertSettings>): Promise<PhoneAlertSettings & { error?: string }>;
+  alertsTest(): Promise<PrinterActionResult>;
+  /** Send an alert to the phone. Does nothing while alerts are off. */
+  alertsSend(alert: PhoneAlert): void;
   /** Keep WebSocket push updates open for these Moonraker printers. */
   printerPushWatch(printers: PrinterConfig[]): void;
   /** One push event from a watched Moonraker printer. Returns a function that stops listening. */
   onPrinterPush(cb: (event: PrinterPushEvent) => void): () => void;
   /** Save G-code in the local print library and return its entry. */
-  librarySave(
-    name: string,
-    gcode: string,
-    grams: number | null,
-    cost: number | null,
-    protectIds?: string[],
-  ): Promise<LibrarySaveResult>;
+  librarySave(name: string, gcode: string, grams: number | null, cost: number | null, protectIds?: string[]): Promise<LibrarySaveResult>;
   /** List the saved files in the local print library, newest first. */
   libraryList(): Promise<LibraryListResult>;
   /** Read one file from the local print library. */
@@ -742,8 +763,10 @@ export interface MeshSliceApi {
   openProjectPath(filePath: string): Promise<OpenedProject>;
   /** Tell the main window that the plate has unsaved changes. */
   setDirty(dirty: boolean): void;
-  /** Ask the user before unsaved work is lost. Returns true to go on. */
-  confirmDiscard(message: string): Promise<boolean>;
+  /** The window is about to close with unsaved work: the page asks the user and answers. */
+  onAskClose(cb: () => void): () => void;
+  /** "asking" while the question is on screen, then the answer. */
+  answerClose(answer: 'asking' | 'close' | 'stay'): void;
 }
 
 declare global {

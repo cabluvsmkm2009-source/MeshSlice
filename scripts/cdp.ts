@@ -48,14 +48,19 @@ export function freePort(): Promise<number> {
 /** Electron arguments for the built app. Headless Linux (CI with Xvfb) needs no sandbox and software WebGL. macOS uses a simulated keychain. */
 export function electronArgs(port: number, userData: string): string[] {
   const linuxFlags =
-    process.platform === 'linux'
-      ? ['--no-sandbox', '--disable-gpu', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage']
-      : [];
+    process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] : [];
   // Real macOS keychain access can stop on a permission window, for example after an Electron update.
   const macFlags = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
   // Extra Chromium flags, for example --disable-gpu to check a computer without a graphics card.
   const extra = (process.env.MESHSLICE_FLAGS ?? '').split(' ').filter(Boolean);
-  return [...linuxFlags, ...macFlags, ...extra, ...(PACKAGED_APP ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`];
+  return [
+    ...linuxFlags,
+    ...macFlags,
+    ...extra,
+    ...(PACKAGED_APP ? [] : ['.']),
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${userData}`,
+  ];
 }
 
 /** Stop the app process: SIGTERM first, SIGKILL after 5 seconds. */
@@ -81,8 +86,7 @@ async function findPage(port: number): Promise<string | undefined> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/json`);
     const targets = (await res.json()) as Array<{ type?: string; url?: string; webSocketDebuggerUrl?: string }>;
-    return targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !t.url?.startsWith('devtools:'))
-      ?.webSocketDebuggerUrl;
+    return targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !t.url?.startsWith('devtools:'))?.webSocketDebuggerUrl;
   } catch {
     return undefined; // The app is not ready to answer yet.
   }

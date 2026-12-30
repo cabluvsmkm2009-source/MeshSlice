@@ -1,5 +1,12 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import type { ExternalSliceRequest, MenuAction, MeshSliceApi, PrinterPushEvent, SlicerDownloadProgress, UpdateProgress } from '../src/shared/api';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type {
+  ExternalSliceRequest,
+  MenuAction,
+  MeshSliceApi,
+  PrinterPushEvent,
+  SlicerDownloadProgress,
+  UpdateProgress,
+} from '../src/shared/api';
 
 // Menu picks can arrive before the page has mounted (for example right after a new window opens).
 let menuActionCb: ((action: MenuAction) => void) | null = null;
@@ -11,6 +18,7 @@ ipcRenderer.on('menu:action', (_e, action: MenuAction) => {
 
 const api: MeshSliceApi = {
   openModels: () => ipcRenderer.invoke('dialog:openModels'),
+  pathOfFile: (file) => webUtils.getPathForFile(file),
   openGcode: () => ipcRenderer.invoke('dialog:openGcode'),
   openScad: () => ipcRenderer.invoke('dialog:openScad'),
   openSvg: () => ipcRenderer.invoke('dialog:openSvg'),
@@ -29,6 +37,7 @@ const api: MeshSliceApi = {
   deleteFont: (font) => ipcRenderer.invoke('font:delete', font),
   detectSlicers: () => ipcRenderer.invoke('slicer:detect'),
   runSlicer: (req: ExternalSliceRequest) => ipcRenderer.invoke('slicer:run', req),
+  orcaSettings: (settings) => ipcRenderer.invoke('orca:settings', settings),
   orcaPrinters: () => ipcRenderer.invoke('orca:printers'),
   orcaOptions: (vendor, printer) => ipcRenderer.invoke('orca:options', vendor, printer),
   orcaProfileSet: (vendor, printer, process, filament) => ipcRenderer.invoke('orca:set', vendor, printer, process, filament),
@@ -59,6 +68,10 @@ const api: MeshSliceApi = {
       ipcRenderer.removeListener('failure:progress', listener);
     };
   },
+  alertsInfo: () => ipcRenderer.invoke('alerts:info'),
+  alertsSet: (patch) => ipcRenderer.invoke('alerts:set', patch),
+  alertsTest: () => ipcRenderer.invoke('alerts:test'),
+  alertsSend: (alert) => ipcRenderer.send('alerts:send', alert),
   phoneInfo: () => ipcRenderer.invoke('phone:info'),
   phoneSet: (on) => ipcRenderer.invoke('phone:set', on),
   phoneNewLink: () => ipcRenderer.invoke('phone:newLink'),
@@ -71,8 +84,7 @@ const api: MeshSliceApi = {
       ipcRenderer.removeListener('printer:push', listener);
     };
   },
-  librarySave: (name, gcode, grams, cost, protectIds) =>
-    ipcRenderer.invoke('library:save', name, gcode, grams, cost, protectIds),
+  librarySave: (name, gcode, grams, cost, protectIds) => ipcRenderer.invoke('library:save', name, gcode, grams, cost, protectIds),
   libraryList: () => ipcRenderer.invoke('library:list'),
   libraryRead: (id) => ipcRenderer.invoke('library:read', id),
   libraryDelete: (id) => ipcRenderer.invoke('library:delete', id),
@@ -125,7 +137,14 @@ const api: MeshSliceApi = {
   openProject: () => ipcRenderer.invoke('project:open'),
   openProjectPath: (filePath) => ipcRenderer.invoke('project:openPath', filePath),
   setDirty: (dirty) => ipcRenderer.send('app:dirty', dirty),
-  confirmDiscard: (message) => ipcRenderer.invoke('dialog:confirmDiscard', message),
+  onAskClose: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:ask-close', listener);
+    return () => {
+      ipcRenderer.removeListener('app:ask-close', listener);
+    };
+  },
+  answerClose: (answer) => ipcRenderer.send('app:answer-close', answer),
 };
 
 contextBridge.exposeInMainWorld('api', api);

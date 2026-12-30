@@ -31,7 +31,14 @@ export function stampMachine(gcode: string, machine: string): string {
 export function gcodeFilaments(gcode: string): number[] {
   const m = /^; filament:\s*([\d, ]+)$/m.exec(gcode.slice(0, 4000));
   if (!m) return [1];
-  const list = [...new Set(m[1].split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0))];
+  const list = [
+    ...new Set(
+      m[1]
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  ];
   return list.length > 0 ? list : [1];
 }
 
@@ -55,7 +62,10 @@ export function isOtherFile(sent: string, shown: string): boolean {
 }
 
 function norm(name: string | undefined): string {
-  return String(name ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return String(name ?? '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function isBambuMachine(name: string | undefined): boolean {

@@ -11,7 +11,9 @@ const readBody = (req: http.IncomingMessage) =>
   });
 
 async function uploaded(req: http.IncomingMessage): Promise<{ name: string; gcode: string }> {
-  const form = await new Response(new Uint8Array(await readBody(req)), { headers: { 'Content-Type': String(req.headers['content-type']) } }).formData();
+  const form = await new Response(new Uint8Array(await readBody(req)), {
+    headers: { 'Content-Type': String(req.headers['content-type']) },
+  }).formData();
   const f = form.get('file') as File;
   return { name: f.name, gcode: await f.text() };
 }
@@ -59,7 +61,10 @@ export async function startHttpSim(kind: 'octoprint' | 'moonraker' | 'prusalink'
         });
       }
       if (at === 'GET /api/printer') {
-        return send({ temperature: { tool0: { actual: 200, target: 200 }, bed: { actual: m.bed, target: 0 } }, state: { text: printing ? 'Printing' : paused ? 'Paused' : 'Operational', flags: { printing, paused } } });
+        return send({
+          temperature: { tool0: { actual: 200, target: 200 }, bed: { actual: m.bed, target: 0 } },
+          state: { text: printing ? 'Printing' : paused ? 'Paused' : 'Operational', flags: { printing, paused } },
+        });
       }
       if (at === 'POST /api/files/local') {
         const f = await uploaded(req);
@@ -84,7 +89,10 @@ export async function startHttpSim(kind: 'octoprint' | 'moonraker' | 'prusalink'
       if (at === 'GET /api/v1/storage') return send({ storage_list: [{ path: 'usb', read_only: false, available: true }] });
       if (at === 'GET /api/v1/job') return m.state === 'idle' ? send() : send(job);
       if (at === 'GET /api/v1/status') {
-        return send({ printer: { state, temp_nozzle: 200, target_nozzle: 200, temp_bed: m.bed, target_bed: 0 }, ...(m.state === 'idle' || m.state === 'stopped' ? {} : { job }) });
+        return send({
+          printer: { state, temp_nozzle: 200, target_nozzle: 200, temp_bed: m.bed, target_bed: 0 },
+          ...(m.state === 'idle' || m.state === 'stopped' ? {} : { job }),
+        });
       }
       if (url.pathname.startsWith('/api/v1/files/usb/')) {
         const name = decodeURIComponent(url.pathname.slice('/api/v1/files/usb/'.length));
@@ -92,15 +100,22 @@ export async function startHttpSim(kind: 'octoprint' | 'moonraker' | 'prusalink'
         else m.start(name, files.get(name) ?? '');
         return send();
       }
-      if (at === 'PUT /api/v1/job/7/pause') return m.pause(), send();
-      if (at === 'PUT /api/v1/job/7/resume') return m.resume(), send();
-      if (at === 'DELETE /api/v1/job/7') return m.stop(), send();
+      if (at === 'PUT /api/v1/job/7/pause') return (m.pause(), send());
+      if (at === 'PUT /api/v1/job/7/resume') return (m.resume(), send());
+      if (at === 'DELETE /api/v1/job/7') return (m.stop(), send());
     } else {
       if (at === 'GET /server/info') return send({ result: { klippy_connected: true, klippy_state: 'ready' } });
       if (at === 'GET /printer/objects/query') {
         const state = { idle: 'standby', printing: 'printing', paused: 'paused', finished: 'complete', stopped: 'cancelled' }[m.state];
         return send({
-          result: { status: { print_stats: { filename: m.file, state, print_duration: 60 }, display_status: { progress: m.progress / 100 }, extruder: { temperature: 200, target: 200 }, heater_bed: { temperature: m.bed, target: 0 } } },
+          result: {
+            status: {
+              print_stats: { filename: m.file, state, print_duration: 60 },
+              display_status: { progress: m.progress / 100 },
+              extruder: { temperature: 200, target: 200 },
+              heater_bed: { temperature: m.bed, target: 0 },
+            },
+          },
         });
       }
       if (at === 'POST /server/files/upload') {
@@ -113,9 +128,9 @@ export async function startHttpSim(kind: 'octoprint' | 'moonraker' | 'prusalink'
         m.start(name, files.get(name) ?? '');
         return send({ result: 'ok' });
       }
-      if (at === 'POST /printer/print/pause') return m.pause(), send({ result: 'ok' });
-      if (at === 'POST /printer/print/resume') return m.resume(), send({ result: 'ok' });
-      if (at === 'POST /printer/print/cancel') return m.stop(), send({ result: 'ok' });
+      if (at === 'POST /printer/print/pause') return (m.pause(), send({ result: 'ok' }));
+      if (at === 'POST /printer/print/resume') return (m.resume(), send({ result: 'ok' }));
+      if (at === 'POST /printer/print/cancel') return (m.stop(), send({ result: 'ok' }));
       if (at === 'POST /printer/gcode/script') {
         m.gcodeLines((JSON.parse((await readBody(req)).toString()) as { script: string }).script.split('\n'));
         return send({ result: 'ok' });

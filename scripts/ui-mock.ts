@@ -2,11 +2,10 @@
 import zlib from 'node:zlib';
 
 declare const Bun: {
-  serve(options: {
+  serve(options: { port: number; idleTimeout?: number; fetch(req: Request): Response | Promise<Response> }): {
     port: number;
-    idleTimeout?: number;
-    fetch(req: Request): Response | Promise<Response>;
-  }): { port: number; stop(closeActiveConnections?: boolean): void };
+    stop(closeActiveConnections?: boolean): void;
+  };
 };
 
 function crc32(buf: Uint8Array): number {
@@ -47,12 +46,7 @@ function makePng(w: number, h: number, rgb: [number, number, number], stripe: [n
   dv.setUint32(4, h);
   ihdr[8] = 8;
   ihdr[9] = 2;
-  const chunks = [
-    sig,
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', zlib.deflateSync(raw)),
-    pngChunk('IEND', new Uint8Array(0)),
-  ];
+  const chunks = [sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', zlib.deflateSync(raw)), pngChunk('IEND', new Uint8Array(0))];
   const total = chunks.reduce((n, c) => n + c.length, 0);
   const out = new Uint8Array(total);
   let off = 0;
@@ -93,9 +87,7 @@ export function startUiMock() {
       start(controller) {
         const push = () => {
           try {
-            controller.enqueue(
-              enc.encode(`--frame\r\nContent-Type: image/png\r\nContent-Length: ${livePng.length}\r\n\r\n`),
-            );
+            controller.enqueue(enc.encode(`--frame\r\nContent-Type: image/png\r\nContent-Length: ${livePng.length}\r\n\r\n`));
             controller.enqueue(livePng);
             controller.enqueue(enc.encode('\r\n'));
           } catch {
@@ -145,7 +137,14 @@ export function startUiMock() {
         return Response.json({
           temperature: { tool0: { actual: 210, target: 210 }, bed: { actual: 60, target: 60 } },
           state: {
-            text: mock.octo.state === 'error' ? 'Error' : mock.octo.state === 'printing' ? 'Printing' : mock.octo.state === 'paused' ? 'Paused' : 'Operational',
+            text:
+              mock.octo.state === 'error'
+                ? 'Error'
+                : mock.octo.state === 'printing'
+                  ? 'Printing'
+                  : mock.octo.state === 'paused'
+                    ? 'Paused'
+                    : 'Operational',
             flags: {
               printing: mock.octo.state === 'printing',
               paused: mock.octo.state === 'paused',
@@ -251,13 +250,25 @@ export function startUiMock() {
             status_printer: { ok: true, message: '' },
           },
           job: printing
-            ? { id: 7, progress: mock.prusa.progress, time_printing: 600, time_remaining: 900, file: { name: mock.prusa.file, display_name: mock.prusa.file } }
+            ? {
+                id: 7,
+                progress: mock.prusa.progress,
+                time_printing: 600,
+                time_remaining: 900,
+                file: { name: mock.prusa.file, display_name: mock.prusa.file },
+              }
             : {},
         });
       }
       if (p === '/api/v1/job' && req.method === 'GET') {
         if (mock.prusa.state === 'IDLE') return new Response(null, { status: 204 });
-        return Response.json({ id: 7, progress: mock.prusa.progress, time_printing: 600, time_remaining: 900, file: { name: mock.prusa.file } });
+        return Response.json({
+          id: 7,
+          progress: mock.prusa.progress,
+          time_printing: 600,
+          time_remaining: 900,
+          file: { name: mock.prusa.file },
+        });
       }
       if (p === '/api/v1/storage') {
         return Response.json({ storage_list: [{ path: 'usb', read_only: false, available: true }] });

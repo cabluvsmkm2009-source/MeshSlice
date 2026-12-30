@@ -34,7 +34,9 @@ export class ErrorBoundary extends Component<Props, { error: string | null }> {
       <div className={`part-failed ${whole ? 'whole' : ''}`} role="alert">
         <strong>{name} stopped working.</strong>
         <p className="muted small">
-          {whole ? 'Your models are still in memory. Save the project first, then try again.' : 'The rest of the window still works, and your models are safe.'}
+          {whole
+            ? 'Your models are still in memory. Save the project first, then try again.'
+            : 'The rest of the window still works, and your models are safe.'}
         </p>
         <p className="muted small">Error: {this.state.error}</p>
         <div className="print-actions">

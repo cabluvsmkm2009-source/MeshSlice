@@ -11,7 +11,7 @@ import {
   sampleSculptGrid,
 } from '../src/core/sculpt';
 import { useStore, worldManifold } from '../src/renderer/store';
-import { activeSculptGrid } from '../src/renderer/store-tools';
+import { activeSculptGrid } from '../src/renderer/store-sculpt';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 
 beforeAll(async () => {
@@ -125,9 +125,7 @@ describe('sculpt brushes', () => {
 
   test('grab drags the surface along the drag vector and keeps the solid closed', () => {
     const grid = sculptGridFromManifold(cube(), 2);
-    expect(
-      applyBrushDab(grid, { brush: 'grab', ...top, radius: 10, strength: 0.7, delta: [8, 0, 4] }),
-    ).toBe(true);
+    expect(applyBrushDab(grid, { brush: 'grab', ...top, radius: 10, strength: 0.7, delta: [8, 0, 4] })).toBe(true);
     const m = sculptManifoldFromGrid(grid);
     expect(m.status()).toBe('NoError');
     const bb = m.boundingBox();

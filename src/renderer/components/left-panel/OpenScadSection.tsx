@@ -28,12 +28,7 @@ export function OpenScadSection() {
       </div>
       <label className="field col">
         <span className="field-label">Program path</span>
-        <input
-          type="text"
-          value={openScadPath}
-          placeholder="/path/to/openscad"
-          onChange={(e) => setOpenScadPath(e.target.value)}
-        />
+        <input type="text" value={openScadPath} placeholder="/path/to/openscad" onChange={(e) => setOpenScadPath(e.target.value)} />
       </label>
       <button
         className="btn wide"
@@ -63,23 +58,12 @@ export function OpenScadSection() {
       </p>
       <label className="field col">
         <span className="field-label">Parameters</span>
-        <input
-          type="text"
-          value={openScadParams}
-          placeholder="size=30; holes=4"
-          onChange={(e) => setOpenScadParams(e.target.value)}
-        />
+        <input type="text" value={openScadParams} placeholder="size=30; holes=4" onChange={(e) => setOpenScadParams(e.target.value)} />
       </label>
       <p className="muted small">
-        Optional name=value pairs for the .scad file, separated by ; (one per line also works). They are passed to
-        OpenSCAD with -D.
+        Optional name=value pairs for the .scad file, separated by ; (one per line also works). They are passed to OpenSCAD with -D.
       </p>
-      <button
-        className="btn wide"
-        disabled={busy}
-        onClick={() => void openScad()}
-        title="Pick a .scad file and render it with OpenSCAD"
-      >
+      <button className="btn wide" disabled={busy} onClick={() => void openScad()} title="Pick a .scad file and render it with OpenSCAD">
         Render .scad file…
       </button>
       <p className="muted small">Import also reads .scad files. The rendered mesh lands in the middle of the plate.</p>

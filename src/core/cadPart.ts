@@ -24,6 +24,7 @@ export type BasePlane = 'XY' | 'XZ' | 'YZ';
 /** Where a sketch lies: on a main plane moved along its normal, or on a flat face of the part. */
 export type PlaneRef = { base: BasePlane; offset: number } | { on: FaceRef };
 
+export type PartAxis = 'X' | 'Y' | 'Z';
 export type SolidMode = 'add' | 'cut' | 'intersect';
 export type HoleHead = 'plain' | 'counterbore' | 'countersink';
 
@@ -54,6 +55,33 @@ export type CadFeature = { id: string; off?: boolean } & (
   | { kind: 'round'; edges: EdgeRef[]; size: number }
   | { kind: 'bevel'; edges: EdgeRef[]; size: number }
   | { kind: 'shell'; open: FaceRef[]; wall: number }
+  /** A screw thread cut into a round face: into the outside of a rod or the inside of a hole. */
+  | { kind: 'thread'; face: FaceRef; pitch: number; depth: number; left: boolean }
+  /** Do an earlier step again at other places: in a row along an axis, or around it. */
+  | {
+      kind: 'pattern';
+      /** Id of the step that is repeated. */
+      source: string;
+      how: 'row' | 'circle';
+      axis: PartAxis;
+      /** How many there are, with the first one. */
+      count: number;
+      /** Row: mm from one to the next. */
+      spacing: number;
+      /** Circle: degrees from the first to the last, or 360 for all the way round. */
+      angle: number;
+      /** Circle: a point on the axis, in part coordinates. */
+      center: Vec3;
+    }
+  /** Join another CAD part to this one, cut it out, or keep the overlap. */
+  | {
+      kind: 'combine';
+      mode: SolidMode;
+      name: string;
+      features: CadFeature[];
+      /** Place of the other part in this one: 16 numbers, column by column. */
+      matrix: number[];
+    }
   /** A solid from a STEP file, kept as exact OpenCascade BREP text. */
   | { kind: 'import'; brep: string; source: string }
 );
@@ -79,6 +107,8 @@ export interface PartFace extends FaceRef {
   type: string;
   /** Set on flat faces only. */
   frame?: Frame3;
+  /** Set on round (cylinder) faces only. */
+  radius?: number;
 }
 export interface PartEdge extends EdgeRef {
   /** Points along the edge in part coordinates. */
@@ -186,6 +216,9 @@ export function featureLabel(f: CadFeature): string {
   if (f.kind === 'import') return `From ${f.source}`;
   if (f.kind === 'round' || f.kind === 'bevel') return `${f.kind === 'round' ? 'Round' : 'Bevel'} ${round(f.size)} mm`;
   if (f.kind === 'shell') return `Shell ${round(f.wall)} mm`;
+  if (f.kind === 'thread') return `Thread, ${round(f.pitch)} mm pitch`;
+  if (f.kind === 'pattern') return `${f.how === 'row' ? 'Row' : 'Circle'} of ${f.count}`;
+  if (f.kind === 'combine') return `${{ add: 'Join', cut: 'Cut out', intersect: 'Keep overlap with' }[f.mode]} ${f.name}`;
   if (f.kind === 'hole') return `${f.points.length > 1 ? `${f.points.length} holes` : 'Hole'} ⌀${round(f.diameter)}`;
   const word = { add: '', cut: 'Cut: ', intersect: 'Keep overlap: ' }[f.mode];
   const op = f.op;
@@ -196,8 +229,7 @@ export function featureLabel(f: CadFeature): string {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x));
-const isPick = (v: unknown): v is Record<string, unknown> =>
-  isObj(v) && Number.isInteger(v.i) && Number.isInteger(v.n) && nums(v.at, 3);
+const isPick = (v: unknown): v is Record<string, unknown> => isObj(v) && Number.isInteger(v.i) && Number.isInteger(v.n) && nums(v.at, 3);
 const isFace = (v: unknown) => isPick(v) && typeof v.face === 'string';
 const isEdge = (v: unknown) => isPick(v) && typeof v.a === 'string' && typeof v.b === 'string';
 const allNums = (o: Record<string, unknown>, keys: string[]) => keys.every((k) => Number.isFinite(o[k]));
@@ -228,12 +260,20 @@ export function isSketch(v: unknown): v is Sketch {
             : e.kind === 'spline' && Array.isArray(e.points) && e.points.length > 1 && e.points.every((p) => typeof p === 'string')),
     ) &&
     v.constraints.every(
-      (c) => isObj(c) && text(c, ['id', 'kind']) && (text(c, ['entity']) || text(c, ['a', 'b'])) && (!('value' in c) || Number.isFinite(c.value)),
+      (c) =>
+        isObj(c) &&
+        text(c, ['id', 'kind']) &&
+        (text(c, ['entity']) || text(c, ['a', 'b'])) &&
+        (!('value' in c) || Number.isFinite(c.value)),
     )
   );
 }
 
-function isFeature(v: unknown): v is CadFeature {
+/** Parts can hold other parts, up to this many levels. */
+const MAX_LEVELS = 8;
+export const MAX_COPIES = 200;
+
+function isFeature(v: unknown, level = 0): v is CadFeature {
   if (!isObj(v) || typeof v.id !== 'string') return false;
   switch (v.kind) {
     case 'solid':
@@ -257,6 +297,29 @@ function isFeature(v: unknown): v is CadFeature {
       return Array.isArray(v.edges) && v.edges.every(isEdge) && Number.isFinite(v.size);
     case 'shell':
       return Array.isArray(v.open) && v.open.every(isFace) && Number.isFinite(v.wall);
+    case 'thread':
+      return isFace(v.face) && allNums(v, ['pitch', 'depth']);
+    case 'pattern':
+      return (
+        typeof v.source === 'string' &&
+        ['row', 'circle'].includes(v.how as string) &&
+        ['X', 'Y', 'Z'].includes(v.axis as string) &&
+        Number.isInteger(v.count) &&
+        (v.count as number) >= 2 &&
+        (v.count as number) <= MAX_COPIES &&
+        allNums(v, ['spacing', 'angle']) &&
+        nums(v.center, 3)
+      );
+    case 'combine':
+      return (
+        level < MAX_LEVELS &&
+        ['add', 'cut', 'intersect'].includes(v.mode as string) &&
+        typeof v.name === 'string' &&
+        nums(v.matrix, 16) &&
+        Array.isArray(v.features) &&
+        v.features.length > 0 &&
+        v.features.every((f) => isFeature(f, level + 1))
+      );
     case 'import':
       return typeof v.brep === 'string' && typeof v.source === 'string';
     default:
@@ -271,7 +334,7 @@ function isFeature(v: unknown): v is CadFeature {
 export function readCadPart(raw: unknown): CadPart | null {
   if (!isObj(raw)) return null;
   if (Array.isArray(raw.features)) {
-    if (!raw.features.length || !raw.features.every(isFeature) || !nums(raw.origin, 3)) return null;
+    if (!raw.features.length || !raw.features.every((f) => isFeature(f)) || !nums(raw.origin, 3)) return null;
     return { features: raw.features, origin: raw.origin as Vec3 };
   }
   if (!isSketch(raw.sketch) || !isCadOp(raw.op)) return null;

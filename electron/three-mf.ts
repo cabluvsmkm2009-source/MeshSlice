@@ -60,13 +60,30 @@ const PATTERN: Record<InfillPattern, string> = {
 };
 
 /** Settings that differ from the plate settings, as option key -> text value for the given engine. */
-export function objectOverride(engine: ExternalEngine, obj: Partial<ObjectSettings> | undefined, plate: PrintSettings): Record<string, string> {
+export function objectOverride(
+  engine: ExternalEngine,
+  obj: Partial<ObjectSettings> | undefined,
+  plate: PrintSettings,
+): Record<string, string> {
   const out: Record<string, string> = {};
   if (!obj) return out;
   const base = objectSettingsFrom(plate);
-  const keys = engine === 'orca'
-    ? { perimeters: 'wall_loops', topLayers: 'top_shell_layers', bottomLayers: 'bottom_shell_layers', infillDensity: 'sparse_infill_density', infillPattern: 'sparse_infill_pattern' }
-    : { perimeters: 'perimeters', topLayers: 'top_solid_layers', bottomLayers: 'bottom_solid_layers', infillDensity: 'fill_density', infillPattern: 'fill_pattern' };
+  const keys =
+    engine === 'orca'
+      ? {
+          perimeters: 'wall_loops',
+          topLayers: 'top_shell_layers',
+          bottomLayers: 'bottom_shell_layers',
+          infillDensity: 'sparse_infill_density',
+          infillPattern: 'sparse_infill_pattern',
+        }
+      : {
+          perimeters: 'perimeters',
+          topLayers: 'top_solid_layers',
+          bottomLayers: 'bottom_solid_layers',
+          infillDensity: 'fill_density',
+          infillPattern: 'fill_pattern',
+        };
   for (const field of ['perimeters', 'topLayers', 'bottomLayers'] as const) {
     const v = obj[field];
     if (v !== undefined && Math.round(v) !== Math.round(base[field])) out[keys[field]] = String(Math.round(v));
@@ -88,7 +105,10 @@ export function plateColors(objects: MfObject[]): string[] {
 /** True when the plate needs a 3MF to carry settings, blockers or colors to the external slicer. */
 export function needsPlate3mf(objects: MfObject[], blockers: MeshBytes[], settings: PrintSettings): boolean {
   if (blockers.length > 0) return true;
-  if (objects.some((o) => o.seamPaint?.length || o.fuzzyPaint?.length || o.parts?.length || o.heightRanges?.length || o.layerProfile?.length)) return true;
+  if (
+    objects.some((o) => o.seamPaint?.length || o.fuzzyPaint?.length || o.parts?.length || o.heightRanges?.length || o.layerProfile?.length)
+  )
+    return true;
   if (planColors(objects).colors.length > 1) return true;
   // Support paint only reaches the external slicer in a 3MF plate file.
   if (objects.some((o) => o.supportPaint?.some((g) => g.positions.length >= 9))) return true;
@@ -290,7 +310,12 @@ function addTriangles(
   const plain = extraOf('');
   for (let t = 0; t < index.length / 3; t++) {
     const extra = painted ? extraOf(triangleKey(triangleAt(mesh, t))) : plain;
-    M.ascii('     <triangle v1="').count(index[t * 3]).ascii('" v2="').count(index[t * 3 + 1]).ascii('" v3="').count(index[t * 3 + 2]);
+    M.ascii('     <triangle v1="')
+      .count(index[t * 3])
+      .ascii('" v2="')
+      .count(index[t * 3 + 1])
+      .ascii('" v3="')
+      .count(index[t * 3 + 2]);
     M.ascii(`"${extra}/>\n`);
   }
   M.line('    </triangles>');
@@ -324,7 +349,9 @@ function prusaFiles(input: MfInput): { model: Buffer; config: string } {
   const materialId = objects.length + 1;
   const M = new GrowingText();
   M.line('<?xml version="1.0" encoding="UTF-8"?>');
-  M.line('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">');
+  M.line(
+    '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">',
+  );
   M.line(' <metadata name="Application">MeshSlice</metadata>');
   M.line(' <resources>');
   for (const line of materialsXml(colorPlan, materialId, '  ')) M.line(line);
@@ -368,7 +395,7 @@ function prusaFiles(input: MfInput): { model: Buffer; config: string } {
   M.line(' </build>');
   M.line('</model>');
   config.push('</config>');
-  return { model: M.done(), config: config.join('\n') + '\n' };
+  return { model: M.done(), config: `${config.join('\n')}\n` };
 }
 
 /** OrcaSlicer 3MF: each part is its own mesh object; placed objects use components; parts carry the subtype. */
@@ -414,7 +441,9 @@ function orcaFiles(input: MfInput): { model: Buffer; config: string; ranges: str
 
   const M = new GrowingText();
   M.line('<?xml version="1.0" encoding="UTF-8"?>');
-  M.line('<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">');
+  M.line(
+    '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">',
+  );
   M.line(' <metadata name="Application">MeshSlice</metadata>');
   M.line(' <resources>');
   for (const line of materialsXml(colorPlan, materialId, '  ')) M.line(line);
@@ -506,22 +535,26 @@ function orcaFiles(input: MfInput): { model: Buffer; config: string; ranges: str
   });
   return {
     model: M.done(),
-    config: C.join('\n') + '\n',
+    config: `${C.join('\n')}\n`,
     ranges: R.length ? ['<?xml version="1.0" encoding="utf-8"?>', '<objects>', ...R, '</objects>', ''].join('\n') : '',
-    layers: layerLines.length ? layerLines.join('\n') + '\n' : '',
+    layers: layerLines.length ? `${layerLines.join('\n')}\n` : '',
   };
 }
 
 /** Build the 3MF file bytes for the plate. A fast file is larger; use it when a slicer reads it once. */
 export function buildPlate3mf(input: MfInput, fast = false): Buffer {
-  const files: { model: Buffer; config: string; ranges?: string; layers?: string } = input.engine === 'orca' ? orcaFiles(input) : prusaFiles(input);
+  const files: { model: Buffer; config: string; ranges?: string; layers?: string } =
+    input.engine === 'orca' ? orcaFiles(input) : prusaFiles(input);
   const configPath = input.engine === 'orca' ? 'Metadata/model_settings.config' : 'Metadata/Slic3r_PE_model.config';
-  return buildZip([
-    { name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
-    { name: '_rels/.rels', data: Buffer.from(rels, 'utf8') },
-    { name: '3D/3dmodel.model', data: files.model },
-    { name: configPath, data: Buffer.from(files.config, 'utf8') },
-    ...(files.ranges ? [{ name: 'Metadata/layer_config_ranges.xml', data: Buffer.from(files.ranges, 'utf8') }] : []),
-    ...(files.layers ? [{ name: 'Metadata/layer_heights_profile.txt', data: Buffer.from(files.layers, 'utf8') }] : []),
-  ], fast);
+  return buildZip(
+    [
+      { name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
+      { name: '_rels/.rels', data: Buffer.from(rels, 'utf8') },
+      { name: '3D/3dmodel.model', data: files.model },
+      { name: configPath, data: Buffer.from(files.config, 'utf8') },
+      ...(files.ranges ? [{ name: 'Metadata/layer_config_ranges.xml', data: Buffer.from(files.ranges, 'utf8') }] : []),
+      ...(files.layers ? [{ name: 'Metadata/layer_heights_profile.txt', data: Buffer.from(files.layers, 'utf8') }] : []),
+    ],
+    fast,
+  );
 }

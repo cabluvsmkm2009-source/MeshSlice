@@ -42,12 +42,20 @@ function sample(name: string): ManifoldT {
   return info.manifold.translate([110, 110, 0]);
 }
 
-interface Seg { ax: number; ay: number; bx: number; by: number; type: string }
+interface Seg {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  type: string;
+}
 
 /** Printed lines of each layer, read back from the G-code. */
 function printedLayers(gcode: string): Seg[][] {
   const layers: Seg[][] = [];
-  let x = 0, y = 0, type = '';
+  let x = 0,
+    y = 0,
+    type = '';
   for (const line of gcode.split('\n')) {
     if (line.startsWith(';LAYER:')) layers.push([]);
     else if (line.startsWith(';TYPE:')) type = line.slice(6);
@@ -103,7 +111,10 @@ function openShare(m: ManifoldT, s: PrintSettings, gcode: string): { open: numbe
       }
       return grid;
     };
-    return { full: cover(full.toPolygons() as [number, number][][]), core: cover(full.offset(-0.3, 'Miter', 2).toPolygons() as [number, number][][]) };
+    return {
+      full: cover(full.toPolygons() as [number, number][][]),
+      core: cover(full.offset(-0.3, 'Miter', 2).toPolygons() as [number, number][][]),
+    };
   });
   let points = 0;
   let open = 0;
@@ -164,13 +175,19 @@ describe('solid skin on every top and bottom surface', () => {
 
   test('a modifier inside a block does not count as an open surface', () => {
     const block = box(100, 100, 0, 20, 20, 12);
-    const mod = obj(box(105, 105, 4, 10, 10, 4), { id: 'm', modifier: true, settings: { infillDensity: 60, topLayers: 0, bottomLayers: 0 } });
+    const mod = obj(box(105, 105, 4, 10, 10, 4), {
+      id: 'm',
+      modifier: true,
+      settings: { infillDensity: 60, topLayers: 0, bottomLayers: 0 },
+    });
     const solid = solidLayers(slice([obj(block), mod], S).gcode);
     expect(solid).toEqual(solid.map((_, li) => li < 3 || li >= 56));
   });
 
   test('a painted ledge prints its solid skin in the painted color', () => {
-    const paint = [{ color: '#ff0000', positions: new Float32Array([110, 100, 4, 120, 100, 4, 120, 120, 4, 110, 100, 4, 120, 120, 4, 110, 120, 4]) }];
+    const paint = [
+      { color: '#ff0000', positions: new Float32Array([110, 100, 4, 120, 100, 4, 120, 120, 4, 110, 100, 4, 120, 120, 4, 110, 120, 4]) },
+    ];
     const { gcode } = slice([obj(stepped(), { color: '#ffffff', paint })], S);
     const top = gcode.split(';LAYER:19\n')[1].split(';LAYER:')[0];
     expect(top).toContain('T1');

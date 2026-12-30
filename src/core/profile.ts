@@ -19,15 +19,18 @@ const NO_SETTINGS =
 
 /** JSON text with all current settings; Import profile reads it back. */
 export function exportSettingsText(settings: PrintSettings): string {
-  return JSON.stringify(
-    { format: SETTINGS_FILE_FORMAT, version: 1, savedAt: new Date().toISOString(), settings },
-    null,
-    2,
-  );
+  return JSON.stringify({ format: SETTINGS_FILE_FORMAT, version: 1, savedAt: new Date().toISOString(), settings }, null, 2);
 }
 
 /** Printer fields that an OrcaSlicer filament profile can replace with a filament_ field. */
-export const ORCA_FILAMENT_OVERRIDES = ['retraction_length', 'retraction_speed', 'z_hop', 'retraction_minimum_travel', 'wipe', 'wipe_distance'];
+export const ORCA_FILAMENT_OVERRIDES = [
+  'retraction_length',
+  'retraction_speed',
+  'z_hop',
+  'retraction_minimum_travel',
+  'wipe',
+  'wipe_distance',
+];
 
 type Out = Record<string, unknown>;
 
@@ -152,13 +155,7 @@ function mapSettings(map: Map<string, unknown>): Partial<PrintSettings> {
   setNum(
     out,
     'bedTemp',
-    pick(map, [
-      'first_layer_bed_temperature',
-      'bed_temperature',
-      'hot_plate_temp_initial_layer',
-      'hot_plate_temp',
-      'textured_plate_temp',
-    ]),
+    pick(map, ['first_layer_bed_temperature', 'bed_temperature', 'hot_plate_temp_initial_layer', 'hot_plate_temp', 'textured_plate_temp']),
     0,
     200,
     true,

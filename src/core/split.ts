@@ -71,8 +71,10 @@ function pointInPolys(polys: Poly[], x: number, y: number): boolean {
   let inside = false;
   for (const poly of polys) {
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const xi = poly[i][0], yi = poly[i][1];
-      const xj = poly[j][0], yj = poly[j][1];
+      const xi = poly[i][0],
+        yi = poly[i][1];
+      const xj = poly[j][0],
+        yj = poly[j][1];
       if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
     }
   }
@@ -84,9 +86,12 @@ function distToBoundary(polys: Poly[], x: number, y: number): number {
   let best = Infinity;
   for (const poly of polys) {
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const ax = poly[j][0], ay = poly[j][1];
-      const bx = poly[i][0], by = poly[i][1];
-      const dx = bx - ax, dy = by - ay;
+      const ax = poly[j][0],
+        ay = poly[j][1];
+      const bx = poly[i][0],
+        by = poly[i][1];
+      const dx = bx - ax,
+        dy = by - ay;
       const len2 = dx * dx + dy * dy;
       let t = len2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
       t = Math.max(0, Math.min(1, t));
@@ -102,7 +107,10 @@ function distToBoundary(polys: Poly[], x: number, y: number): number {
  * Points stay `margin` away from every outline so the pin or tab stays in the material.
  */
 function jointPoints(polys: Poly[], rect: { u0: number; u1: number; v0: number; v1: number }, spacing: number, margin: number): Pt[] {
-  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  let minU = Infinity,
+    minV = Infinity,
+    maxU = -Infinity,
+    maxV = -Infinity;
   for (const poly of polys) {
     for (const p of poly) {
       if (p[0] < minU) minU = p[0];
@@ -175,7 +183,12 @@ function smartCuts(solid: Manifold, axis: Axis, from: number, size: number, n: n
   const step = size / steps;
   // Sections just beside each place show if the outline changes suddenly there.
   const area = (polys: Poly[]) =>
-    Math.abs(polys.reduce((sum, p) => sum + p.reduce((s, a, i) => s + (a[0] * p[(i + 1) % p.length][1] - a[1] * p[(i + 1) % p.length][0]) / 2, 0), 0));
+    Math.abs(
+      polys.reduce(
+        (sum, p) => sum + p.reduce((s, a, i) => s + (a[0] * p[(i + 1) % p.length][1] - a[1] * p[(i + 1) % p.length][0]) / 2, 0),
+        0,
+      ),
+    );
   const sections = Array.from({ length: steps }, (_, i) => {
     const polys = sectionAt(solid, axis, from + (i + 0.5) * step);
     return { count: polys.length, area: area(polys) };
@@ -190,7 +203,8 @@ function smartCuts(solid: Manifold, axis: Axis, from: number, size: number, n: n
     const face = Math.min(a.area, b.area);
     // Largest sudden change close to this place.
     let jump = 0;
-    for (let j = Math.max(1, i - close); j <= Math.min(steps - 1, i + close); j++) jump = Math.max(jump, Math.abs(sections[j].area - sections[j - 1].area) / largest);
+    for (let j = Math.max(1, i - close); j <= Math.min(steps - 1, i + close); j++)
+      jump = Math.max(jump, Math.abs(sections[j].area - sections[j - 1].area) / largest);
     return (
       Math.max(0, a.count - 1, b.count - 1) +
       Math.max(0, jump - 0.3) * 3 +
@@ -271,7 +285,7 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   const { Manifold } = getKernel();
   const margin = Math.max(0, opts.margin ?? 2);
   const joint: JointStyle = opts.joint ?? 'none';
-  if (joint === 'dovetail') throw new Error('Dovetail joints work with the Plane cut tool. Pick another joint for Fit to bed.');
+  if (joint === 'dovetail') throw new Error('Dovetail joints work with the Plane cut tool. Pick another joint for Cut to fit bed.');
   const gap = Math.max(0, Math.min(5, Number.isFinite(opts.gap) ? (opts.gap as number) : 0.25));
   const jointSize = Math.max(1, Math.min(50, Number.isFinite(opts.jointSize) ? (opts.jointSize as number) : 6));
   const cutPosition = Math.max(0.2, Math.min(0.8, Number.isFinite(opts.cutPosition) ? (opts.cutPosition as number) : 0.5));
@@ -535,7 +549,6 @@ export function splitToFitBed(solid: Manifold, opts: BedSplitOptions): BedSplitR
   return { pieces, cuts: [cuts[0].length, cuts[1].length, cuts[2].length], joints, fits: false, size };
 }
 
-
 // ---------------------------------------------------------------------------
 // Plane cut with connectors, on any angled or planar cut.
 // ---------------------------------------------------------------------------
@@ -570,12 +583,7 @@ function unit(v: Vec3): Vec3 {
  * Cut a solid with any plane and add matching connectors to both halves.
  * The cut keeps the + side and the - side in the same frame as the input (plane: n . p = offset).
  */
-export function splitPlaneWithJoints(
-  solid: Manifold,
-  normalIn: Vec3,
-  offset: number,
-  opts: PlaneCutOptions = {},
-): PlaneCutResult {
+export function splitPlaneWithJoints(solid: Manifold, normalIn: Vec3, offset: number, opts: PlaneCutOptions = {}): PlaneCutResult {
   const { Manifold, CrossSection } = getKernel();
   const n = unit(normalIn);
   const joint: JointStyle = opts.joint ?? 'none';
@@ -594,18 +602,25 @@ export function splitPlaneWithJoints(
   const v: Vec3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
   // Matrix local -> world (column-major) with the plane origin at offset * n.
   const toWorldM: Mat4 = [
-    u[0], u[1], u[2], 0,
-    v[0], v[1], v[2], 0,
-    n[0], n[1], n[2], 0,
-    n[0] * offset, n[1] * offset, n[2] * offset, 1,
+    u[0],
+    u[1],
+    u[2],
+    0,
+    v[0],
+    v[1],
+    v[2],
+    0,
+    n[0],
+    n[1],
+    n[2],
+    0,
+    n[0] * offset,
+    n[1] * offset,
+    n[2] * offset,
+    1,
   ] as unknown as Mat4;
   // Matrix world -> local (column-major).
-  const toLocalM: Mat4 = [
-    u[0], v[0], n[0], 0,
-    u[1], v[1], n[1], 0,
-    u[2], v[2], n[2], 0,
-    0, 0, -offset, 1,
-  ] as unknown as Mat4;
+  const toLocalM: Mat4 = [u[0], v[0], n[0], 0, u[1], v[1], n[1], 0, u[2], v[2], n[2], 0, 0, 0, -offset, 1] as unknown as Mat4;
   const toWorld = (m: Manifold): Manifold => m.transform(toWorldM);
 
   const local = solid.transform(toLocalM);
@@ -627,7 +642,10 @@ export function splitPlaneWithJoints(
   const tabDepthMax = (jointSize * 5) / 6;
   const tabSpacing = Math.max(16, jointSize * 4);
 
-  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+  let minU = Infinity,
+    minV = Infinity,
+    maxU = -Infinity,
+    maxV = -Infinity;
   for (const poly of polys) {
     for (const p of poly) {
       if (p[0] < minU) minU = p[0];
@@ -643,8 +661,7 @@ export function splitPlaneWithJoints(
   const dowels: Manifold[] = [];
   let joints = 0;
 
-  const cyl = (height: number, radius: number): Manifold =>
-    Manifold.cylinder(height, radius, radius, PIN_SEGMENTS, true);
+  const cyl = (height: number, radius: number): Manifold => Manifold.cylinder(height, radius, radius, PIN_SEGMENTS, true);
 
   /** Trapezoid prism extruded across local Y (dovetail profile in X/Z). */
   const dovetail = (profile: [number, number][], heightY: number): Manifold => {
@@ -688,11 +705,7 @@ export function splitPlaneWithJoints(
           ).translate([pu, pv, 0]);
         } else {
           tab = Manifold.cube([tabWidth, tabHeight, 2 * depth], true).translate([pu, pv, 0]);
-          slot = Manifold.cube([tabWidth + 2 * gap, tabHeight + 2 * gap, depth + gap + 1], true).translate([
-            pu,
-            pv,
-            (depth + gap - 1) / 2,
-          ]);
+          slot = Manifold.cube([tabWidth + 2 * gap, tabHeight + 2 * gap, depth + gap + 1], true).translate([pu, pv, (depth + gap - 1) / 2]);
         }
         const wTab = toWorld(tab);
         tab.delete();

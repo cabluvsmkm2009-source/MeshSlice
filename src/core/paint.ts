@@ -93,7 +93,7 @@ export function changePaint(
     let done = true;
     for (const k of keys) {
       const e = seen.get(k);
-      if (!e || e.count !== 1 || !e.inTarget) {
+      if (e?.count !== 1 || !e.inTarget) {
         done = false;
         break;
       }
@@ -226,7 +226,6 @@ export function coplanarFace(positions: ArrayLike<number>, face: number): Float3
   return out;
 }
 
-
 /** Paintable slicer feature masks: where the seam starts (seam) or fuzzy skin goes (fuzzy). */
 export type PaintFeature = 'seam' | 'fuzzy';
 
@@ -241,11 +240,7 @@ export const FEATURE_PAINT_COLORS: Record<PaintFeature, string> = {
  * it is either in the mask or not. Returns the new triangle list (undefined when empty) or null
  * when nothing changes.
  */
-export function changeMaskPaint(
-  current: Float32Array | undefined,
-  tris: ArrayLike<number>,
-  on: boolean,
-): Float32Array | undefined | null {
+export function changeMaskPaint(current: Float32Array | undefined, tris: ArrayLike<number>, on: boolean): Float32Array | undefined | null {
   const keys = new Set<string>();
   for (let i = 0; i + 8 < tris.length; i += 9) keys.add(triangleKey(tris, i));
   if (keys.size === 0) return null;

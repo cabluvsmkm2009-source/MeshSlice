@@ -67,7 +67,9 @@ const S: PrintSettings = {
 };
 
 function box(sx: number, sy: number, sz: number): Manifold {
-  return getKernel().Manifold.cube([sx, sy, sz], true).translate([110, 110, sz / 2]);
+  return getKernel()
+    .Manifold.cube([sx, sy, sz], true)
+    .translate([110, 110, sz / 2]);
 }
 
 const obj = (manifold: Manifold, heightRanges?: HeightRange[]) => [{ id: 'a', name: 'part', manifold, heightRanges }];
@@ -176,7 +178,19 @@ describe('variable layer height plan', () => {
     // A band or range thicker than the plate layer height is capped on load.
     const capped = deserializeProject(
       serializeProject(
-        [{ id: 'a', name: 'p', color: '#6ea8fe', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, manifold: box(10, 10, 10), heightRanges: [{ id: 'hr1', fromZ: 0, toZ: 10, layerHeight: 0.9, perimeters: 1, infillDensity: 0, infillPattern: 'grid' }] }],
+        [
+          {
+            id: 'a',
+            name: 'p',
+            color: '#6ea8fe',
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            visible: true,
+            manifold: box(10, 10, 10),
+            heightRanges: [{ id: 'hr1', fromZ: 0, toZ: 10, layerHeight: 0.9, perimeters: 1, infillDensity: 0, infillPattern: 'grid' }],
+          },
+        ],
         { ...S, variableLayerHeight: true, layerHeightBands: [{ fromZ: 0, toZ: 10, layerHeight: 0.9 }] },
       ),
     );
@@ -282,7 +296,13 @@ describe('height range modifiers', () => {
       { heightRanges: [range({ id: 'a', fromZ: 0, toZ: 10, layerHeight: 0.2 }), range({ id: 'b', fromZ: 0, toZ: 10, layerHeight: 0.3 })] },
     ]);
     expect(heightAt(5)).toBeCloseTo(0.3, 9);
-    const single = slice(obj(box(10, 10, 10), [range({ id: 'a', fromZ: 0, toZ: 10, layerHeight: 0.2 }), range({ id: 'b', fromZ: 0, toZ: 10, layerHeight: 0.3 })]), S);
+    const single = slice(
+      obj(box(10, 10, 10), [
+        range({ id: 'a', fromZ: 0, toZ: 10, layerHeight: 0.2 }),
+        range({ id: 'b', fromZ: 0, toZ: 10, layerHeight: 0.3 }),
+      ]),
+      S,
+    );
     const zs = layerZs(single.gcode);
     // Layers after the first are 0.3 mm.
     expect(zs[1] - zs[0]).toBeCloseTo(0.3, 6);
@@ -290,12 +310,33 @@ describe('height range modifiers', () => {
 
   test('height ranges are saved and loaded with the project; bad entries are dropped', () => {
     const kept: HeightRange[] = [range({})];
-    const back = deserializeProject(serializeProject([{ id: 'a', name: 'p', color: '#6ea8fe', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true, manifold: box(10, 10, 10), heightRanges: kept }], S));
+    const back = deserializeProject(
+      serializeProject(
+        [
+          {
+            id: 'a',
+            name: 'p',
+            color: '#6ea8fe',
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+            visible: true,
+            manifold: box(10, 10, 10),
+            heightRanges: kept,
+          },
+        ],
+        S,
+      ),
+    );
     expect(back.objects[0].heightRanges?.length).toBe(1);
     expect(back.objects[0].heightRanges?.[0]).toEqual(kept[0]);
-    expect(sanitizeHeightRanges([{ fromZ: 6, toZ: 4, layerHeight: 0.2, perimeters: 2, infillDensity: 0 }, 'x', { fromZ: 0, toZ: 5, layerHeight: 0.2, perimeters: 2, infillDensity: 90, infillPattern: 'lines' }])).toEqual([
-      { id: 'hr_3', fromZ: 0, toZ: 5, layerHeight: 0.2, perimeters: 2, infillDensity: 90, infillPattern: 'lines' },
-    ]);
+    expect(
+      sanitizeHeightRanges([
+        { fromZ: 6, toZ: 4, layerHeight: 0.2, perimeters: 2, infillDensity: 0 },
+        'x',
+        { fromZ: 0, toZ: 5, layerHeight: 0.2, perimeters: 2, infillDensity: 90, infillPattern: 'lines' },
+      ]),
+    ).toEqual([{ id: 'hr_3', fromZ: 0, toZ: 5, layerHeight: 0.2, perimeters: 2, infillDensity: 90, infillPattern: 'lines' }]);
     expect(sanitizeHeightRanges('nope')).toBeUndefined();
   });
 });

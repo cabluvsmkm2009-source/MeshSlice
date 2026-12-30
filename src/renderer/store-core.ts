@@ -2,19 +2,12 @@
 // Helpers that only one action group uses live in that group's module.
 import type { StateCreator } from 'zustand';
 import type { Manifold } from 'manifold-3d';
-import { type Vec3 } from '../core/types';
+import type { LoadedProject } from '../core/project';
+import type { Vec3 } from '../core/types';
 import { addRecent } from './persist';
-import {
-  plateUid,
-  type AppState,
-  type DirectFeature,
-  type PlateRecord,
-  type SceneObject,
-  type Snapshot,
-  SIM_OFF,
-} from './store-types';
+import { plateUid, type AppState, type DirectFeature, type PlateRecord, type SceneObject, type Snapshot, SIM_OFF } from './store-types';
 import { staleSlice } from './store-helpers';
-import { clearSculptSession } from './store-tools';
+import { clearSculptSession } from './store-sculpt';
 import { rectangleSketch, type Sketch } from '../core/sketch';
 import { defaultCadOperation, type CadOperation } from '../core/cad';
 import type { AssemblyJoint, Configuration } from '../core/engineering';
@@ -67,7 +60,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
   /** Place a new object near the plate centre, shifting for each existing object. */
   const placeAtCenter = (st: AppState, n: number): Vec3 => {
     const offX = ((n % 3) - 1) * Math.min(40, st.settings.bedX * 0.25);
-    const offY = (Math.floor(n / 3) % 3 - 1) * Math.min(40, st.settings.bedY * 0.25);
+    const offY = ((Math.floor(n / 3) % 3) - 1) * Math.min(40, st.settings.bedY * 0.25);
     return [st.settings.bedX / 2 + offX, st.settings.bedY / 2 + offY, 0];
   };
 
@@ -165,9 +158,9 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
   /** Put a loaded project into the store and reset undo, tools and slice output. */
   const applyLoaded = (
     loaded: {
-      objects: any[];
+      objects: LoadedProject['objects'];
       settings: AppState['settings'];
-      otherPlates: any[];
+      otherPlates: LoadedProject['otherPlates'] | AppState['otherPlates'];
       activePlate?: { id: string; name: string };
       sketch?: unknown;
       cadOp?: unknown;
@@ -211,6 +204,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       previewLayer: 0,
       ...SIM_OFF,
       gcode: null,
+      plateSlices: {},
       sliceStats: null,
       sliceSource: null,
       sliceWarnings: [],

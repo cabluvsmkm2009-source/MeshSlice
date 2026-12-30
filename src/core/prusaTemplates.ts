@@ -35,10 +35,7 @@ function eachTool(count: number, line: (tool: number) => string): string {
 
 /** Per-tool nozzle check lines from the Prusa profiles. */
 function toolNozzleChecks(count: number): string {
-  return eachTool(
-    count,
-    (t) => `{if is_extruder_used[${t}]}M862.1 T${t} P{nozzle_diameter[${t}]} ; nozzle check{endif}`,
-  );
+  return eachTool(count, (t) => `{if is_extruder_used[${t}]}M862.1 T${t} P{nozzle_diameter[${t}]} ; nozzle check{endif}`);
 }
 
 /** Heat every used tool, with the given line comment. */

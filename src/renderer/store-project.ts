@@ -1,14 +1,17 @@
 // Store actions for saving, opening and recovery.
+import { ask } from './ask';
 import type { OpenedProject } from '../shared/api';
 import { parseRecoveryText, recoveryTimeText } from '../shared/recovery';
 import { addRecent } from './persist';
-import { type AppState } from './store-types';
+import type { AppState } from './store-types';
 import { readProject } from './mesh-client';
 import { clearRecoveryCopy, currentProjectBytes } from './recovery';
 import type { StoreApi } from './store-core';
 import { ipcMessage } from './store-helpers';
 
-export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
+export function createProjectActions(
+  c: StoreApi,
+): Pick<AppState, 'saveProject' | 'openProject' | 'openProjectPath' | 'checkRecovery' | 'recoverUnsaved' | 'discardRecovery'> {
   const { set, get, applyLoaded } = c;
   /** Open project text as the current project and drop the old recovery copy. */
   const loadProject = async (res: OpenedProject): Promise<void> => {
@@ -45,7 +48,16 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
     openProject: async () => {
       try {
         const st = get();
-        if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
+        if (
+          st.dirty &&
+          !(await ask({
+            title: 'Lose the unsaved changes?',
+            text: 'Another project takes the place of this one. The changes since the last save cannot be restored.',
+            action: 'Open without saving',
+            danger: true,
+          }))
+        )
+          return;
         const res = await window.api.openProject();
         if (!res) return;
         await loadProject(res);
@@ -57,7 +69,16 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
     openProjectPath: async (filePath) => {
       try {
         const st = get();
-        if (st.dirty && !(await window.api.confirmDiscard('Open another project and lose the unsaved changes?'))) return;
+        if (
+          st.dirty &&
+          !(await ask({
+            title: 'Lose the unsaved changes?',
+            text: 'Another project takes the place of this one. The changes since the last save cannot be restored.',
+            action: 'Open without saving',
+            danger: true,
+          }))
+        )
+          return;
         const res = await window.api.openProjectPath(filePath);
         await loadProject(res);
       } catch (err) {
@@ -115,6 +136,6 @@ export function createProjectActions(c: StoreApi): Pick<AppState, 'saveProject' 
     discardRecovery: async () => {
       set({ recovery: null });
       clearRecoveryCopy();
-    }
+    },
   };
 }

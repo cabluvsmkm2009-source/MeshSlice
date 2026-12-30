@@ -2,7 +2,8 @@
 // the MeshSlice data folder, so they do not have to be installed by hand.
 // Runs in the Electron main process. No Electron import: the functions are
 // plain Node and can be tested on their own.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, type Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -306,9 +307,7 @@ async function unpack(release: SlicerRelease, archive: string, dir: string, work
       // ditto keeps signatures, links and permissions intact.
       await run('ditto', [src, path.join(dir, app)]);
     } finally {
-      await run('hdiutil', ['detach', mnt, '-quiet']).catch(() =>
-        run('hdiutil', ['detach', mnt, '-force']).catch(() => undefined),
-      );
+      await run('hdiutil', ['detach', mnt, '-quiet']).catch(() => run('hdiutil', ['detach', mnt, '-force']).catch(() => undefined));
     }
     return;
   }
@@ -328,7 +327,7 @@ async function unpack(release: SlicerRelease, archive: string, dir: string, work
 
 function run(cmd: string, args: string[], cwd?: string, timeoutMs = 10 * 60 * 1000): Promise<void> {
   return new Promise((resolve, reject) => {
-    let child;
+    let child: ChildProcessByStdio<null, Readable, Readable>;
     try {
       child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {

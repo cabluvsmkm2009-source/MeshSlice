@@ -5,15 +5,7 @@ import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { manifoldPositions } from '../src/core/stl';
 import { solidFromTriangles } from '../src/core/repair';
-import {
-  STEP_EXTENSIONS,
-  STEP_PARAMS,
-  isStepExt,
-  parseStep,
-  type StepKernel,
-  type StepPart,
-  type StepResult,
-} from '../src/core/step';
+import { STEP_EXTENSIONS, STEP_PARAMS, isStepExt, parseStep, type StepKernel, type StepPart, type StepResult } from '../src/core/step';
 import { DEFAULT_SETTINGS } from '../src/core/types';
 import { useStore, worldManifold } from '../src/renderer/store';
 import { parseStepInMain, setStepWasmPath } from '../electron/step';

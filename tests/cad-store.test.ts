@@ -8,7 +8,7 @@ import { parseStepInMain, setStepWasmPath } from '../electron/step';
 import type { FeatureOf } from '../src/core/cadPart';
 import { setKernel } from '../src/core/kernel';
 import { deserializeProject } from '../src/core/project';
-import { addSketchConstraint, emptySketch, rectangleSketch, type Pt2, type Sketch } from '../src/core/sketch';
+import { addSketchConstraint, circleSketch, emptySketch, rectangleSketch, type Pt2, type Sketch } from '../src/core/sketch';
 import { drawCircle, drawLine, setDimension, type Spot } from '../src/core/sketchEdit';
 import { DEFAULT_SETTINGS, type Vec3 } from '../src/core/types';
 import type { CadExportItem } from '../src/shared/api';
@@ -29,7 +29,21 @@ beforeAll(async () => {
 // Test files can share one store, so leave an empty plate behind.
 afterAll(() => {
   delete (globalThis as { window?: unknown }).window;
-  useStore.setState({ objects: [], selectedId: null, selectedIds: [], tool: null, directSelection: null, past: [], future: [], notice: null, cadDraft: null, cadError: null, settings: { ...DEFAULT_SETTINGS }, sketch: rectangleSketch(), dirty: false });
+  useStore.setState({
+    objects: [],
+    selectedId: null,
+    selectedIds: [],
+    tool: null,
+    directSelection: null,
+    past: [],
+    future: [],
+    notice: null,
+    cadDraft: null,
+    cadError: null,
+    settings: { ...DEFAULT_SETTINGS },
+    sketch: rectangleSketch(),
+    dirty: false,
+  });
 });
 
 const s = () => useStore.getState();
@@ -49,7 +63,10 @@ beforeEach(() => {
       },
       importCad: async (data: Uint8Array) => ({
         ok: true,
-        parts: (await readStep(data)).map((brep) => ({ brep, mesh: meshPart(buildPart([{ id: 'f1', kind: 'import', brep, source: '' }])) })),
+        parts: (await readStep(data)).map((brep) => ({
+          brep,
+          mesh: meshPart(buildPart([{ id: 'f1', kind: 'import', brep, source: '' }])),
+        })),
       }),
       exportCad: async (items: CadExportItem[]) => ({ ok: true, text: await writeStep(items) }),
       saveBinary: async (_n: string, text: string) => ((saved = text), 'part.step'),
@@ -109,7 +126,17 @@ function outline(corners: Pt2[], sizes: Record<number, number>): Sketch {
 
 async function makeBracket(): Promise<void> {
   await s().openSketch('new');
-  const sketch = outline([[0, 0], [50, 0], [50, 6], [6, 6], [6, 40], [0, 40]], { 0: 50, 1: 6, 4: 6, 5: 40 });
+  const sketch = outline(
+    [
+      [0, 0],
+      [50, 0],
+      [50, 6],
+      [6, 6],
+      [6, 40],
+      [0, 40],
+    ],
+    { 0: 50, 1: 6, 4: 6, 5: 40 },
+  );
   s().setDraft({ sketch, plane: { base: 'XZ', offset: 0 }, op: { kind: 'extrude', height: 30, twistDegrees: 0, draftAngle: 0 } });
   await s().finishSketch();
   expect(s().notice?.kind).toBe('info');
@@ -219,7 +246,10 @@ describe('CAD parts on the plate', () => {
     const draft = s().cadDraft!;
     expect(draft.backdrop.length).toBe(4);
     // Sketch zero is the part zero, so the leg spans x 6 to 50 and y -30 to 0.
-    s().setDraft({ sketch: drawCircle(draft.step.sketch, { at: [30, -15] }, [35, -15]), op: { kind: 'extrude', height: 2, twistDegrees: 0, draftAngle: 0 } });
+    s().setDraft({
+      sketch: drawCircle(draft.step.sketch, { at: [30, -15] }, [35, -15]),
+      op: { kind: 'extrude', height: 2, twistDegrees: 0, draftAngle: 0 },
+    });
     const before = part().manifold.volume();
     await s().finishSketch();
     expect(before - part().manifold.volume()).toBeCloseTo(Math.PI * 25 * 2, 0);
@@ -247,6 +277,84 @@ describe('CAD parts on the plate', () => {
     expect(cadIsCurrent(part())).toBe(true);
     expect(part().manifold.volume()).toBeCloseTo(good, 3);
   });
+
+  /** A round rod as a new CAD part, on the middle of the plate. */
+  async function makeRod(radius: number, height: number): Promise<void> {
+    await s().openSketch('new');
+    s().setDraft({ sketch: circleSketch(radius), op: { kind: 'extrude', height, twistDegrees: 0, draftAngle: 0 } });
+    await s().finishSketch();
+  }
+
+  test('a rod gets a thread from the picked round face', async () => {
+    await makeRod(5, 20);
+    const b = world();
+    const mid = (b.min[1] + b.max[1]) / 2;
+    click([(b.min[0] + b.max[0]) / 2, mid, b.max[2]], false);
+    await s().addCadStep({ kind: 'thread', pitch: 1.5, depth: 0.9, left: false });
+    expect(s().notice?.text).toContain('round side');
+    click([b.max[0], mid, 10], false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(s().directSelection).toMatchObject({ kind: 'round', radius: 5 });
+    const before = part().manifold.volume();
+    await s().addCadStep({ kind: 'thread', pitch: 1.5, depth: 0.9, left: false });
+    expect(part().cad!.features.map((f) => f.kind)).toEqual(['solid', 'thread']);
+    expect(part().manifold.volume()).toBeLessThan(before * 0.9);
+    expect(part().manifold.genus()).toBe(0);
+  }, 30_000);
+
+  test('a hole repeats, and the pattern can be changed and survives a project file', async () => {
+    await makeBracket();
+    const b = world();
+    click([b.min[0] + 15, b.min[1] + 15, 6], false);
+    await s().addCadStep({ kind: 'hole', diameter: 4, depth: 5, through: true, head: 'plain', headDiameter: 9, headDepth: 2 });
+    const source = part().cad!.features[1].id;
+    await s().addCadStep({ kind: 'pattern', source, how: 'row', axis: 'X', count: 3, spacing: 10, angle: 360 });
+    expect(part().manifold.genus()).toBe(3);
+    await s().changeCadStep(part().cad!.features[2].id, { count: 2 });
+    expect(part().manifold.genus()).toBe(2);
+    const [loaded] = deserializeProject((await currentProjectBytes(s())) as string).objects;
+    expect(cadIsCurrent(loaded as never)).toBe(true);
+    expect((loaded as { cad: { features: unknown[] } }).cad.features[2]).toMatchObject({ kind: 'pattern', count: 2, source });
+  });
+
+  test('another part joins this one where it stands, and undo brings it back', async () => {
+    await makeRod(4, 30);
+    const pin = part().id;
+    await makeBracket();
+    const b = world();
+    // Turned and moved: the pin lies along Y through the upright leg of the bracket.
+    s().updateTransform(part().id, { rotation: [0, 0, 90] });
+    const box = world();
+    const centre = [(box.min[0] + box.max[0]) / 2, box.min[1] + 3];
+    const pinAt = s().objects.find((o) => o.id === pin)!;
+    s().updateTransform(pin, { position: [centre[0], centre[1], pinAt.position[2] + 25] });
+    const target = part().id;
+    const volume = part().manifold.volume();
+    const reach = world().max[2];
+    expect(b.max[2]).toBeCloseTo(reach, 3);
+
+    await s().addCadStep({ kind: 'combine', mode: 'add', otherId: pin, keep: false });
+    expect(s().notice?.kind).toBe('info');
+    expect(s().objects.map((o) => o.id)).toEqual([target]);
+    expect(world().max[2]).toBeCloseTo(55, 2);
+    expect(part().manifold.volume()).toBeGreaterThan(volume);
+    const [loaded] = deserializeProject((await currentProjectBytes(s())) as string).objects;
+    expect(cadIsCurrent(loaded as never)).toBe(true);
+
+    s().undo();
+    expect(s().objects).toHaveLength(2);
+    s().select(target);
+    await s().addCadStep({ kind: 'combine', mode: 'cut', otherId: pin, keep: true });
+    expect(s().objects).toHaveLength(2);
+    expect(part().manifold.volume()).toBeLessThan(volume);
+
+    // A part that is stretched in one direction has no exact place in another part.
+    s().undo();
+    s().updateTransform(pin, { scale: [1, 2, 1] });
+    await s().addCadStep({ kind: 'combine', mode: 'add', otherId: pin, keep: false });
+    expect(s().notice?.text).toContain('stretched');
+    expect(s().objects).toHaveLength(2);
+  }, 30_000);
 
   test('STEP parts come in as CAD parts, keep names and take new steps', async () => {
     const data = new Uint8Array(fs.readFileSync('tests/fixtures/step-assembly.stp'));

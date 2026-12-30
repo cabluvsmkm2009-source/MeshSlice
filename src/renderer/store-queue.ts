@@ -17,10 +17,7 @@ let dispatching = false;
 /** The look at the jobs that were sent before the app ended. No job starts by itself before it is done. */
 let sentChecked: Promise<void> | null = null;
 
-type QueueTargetState = Pick<
-  AppState,
-  'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear' | 'clearing'
->;
+type QueueTargetState = Pick<AppState, 'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear' | 'clearing'>;
 
 /** Printer that Start now would use for a job, or the reason why it cannot start. */
 export function queueStartTarget(
@@ -55,8 +52,7 @@ export function queueStartTarget(
   const clear = new Set(confirmedBedIds(st.bedClear, Date.now()));
   // Prefer a confirmed bed, then any idle printer, then a printer with no status yet.
   const unknown = free.filter((p) => !st.printerStatuses[p.id]);
-  const printer =
-    idle.find((p) => clear.has(p.id)) ?? idle[0] ?? unknown.find((p) => p.id === st.activePrinterId) ?? unknown[0];
+  const printer = idle.find((p) => clear.has(p.id)) ?? idle[0] ?? unknown.find((p) => p.id === st.activePrinterId) ?? unknown[0];
   if (!printer) {
     return { printer: null, error: 'No idle printer is available. Check the printer status or pick another printer.' };
   }
@@ -267,7 +263,7 @@ export function createQueueActions(
       const printer = st.printers.find((p) => p.id === printerId);
       if (!printer) return;
       const status = st.printerStatuses[printerId];
-      if (!status || status.state !== 'idle' || status.busy || busyPrinterIds(st.printHistory, st.printers).includes(printerId)) {
+      if (status?.state !== 'idle' || status.busy || busyPrinterIds(st.printHistory, st.printers).includes(printerId)) {
         set({ notice: { kind: 'error', text: `${printer.name} is not idle. Confirm the bed after the print has ended.` } });
         return;
       }

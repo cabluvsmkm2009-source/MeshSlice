@@ -45,18 +45,21 @@ const dims = (m: ReturnType<typeof buildCalibration>) => {
 };
 
 const contourBoxes = (m: ReturnType<typeof buildCalibration>, z: number) =>
-  m.slice(z).toPolygons().map((poly) => {
-    const xs = poly.map((p) => p[0]);
-    const ys = poly.map((p) => p[1]);
-    return {
-      x0: Math.min(...xs),
-      x1: Math.max(...xs),
-      y0: Math.min(...ys),
-      y1: Math.max(...ys),
-      cx: xs.reduce((a, b) => a + b, 0) / xs.length,
-      cy: ys.reduce((a, b) => a + b, 0) / ys.length,
-    };
-  });
+  m
+    .slice(z)
+    .toPolygons()
+    .map((poly) => {
+      const xs = poly.map((p) => p[0]);
+      const ys = poly.map((p) => p[1]);
+      return {
+        x0: Math.min(...xs),
+        x1: Math.max(...xs),
+        y0: Math.min(...ys),
+        y1: Math.max(...ys),
+        cx: xs.reduce((a, b) => a + b, 0) / xs.length,
+        cy: ys.reduce((a, b) => a + b, 0) / ys.length,
+      };
+    });
 
 describe('calibration test list', () => {
   test('every test builds one solid that sits on Z = 0 and fits a 120 mm bed', () => {
@@ -202,7 +205,7 @@ describe('first-layer pads', () => {
     expect(w).toBeCloseTo(90, 3);
     expect(d).toBeCloseTo(90, 3);
     expect(h).toBeCloseTo(0.2, 4);
-    expect(solid.volume()).toBeCloseTo(5 * 20 *20 * 0.2, 2);
+    expect(solid.volume()).toBeCloseTo(5 * 20 * 20 * 0.2, 2);
 
     // One cut through the pads; nothing above them.
     const pads = contourBoxes(solid, 0.1);

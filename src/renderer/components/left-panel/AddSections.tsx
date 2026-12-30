@@ -50,12 +50,7 @@ export function PartsSection({ active }: { active: boolean }) {
         </span>
       </label>
       <p className="muted small">{partDef?.description}</p>
-      <button
-        className="btn wide"
-        disabled={toolActive}
-        onClick={() => addPart(partId)}
-        title="Add the part to the current plate"
-      >
+      <button className="btn wide" disabled={toolActive} onClick={() => addPart(partId)} title="Add the part to the current plate">
         Add part
       </button>
     </section>
@@ -87,9 +82,7 @@ export function CalibrationSection({ active }: { active: boolean }) {
         </span>
       </label>
       <p className="muted small">{calDef?.description}</p>
-      {calDef?.recommended && (
-        <p className="muted small">Guided settings for this test are applied when you add it.</p>
-      )}
+      {calDef?.recommended && <p className="muted small">Guided settings for this test are applied when you add it.</p>}
       <button
         className="btn wide"
         disabled={toolActive}
@@ -131,13 +124,7 @@ export function TextSection({ active }: { active: boolean }) {
       </div>
       <label className="field col">
         <span className="field-label">Text</span>
-        <input
-          type="text"
-          value={textValue}
-          maxLength={120}
-          placeholder="Hello"
-          onChange={(e) => setTextValue(e.target.value)}
-        />
+        <input type="text" value={textValue} maxLength={120} placeholder="Hello" onChange={(e) => setTextValue(e.target.value)} />
       </label>
       <NumField label="Height (mm)" value={textHeight} min={2} max={100} step={1} onChange={setTextHeight} />
       <NumField label="Depth (mm)" value={textDepth} min={0.2} max={50} step={0.5} onChange={setTextDepth} />
@@ -155,12 +142,7 @@ export function TextSection({ active }: { active: boolean }) {
         </span>
       </label>
       <div className="btn-row">
-        <button
-          className="btn"
-          disabled={toolActive}
-          onClick={() => void addFont()}
-          title="Add a TTF, OTF or WOFF font file"
-        >
+        <button className="btn" disabled={toolActive} onClick={() => void addFont()} title="Add a TTF, OTF or WOFF font file">
           Add font…
         </button>
         {textFontId !== 'block' && (
@@ -193,9 +175,8 @@ export function TextSection({ active }: { active: boolean }) {
         </button>
       </div>
       <p className="muted small">
-        The built-in block font has A–Z, 0–9 and common symbols. Added fonts (TTF, OTF or WOFF; not TTC or WOFF2) print in
-        their own style, with upper and lower case. Height is the height of a capital letter. Emboss puts the text on the top of
-        the selected model.
+        The built-in block font has A–Z, 0–9 and common symbols. Added fonts (TTF, OTF or WOFF; not TTC or WOFF2) print in their own style,
+        with upper and lower case. Height is the height of a capital letter. Emboss puts the text on the top of the selected model.
       </p>
     </section>
   );
@@ -250,9 +231,8 @@ export function SvgSection({ active }: { active: boolean }) {
         Import SVG…
       </button>
       <p className="muted small">
-        Pick a vector logo file (.svg). Its filled shapes become one solid. Holes in the logo stay open. Lines (strokes),
-        text and pictures in the file are not extruded. Import in the Shape section also reads .svg files, 50 mm wide and
-        3 mm thick.
+        Pick a vector logo file (.svg). Its filled shapes become one solid. Holes in the logo stay open. Lines (strokes), text and pictures
+        in the file are not extruded. Import in the Shape section also reads .svg files, 50 mm wide and 3 mm thick.
       </p>
     </section>
   );

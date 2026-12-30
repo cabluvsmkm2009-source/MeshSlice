@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import path from 'node:path';
-import Module, { type Manifold } from 'manifold-3d';
+import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { DEFAULT_SETTINGS, type PrintSettings } from '../src/core/types';
 import { sanitizeSettings } from '../src/core/project';
@@ -133,8 +133,18 @@ describe('resin slicing', () => {
     const grid = maskGrid(10, 10, 1);
     const bits = new Uint8Array(grid.stride * grid.height);
     // Outer 8x8 square with a 4x4 hole, in world mm.
-    const outer: [number, number][] = [[1, 1], [9, 1], [9, 9], [1, 9]];
-    const hole: [number, number][] = [[3, 3], [7, 3], [7, 7], [3, 7]];
+    const outer: [number, number][] = [
+      [1, 1],
+      [9, 1],
+      [9, 9],
+      [1, 9],
+    ];
+    const hole: [number, number][] = [
+      [3, 3],
+      [7, 3],
+      [7, 7],
+      [3, 7],
+    ];
     rasterizeToMask([outer, hole], grid, bits);
     const n = whiteCount(bits);
     expect(n).toBe(64 - 16);

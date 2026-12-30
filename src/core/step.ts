@@ -59,7 +59,11 @@ function meshNames(root: StepNode | undefined, meshes: StepMesh[], fileName: str
     for (const child of node.children ?? []) walk(child);
   };
   if (root) walk(root);
-  const stem = fileName.replace(/^.*[\\/]/, '').replace(/\.(step|stp)$/i, '').trim() || 'Part';
+  const stem =
+    fileName
+      .replace(/^.*[\\/]/, '')
+      .replace(/\.(step|stp)$/i, '')
+      .trim() || 'Part';
   const used = new Map<string, number>();
   return meshes.map((mesh, i) => {
     const meshName = typeof mesh.name === 'string' ? mesh.name.trim() : '';
@@ -80,7 +84,7 @@ export function parseStep(data: Uint8Array, fileName: string, kernel: StepKernel
   } catch {
     throw new Error('The STEP file is not valid: the CAD reader could not read it.');
   }
-  if (!result || !result.success) throw new Error('The STEP file is not valid: the CAD reader could not read it.');
+  if (!result?.success) throw new Error('The STEP file is not valid: the CAD reader could not read it.');
   const meshes = result.meshes ?? [];
   const names = meshNames(result.root, meshes, fileName);
   const parts: StepPart[] = [];

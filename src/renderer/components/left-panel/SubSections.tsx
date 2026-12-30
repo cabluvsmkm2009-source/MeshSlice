@@ -48,11 +48,7 @@ export function ObjectSettingsSection({ active }: { active: boolean }) {
       </p>
       <label className="field check">
         <span className="field-label">Custom for this object</span>
-        <input
-          type="checkbox"
-          checked={!!selected.settings}
-          onChange={(e) => toggleObjectCustom(selected.id, e.target.checked)}
-        />
+        <input type="checkbox" checked={!!selected.settings} onChange={(e) => toggleObjectCustom(selected.id, e.target.checked)} />
       </label>
       {selected.settings ? (
         <>
@@ -90,9 +86,7 @@ export function ObjectSettingsSection({ active }: { active: boolean }) {
             <span className="field-input">
               <select
                 value={selected.settings.infillPattern}
-                onChange={(e) =>
-                  patchObjectSettings(selected.id, { infillPattern: e.target.value as InfillPattern })
-                }
+                onChange={(e) => patchObjectSettings(selected.id, { infillPattern: e.target.value as InfillPattern })}
               >
                 {INFILL_PATTERNS.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -105,9 +99,7 @@ export function ObjectSettingsSection({ active }: { active: boolean }) {
           <p className="muted small">These settings apply to this object with all engines.</p>
         </>
       ) : (
-        <p className="muted small">
-          This object uses the plate settings. Turn this on to give it its own walls, solid layers and infill.
-        </p>
+        <p className="muted small">This object uses the plate settings. Turn this on to give it its own walls, solid layers and infill.</p>
       )}
     </section>
   );
@@ -131,11 +123,7 @@ export function HeightRangesSection({ active }: { active: boolean }) {
         <div className="tool-settings" key={r.id}>
           <div className="tool-settings-head">
             <span className="tool-settings-title">Modifier {i + 1}</span>
-            <button
-              className="btn small"
-              onClick={() => removeHeightRange(selected.id, r.id)}
-              title="Remove this height range modifier"
-            >
+            <button className="btn small" onClick={() => removeHeightRange(selected.id, r.id)} title="Remove this height range modifier">
               Remove
             </button>
           </div>
@@ -186,9 +174,7 @@ export function HeightRangesSection({ active }: { active: boolean }) {
             <span className="field-input">
               <select
                 value={r.infillPattern}
-                onChange={(e) =>
-                  patchHeightRange(selected.id, r.id, { infillPattern: e.target.value as InfillPattern })
-                }
+                onChange={(e) => patchHeightRange(selected.id, r.id, { infillPattern: e.target.value as InfillPattern })}
               >
                 {INFILL_PATTERNS.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -208,8 +194,8 @@ export function HeightRangesSection({ active }: { active: boolean }) {
         Add height range modifier
       </button>
       <p className="muted small">
-        A modifier changes the layer height, walls and infill of this object between two heights above the bed. The
-        rest of the object keeps its settings. Built-in engine and OrcaSlicer.
+        A modifier changes the layer height, walls and infill of this object between two heights above the bed. The rest of the object keeps
+        its settings. Built-in engine and OrcaSlicer.
       </p>
     </section>
   );

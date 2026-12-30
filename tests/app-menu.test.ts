@@ -24,9 +24,9 @@ describe('title bar Help menu', () => {
       const help = template.find((m) => m.label === 'Help');
       expect(help).toBeDefined();
       const items = submenuOf(help!);
-      expect(items.map((i) => i.label)).toEqual(['About MeshSlice Studio', 'Check for Updates…']);
+      expect(items.map((i) => i.label)).toEqual(['Keyboard Shortcuts', 'About MeshSlice Studio', 'Check for Updates…']);
       for (const item of items) (item.click as () => void)();
-      expect(actions).toEqual(['about', 'check-updates']);
+      expect(actions).toEqual(['shortcuts', 'about', 'check-updates']);
 
       // The app menu on macOS also shows About MeshSlice.
       const appMenu = template.find((m) => m.label === 'MeshSlice Studio');
@@ -59,12 +59,20 @@ describe('title bar File menu', () => {
       expect(labels).toEqual(
         isMac
           ? ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export']
-          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'quit'],
+          : ['Import model…', 'Open project…', 'Open G-code…', 'Save project…', 'Export', 'Preferences…', 'quit'],
       );
       const exp = items.find((i) => i.label === 'Export');
       expect(exp).toBeDefined();
       const exportItems = submenuOf(exp!);
-      expect(exportItems.map((i) => i.label)).toEqual(['STL', '3MF', 'OBJ', 'STEP (B-rep)', 'Selected as files…', 'G-code']);
+      expect(exportItems.map((i) => i.label)).toEqual([
+        'STL',
+        '3MF',
+        'OBJ',
+        'STEP (B-rep)',
+        'Selected as files…',
+        'G-code',
+        'G-code of all plates…',
+      ]);
       (items.find((i) => i.label === 'Import model…')!.click as () => void)();
       (items.find((i) => i.label === 'Open project…')!.click as () => void)();
       (items.find((i) => i.label === 'Open G-code…')!.click as () => void)();
@@ -81,6 +89,7 @@ describe('title bar File menu', () => {
         'export-step',
         'export-selected',
         'export-gcode',
+        'export-all-plates',
       ]);
     });
   }

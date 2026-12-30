@@ -42,7 +42,7 @@ export function OrcaProfilePicker() {
       <input
         type="search"
         className="printer-search"
-        placeholder={machine ? 'Change printer…' : 'Find your printer, for example ender 3 v2'}
+        placeholder={machine ? 'Change printer…' : 'Find your printer, like ender 3'}
         aria-label="Find OrcaSlicer printer"
         value={query}
         onFocus={() => void loadPrinters()}
@@ -72,8 +72,18 @@ export function OrcaProfilePicker() {
       )}
       {machine && options && (
         <>
-          <Select label="Quality" value={process} options={toOptions(withCurrent(options.processes, process))} onChange={(v) => void pickProcess(v)} />
-          <Select label="Filament" value={filament} options={toOptions(withCurrent(options.filaments, filament))} onChange={(v) => void pickFilament(v)} />
+          <Select
+            label="Quality"
+            value={process}
+            options={toOptions(withCurrent(options.processes, process))}
+            onChange={(v) => void pickProcess(v)}
+          />
+          <Select
+            label="Filament"
+            value={filament}
+            options={toOptions(withCurrent(options.filaments, filament))}
+            onChange={(v) => void pickFilament(v)}
+          />
         </>
       )}
       {loading && <p className="muted small">Loading OrcaSlicer profiles…</p>}

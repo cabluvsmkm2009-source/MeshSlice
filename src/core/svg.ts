@@ -520,9 +520,7 @@ function collectShapes(svgText: string): RawShape[] {
       if (!hidden && fill !== 'none' && fill !== 'transparent') {
         try {
           const local = shapeContours(tag, attrs);
-          const contours = local
-            .map((c) => c.map((p) => applyMat(m, p)))
-            .filter((c) => c.length >= 3);
+          const contours = local.map((c) => c.map((p) => applyMat(m, p))).filter((c) => c.length >= 3);
           if (contours.length) shapes.push({ contours, fillRule });
         } catch {
           // A broken shape is skipped; the rest of the logo still loads.

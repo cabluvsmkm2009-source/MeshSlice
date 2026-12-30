@@ -48,8 +48,7 @@ export async function migratePrinterSecrets(
         printers: pagePrinters,
         migrated: false,
         needsScrub: false,
-        error:
-          'The operating system keychain is not available. Old printer tokens were kept in page storage and were not removed.',
+        error: 'The operating system keychain is not available. Old printer tokens were kept in page storage and were not removed.',
       };
     }
     const combined: PrinterSecrets = {
@@ -64,12 +63,10 @@ export async function migratePrinterSecrets(
         printers: pagePrinters,
         migrated: false,
         needsScrub: false,
-        error: `The printer token was not saved in the operating system keychain: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        error: `The printer token was not saved in the operating system keychain: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
-    if (!res || !res.ok) {
+    if (!res?.ok) {
       return {
         printers: pagePrinters,
         migrated: false,

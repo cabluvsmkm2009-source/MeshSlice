@@ -5,9 +5,30 @@ import type { AppState } from './store-types';
 export const SENDING_CUT = 'MeshSlice Studio closed while it was sending this file. Check the printer before you start the job again.';
 
 const KEYS = [
-  'settings', 'printerPreset', 'materialPreset', 'userPrinterPresets', 'userMaterialPresets', 'recentPrinterPresets', 'recentProjects',
-  'printers', 'activePrinterId', 'userFonts', 'textFontId', 'filamentPricePerKg', 'printHistory', 'printQueue', 'spools', 'autoDispatch',
-  'openScadPath', 'openScadParams', 'updateFeedUrl', 'updateAutoCheck', 'setupSeen',
+  'settings',
+  'printerPreset',
+  'materialPreset',
+  'userPrinterPresets',
+  'userMaterialPresets',
+  'recentPrinterPresets',
+  'recentProjects',
+  'printers',
+  'activePrinterId',
+  'userFonts',
+  'textFontId',
+  'filamentPricePerKg',
+  'printHistory',
+  'printQueue',
+  'spools',
+  'autoDispatch',
+  'openScadPath',
+  'openScadParams',
+  'updateFeedUrl',
+  'updateAutoCheck',
+  'setupSeen',
+  'theme',
+  'gizmoSpeed',
+  'care',
 ] as const satisfies readonly (keyof StoredState)[];
 
 export function storedPart(s: AppState): StoredState {

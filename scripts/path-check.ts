@@ -57,7 +57,7 @@ async function startApp(userData: string): Promise<void> {
     throw new Error('The app window did not finish loading.');
   }
   await cdp.send('Runtime.enable');
-  await evaluate(`window.confirm = () => true`);
+  await evaluate(`window.__store.subscribe((s) => s.question && setTimeout(() => s.question.answer(true), 0)); true`);
 }
 
 /** End the app without any warning, as a crash or a power cut does. */
@@ -78,10 +78,35 @@ async function killApp(): Promise<void> {
 /** A closed box as STL text, optionally with triangles left out or cut short. */
 function boxStl(size: [number, number, number], skip: number[] = []): string {
   const [x, y, z] = size;
-  const v = [[0, 0, 0], [x, 0, 0], [x, y, 0], [0, y, 0], [0, 0, z], [x, 0, z], [x, y, z], [0, y, z]];
-  const f = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const v = [
+    [0, 0, 0],
+    [x, 0, 0],
+    [x, y, 0],
+    [0, y, 0],
+    [0, 0, z],
+    [x, 0, z],
+    [x, y, z],
+    [0, y, z],
+  ];
+  const f = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [4, 5, 6],
+    [4, 6, 7],
+    [0, 1, 5],
+    [0, 5, 4],
+    [1, 2, 6],
+    [1, 6, 5],
+    [2, 3, 7],
+    [2, 7, 6],
+    [3, 0, 4],
+    [3, 4, 7],
+  ];
   const tri = (t: number[]) => `facet normal 0 0 0\nouter loop\n${t.map((i) => `vertex ${v[i].join(' ')}`).join('\n')}\nendloop\nendfacet`;
-  return `solid box\n${f.filter((_, i) => !skip.includes(i)).map(tri).join('\n')}\nendsolid box\n`;
+  return `solid box\n${f
+    .filter((_, i) => !skip.includes(i))
+    .map(tri)
+    .join('\n')}\nendsolid box\n`;
 }
 const importText = (name: string, text: string) =>
   store<{ objects: number; notice: string }>(`
@@ -123,17 +148,34 @@ async function enqueue(id: Id, plate: string): Promise<{ gcode: number; notice: 
 
 async function setUpOrca(): Promise<void> {
   const offered = await poll(
-    () => evaluate<string>(`[...document.querySelectorAll('[aria-label="Set up slicing"] button')].map((b) => b.textContent.trim()).find((t) => t.startsWith('Download OrcaSlicer')) ?? ''`),
+    () =>
+      evaluate<string>(
+        `[...document.querySelectorAll('[aria-label="Set up slicing"] button')].map((b) => b.textContent.trim()).find((t) => t.startsWith('Download OrcaSlicer')) ?? ''`,
+      ),
     15_000,
   );
-  check(!!offered, 'the setup window offers the OrcaSlicer download', await evaluate(`document.querySelector('[aria-label="Set up slicing"]')?.innerText ?? 'no window'`));
+  check(
+    !!offered,
+    'the setup window offers the OrcaSlicer download',
+    await evaluate(`document.querySelector('[aria-label="Set up slicing"]')?.innerText ?? 'no window'`),
+  );
   if (!offered) return;
   const from = Date.now();
-  await evaluate(`[...document.querySelectorAll('[aria-label="Set up slicing"] button')].find((b) => b.textContent.trim().startsWith('Download OrcaSlicer')).click()`);
-  const end = await poll(() => store<{ path: string; notice: string } | false>(`return st.busy ? false : { path: st.settings.externalPath, notice: st.notice ? st.notice.text : '' }`), 15 * 60_000);
+  await evaluate(
+    `[...document.querySelectorAll('[aria-label="Set up slicing"] button')].find((b) => b.textContent.trim().startsWith('Download OrcaSlicer')).click()`,
+  );
+  const end = await poll(
+    () =>
+      store<{ path: string; notice: string } | false>(
+        `return st.busy ? false : { path: st.settings.externalPath, notice: st.notice ? st.notice.text : '' }`,
+      ),
+    15 * 60_000,
+  );
   check(!!end?.path, 'OrcaSlicer downloads and unpacks from the setup window', end?.notice ?? 'too slow');
   console.log(`      ${Math.round((Date.now() - from) / 1000)} s, ${end?.path ?? ''}`);
-  await evaluate(`[...document.querySelectorAll('[aria-label="Set up slicing"] button')].find((b) => b.textContent.trim().startsWith('Use OrcaSlicer')).click()`);
+  await evaluate(
+    `[...document.querySelectorAll('[aria-label="Set up slicing"] button')].find((b) => b.textContent.trim().startsWith('Use OrcaSlicer')).click()`,
+  );
 }
 
 // ---- Checks ----
@@ -191,9 +233,13 @@ async function checkPath(): Promise<void> {
     machines[id] = new SimMachine(MODELS[id]);
     sims[id] = await startHttpSim(KIND[id], machines[id]);
   }
-  await store(`window.__store.setState({ spools: [{ id: 'spool1', name: 'Test PLA', material: 'PLA', color: '#ffffff', totalGrams: 1000, remainingGrams: 1000 }] })`);
+  await store(
+    `window.__store.setState({ spools: [{ id: 'spool1', name: 'Test PLA', material: 'PLA', color: '#ffffff', totalGrams: 1000, remainingGrams: 1000 }] })`,
+  );
   for (const id of IDS) {
-    await store(`st.savePrinter(${JSON.stringify({ id, name: id, kind: KIND[id], url: sims[id].url, apiKey: 'test', model: MODELS[id], ...(id === 'octo' ? { spoolId: 'spool1' } : {}) })})`);
+    await store(
+      `st.savePrinter(${JSON.stringify({ id, name: id, kind: KIND[id], url: sims[id].url, apiKey: 'test', model: MODELS[id], ...(id === 'octo' ? { spoolId: 'spool1' } : {}) })})`,
+    );
   }
   const statuses = () => store<Record<string, { state: string; progress: number }>>(`return st.printerStatuses`);
   const idle = await until(async () => {
@@ -212,9 +258,16 @@ async function checkPath(): Promise<void> {
   }
   await store(`st.setAutoDispatch(true)`);
   await refresh();
-  check(IDS.every((id) => machines[id].prints.length === 0), 'nothing starts before the beds are confirmed');
+  check(
+    IDS.every((id) => machines[id].prints.length === 0),
+    'nothing starts before the beds are confirmed',
+  );
   for (const id of IDS) await store(`st.setBedClear('${id}', true)`);
-  check(await until(() => IDS.every((id) => machines[id].prints.length === 1)), 'each job starts on the right printer', IDS.map((id) => machines[id].prints));
+  check(
+    await until(() => IDS.every((id) => machines[id].prints.length === 1)),
+    'each job starts on the right printer',
+    IDS.map((id) => machines[id].prints),
+  );
 
   machines.octo.advance(40);
   machines.moon.advance(40);
@@ -228,7 +281,10 @@ async function checkPath(): Promise<void> {
   check(machines.prusa.state === 'paused', 'pause reaches the printer', machines.prusa.state);
   await store(`await st.printerAction('cancel')`);
   check(machines.prusa.state === 'stopped', 'stop reaches the printer', machines.prusa.state);
-  check(await until(async () => (await history()).some((j) => j.printerId === 'prusa' && j.state === 'cancelled')), 'the stopped print is in the history');
+  check(
+    await until(async () => (await history()).some((j) => j.printerId === 'prusa' && j.state === 'cancelled')),
+    'the stopped print is in the history',
+  );
 }
 
 async function checkFaults(userData: string): Promise<void> {
@@ -236,10 +292,17 @@ async function checkFaults(userData: string): Promise<void> {
   sims.moon.offline(true);
   // The first refresh can join a status check that began before the connection was lost.
   check(await until(async () => (await notice()).includes('Lost connection to moon')), 'a lost printer is reported', await notice());
-  check((await history()).some((j) => j.printerId === 'moon' && j.state === 'printing'), 'its print stays open');
+  check(
+    (await history()).some((j) => j.printerId === 'moon' && j.state === 'printing'),
+    'its print stays open',
+  );
   machines.moon.advance(100); // The printer goes on alone and finishes.
   sims.moon.offline(false);
-  check(await until(async () => (await history()).some((j) => j.printerId === 'moon' && j.state === 'completed')), 'the finished print is noticed when the printer is back', await history());
+  check(
+    await until(async () => (await history()).some((j) => j.printerId === 'moon' && j.state === 'completed')),
+    'the finished print is noticed when the printer is back',
+    await history(),
+  );
 
   console.log('\nCut upload');
   machines.moon.clearByHand();
@@ -264,14 +327,25 @@ async function checkFaults(userData: string): Promise<void> {
   await startApp(userData);
   const jobs = await history();
   check((await queue()).length === queued.length, 'the queue is still there', { before: queued.length, after: (await queue()).length });
-  check(jobs.some((j) => j.printerId === 'octo' && j.state === 'printing'), 'the running print is still open, not marked as stopped', jobs);
-  check(!!(await poll(() => evaluate<boolean>(`!!document.querySelector('[aria-label="Recover unsaved work"]')`), 5000)), 'the unsaved plate is offered again');
+  check(
+    jobs.some((j) => j.printerId === 'octo' && j.state === 'printing'),
+    'the running print is still open, not marked as stopped',
+    jobs,
+  );
+  check(
+    !!(await poll(() => evaluate<boolean>(`!!document.querySelector('[aria-label="Recover unsaved work"]')`), 5000)),
+    'the unsaved plate is offered again',
+  );
   await store(`await st.recoverUnsaved()`);
   check((await store<number>(`return st.objects.length`)) === 1, 'the plate comes back');
   await refresh();
   const total = IDS.map((id) => machines[id].prints.length).join();
   machines.octo.advance(100);
-  check(await until(async () => (await history()).some((j) => j.printerId === 'octo' && j.state === 'completed')), 'the print is finished in the history', await history());
+  check(
+    await until(async () => (await history()).some((j) => j.printerId === 'octo' && j.state === 'completed')),
+    'the print is finished in the history',
+    await history(),
+  );
   check((await grams()) < before, 'its filament is taken off the spool', { before, after: await grams() });
   await refresh();
   check(IDS.map((id) => machines[id].prints.length).join() === total, 'no queued job starts on a bed nobody confirmed after the crash');
@@ -335,10 +409,23 @@ async function checkFullDisk(tmp: string): Promise<void> {
     }
     await filler.close().catch(() => undefined);
     // Read the message at once: the warning about the recovery copy can replace it a moment later.
-    const said = await store<string>(`await st.enqueueCurrent(''); const n = window.__store.getState().notice; return n ? n.kind + ': ' + n.text : ''`);
-    check((await queue()).length === 0 && said.startsWith('error:') && /full|space/i.test(said), 'a job that cannot be saved is refused with the reason', said);
-    const refused = await writeFileSafe(project, 'x'.repeat(1024 * 1024)).then(() => '', (err: Error) => err.message);
-    check(/disk is full/.test(refused) && (await fs.readFile(project, 'utf8')) === 'the earlier project', 'saving a project leaves the earlier file whole', refused);
+    const said = await store<string>(
+      `await st.enqueueCurrent(''); const n = window.__store.getState().notice; return n ? n.kind + ': ' + n.text : ''`,
+    );
+    check(
+      (await queue()).length === 0 && said.startsWith('error:') && /full|space/i.test(said),
+      'a job that cannot be saved is refused with the reason',
+      said,
+    );
+    const refused = await writeFileSafe(project, 'x'.repeat(1024 * 1024)).then(
+      () => '',
+      (err: Error) => err.message,
+    );
+    check(
+      /disk is full/.test(refused) && (await fs.readFile(project, 'utf8')) === 'the earlier project',
+      'saving a project leaves the earlier file whole',
+      refused,
+    );
     await store(`st.addShape('cylinder')`);
     const warned = await poll(async () => /recovery copy/i.test(await notice()), 15_000);
     check(!!warned, 'the app says that the recovery copy cannot be written', await notice());
@@ -359,7 +446,12 @@ try {
   buildFirst(root);
   const userData = path.join(tmp, 'data');
   await startApp(userData);
-  if (!(await fs.stat(path.join(userData, 'Local Storage')).then(() => true, () => false))) {
+  if (
+    !(await fs.stat(path.join(userData, 'Local Storage')).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     throw new Error('The app did not use the temporary data folder.');
   }
   await checkPath();

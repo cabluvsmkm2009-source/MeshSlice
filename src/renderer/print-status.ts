@@ -2,11 +2,7 @@
 import type { PrinterConfig, PrinterStatus, TrayStatus } from '../shared/api';
 
 /** Build the tray/top-bar summary from the active printer and its last status. */
-export function trayStatusOf(
-  printer: PrinterConfig | undefined,
-  status: PrinterStatus | null,
-  watching: boolean,
-): TrayStatus {
+export function trayStatusOf(printer: PrinterConfig | undefined, status: PrinterStatus | null, watching: boolean): TrayStatus {
   if (!printer) return { printerName: '', text: '', watching: false, tone: 'off' };
   const pct = Math.max(0, Math.min(100, Math.round(status?.progress ?? 0)));
   if (!status) {
@@ -42,4 +38,17 @@ export function printStatusDetail(printer: PrinterConfig | undefined, status: Pr
   }
   if (watching) parts.push('watched in the background');
   return parts.join(' · ');
+}
+
+/** The printers that print, are paused or do something else now. */
+export function busyPrinters(printers: PrinterConfig[], statuses: Record<string, PrinterStatus>): PrinterConfig[] {
+  return printers.filter((p) => {
+    const st = statuses[p.id];
+    return !!st && (st.state === 'printing' || st.state === 'paused' || (st.state !== 'offline' && !!st.busy));
+  });
+}
+
+/** PrusaLink and Bambu Lab printers take no emergency stop over the network, only Cancel. */
+export function hasEmergencyStop(printer: PrinterConfig): boolean {
+  return printer.kind === 'octoprint' || printer.kind === 'moonraker';
 }

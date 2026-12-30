@@ -2,20 +2,41 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { clearingLines, clearingProblem, stepClearing } from '../src/core/bedClearing';
 import { failureScore } from '../src/core/failureScore';
-import { evaluateFailure, FAIL_STREAK, newFailureWatch, QUIET_AFTER_RESUME_MS, resumeFailureWatch, STUCK_FRAMES, WARMUP_SAMPLES } from '../src/core/failureWatch';
+import {
+  evaluateFailure,
+  FAIL_STREAK,
+  newFailureWatch,
+  QUIET_AFTER_RESUME_MS,
+  resumeFailureWatch,
+  STUCK_FRAMES,
+  WARMUP_SAMPLES,
+} from '../src/core/failureWatch';
 import { bambuJobName, gcodeFilaments, gcodeMachine, machineProblem, stampMachine } from '../src/core/machineMatch';
 import { qrCode, qrPath } from '../src/core/qr';
 import { cleanSpools, gramsUsed, spoolProblem, takeFromSpool } from '../src/core/spools';
 import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 
 const status = (patch: Partial<PrinterStatus> = {}): PrinterStatus => ({
-  state: 'idle', stateText: '', fileName: '', progress: 100, layer: null, layers: null, nozzleTemp: 30, nozzleTarget: 0,
-  bedTemp: 60, bedTarget: 0, timeElapsed: null, timeRemaining: null, ...patch,
+  state: 'idle',
+  stateText: '',
+  fileName: '',
+  progress: 100,
+  layer: null,
+  layers: null,
+  nozzleTemp: 30,
+  nozzleTarget: 0,
+  bedTemp: 60,
+  bedTarget: 0,
+  timeElapsed: null,
+  timeRemaining: null,
+  ...patch,
 });
 
 describe('printer match', () => {
   test('the printer comes from the slicer comments or from the MeshSlice label', () => {
-    expect(gcodeMachine('; printer_model = Bambu Lab A1\n; printer_settings_id = "Bambu Lab A1 0.4 nozzle"\n')).toBe('Bambu Lab A1 0.4 nozzle');
+    expect(gcodeMachine('; printer_model = Bambu Lab A1\n; printer_settings_id = "Bambu Lab A1 0.4 nozzle"\n')).toBe(
+      'Bambu Lab A1 0.4 nozzle',
+    );
     expect(gcodeMachine('; printer_model = \n; printer_settings_id = MeshSlice\n')).toBe('');
     const stamped = stampMachine('G28', 'Ender 3\nM112');
     expect(gcodeMachine(stamped)).toBe('Ender 3 M112');
@@ -126,7 +147,7 @@ describe('failure watch', () => {
   });
 
   test('a camera that repeats one picture counts as not watching', () => {
-    let s = newFailureWatch('k');
+    const s = newFailureWatch('k');
     let r = evaluateFailure(s, 1, 'same', 0);
     for (let i = 1; i < STUCK_FRAMES; i++) r = evaluateFailure(r.state, 1, 'same', i);
     expect(r).toMatchObject({ stuck: true, failed: false });

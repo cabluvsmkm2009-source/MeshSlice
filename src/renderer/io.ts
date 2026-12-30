@@ -6,7 +6,11 @@ import { isBinaryStl, stlToPositions } from '../core/stl';
 
 function collectTriangles(root: THREE.Object3D): Float32Array {
   root.updateMatrixWorld(true);
-  const parts: { pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute; index: THREE.BufferAttribute | null; matrix: THREE.Matrix4 }[] = [];
+  const parts: {
+    pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+    index: THREE.BufferAttribute | null;
+    matrix: THREE.Matrix4;
+  }[] = [];
   let corners = 0;
   root.traverse((child) => {
     const mesh = child as THREE.Mesh;

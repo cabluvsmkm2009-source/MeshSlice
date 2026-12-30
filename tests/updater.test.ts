@@ -1,3 +1,4 @@
+import { answerQuestions } from './answer';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -277,23 +278,15 @@ describe('update download', () => {
     expect((await downloadUpdate({ url: 'file:///etc/passwd', sha256: 'a'.repeat(64) }, '0.3.0', dir)).error).toContain(
       'must start with https://',
     );
-    expect(
-      (await downloadUpdate({ url: 'http://example.com/x.exe', sha256: 'a'.repeat(64) }, '0.3.0', dir)).error,
-    ).toContain('only for localhost');
-    expect((await downloadUpdate({ url: `${base}/x`, sha256: 'nope' }, '0.3.0', dir)).error).toContain(
-      'no valid SHA-256 checksum',
+    expect((await downloadUpdate({ url: 'http://example.com/x.exe', sha256: 'a'.repeat(64) }, '0.3.0', dir)).error).toContain(
+      'only for localhost',
     );
+    expect((await downloadUpdate({ url: `${base}/x`, sha256: 'nope' }, '0.3.0', dir)).error).toContain('no valid SHA-256 checksum');
     let called = false;
-    const res = await downloadUpdate(
-      { url: 'http://127.0.0.1:1/x', sha256: 'a'.repeat(64) },
-      '0.3.0',
-      dir,
-      undefined,
-      (async () => {
-        called = true;
-        throw new Error('down');
-      }) as unknown as typeof fetch,
-    );
+    const res = await downloadUpdate({ url: 'http://127.0.0.1:1/x', sha256: 'a'.repeat(64) }, '0.3.0', dir, undefined, (async () => {
+      called = true;
+      throw new Error('down');
+    }) as unknown as typeof fetch);
     expect(called).toBe(true);
     expect(res.error).toContain('Could not start the update download');
   });
@@ -391,39 +384,42 @@ describe('install update', () => {
     expect(direct).toContain("path.join(process.env.LOCALAPPDATA || '', 'Programs', 'MeshSlice', 'MeshSlice.exe')");
   });
 
-  test.skipIf(process.platform === 'win32')('packaged macOS starts a helper that mounts the dmg, replaces the app and starts it again', () => {
-    const calls: { cmd: string; args: string[]; options: Record<string, unknown> }[] = [];
-    let quit = 0;
-    const bundle = '/Applications/MeshSlice Studio.app';
-    const res = installUpdate(dmg, {
-      updatesDir: dir,
-      packaged: true,
-      platform: 'darwin',
-      execPath: `${bundle}/Contents/MacOS/MeshSlice Studio`,
-      appBundle: bundle,
-      pid: 4343,
-      spawnImpl: fakeSpawn(calls),
-      quit: () => {
-        quit++;
-      },
-    });
-    expect(res).toEqual({ ok: true });
-    expect(quit).toBe(1);
-    expect(calls.length).toBe(1);
-    expect(calls[0].cmd).toBe(`${bundle}/Contents/MacOS/MeshSlice Studio`);
-    expect(calls[0].args[0]).toBe('-e');
-    const script = calls[0].args[1];
-    expect(script).toContain('const pid = 4343;');
-    expect(script).toContain(JSON.stringify(dmg));
-    expect(script).toContain('platform = "darwin"');
-    expect(script).toContain(JSON.stringify(bundle));
-    expect(script).toContain("if (platform === 'darwin') { installMac(() => process.exit(0)); return; }");
-    expect(script).toContain("run('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', file])");
-    expect(script).toContain("run('ditto', [staged, target])");
-    expect(script).toContain("spawn('open', [relaunch]");
-    expect(calls[0].options.detached).toBe(true);
-    expect((calls[0].options.env as Record<string, string>).ELECTRON_RUN_AS_NODE).toBe('1');
-  });
+  test.skipIf(process.platform === 'win32')(
+    'packaged macOS starts a helper that mounts the dmg, replaces the app and starts it again',
+    () => {
+      const calls: { cmd: string; args: string[]; options: Record<string, unknown> }[] = [];
+      let quit = 0;
+      const bundle = '/Applications/MeshSlice Studio.app';
+      const res = installUpdate(dmg, {
+        updatesDir: dir,
+        packaged: true,
+        platform: 'darwin',
+        execPath: `${bundle}/Contents/MacOS/MeshSlice Studio`,
+        appBundle: bundle,
+        pid: 4343,
+        spawnImpl: fakeSpawn(calls),
+        quit: () => {
+          quit++;
+        },
+      });
+      expect(res).toEqual({ ok: true });
+      expect(quit).toBe(1);
+      expect(calls.length).toBe(1);
+      expect(calls[0].cmd).toBe(`${bundle}/Contents/MacOS/MeshSlice Studio`);
+      expect(calls[0].args[0]).toBe('-e');
+      const script = calls[0].args[1];
+      expect(script).toContain('const pid = 4343;');
+      expect(script).toContain(JSON.stringify(dmg));
+      expect(script).toContain('platform = "darwin"');
+      expect(script).toContain(JSON.stringify(bundle));
+      expect(script).toContain("if (platform === 'darwin') { installMac(() => process.exit(0)); return; }");
+      expect(script).toContain("run('hdiutil', ['attach', '-nobrowse', '-noautoopen', '-readonly', file])");
+      expect(script).toContain("run('ditto', [staged, target])");
+      expect(script).toContain("spawn('open', [relaunch]");
+      expect(calls[0].options.detached).toBe(true);
+      expect((calls[0].options.env as Record<string, string>).ELECTRON_RUN_AS_NODE).toBe('1');
+    },
+  );
 
   test('a packaged install accepts only the installer type for the system', async () => {
     const zip = path.join(dir, 'MeshSlice-0.3.0-win-x64.zip');
@@ -467,108 +463,130 @@ describe('install update', () => {
     expect(quit).toBe(0);
   });
 
-  test.skipIf(process.platform === 'win32')('the helper runs the installer, deletes the update file and starts the app again by itself', async () => {
-    // Use a temporary HOME so the fake Linux install place is not the real one.
-    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-test-'));
-    try {
-      const updates = path.join(home, 'updates');
-      await fsp.mkdir(updates, { recursive: true });
-      const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
-      // Fake installer: writes the new app into ~/.local/share/MeshSlice/meshslice and ends.
-      const target = path.join(home, '.local', 'share', 'MeshSlice', 'meshslice');
-      const marker = path.join(home, 'relaunched.txt');
-      await fsp.writeFile(
-        runFile,
-        [
-          '#!/bin/sh',
-          `mkdir -p "${path.dirname(target)}"`,
-          `printf '#!/bin/sh\\necho started > "${marker}"\\n' > "${target}"`,
-          `chmod +x "${target}"`,
-          'exit 0',
-        ].join('\n'),
-      );
-      // A pid that does not run: the helper starts the installer at once.
-      const script = updateLauncherScript(999999, runFile, 'linux', path.join(home, 'missing-copy', 'meshslice'));
-      const helper = path.join(home, 'helper.cjs');
-      await fsp.writeFile(helper, script);
-      const { spawnSync } = await import('node:child_process');
-      spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home }, timeout: 15000 });
-      // The helper waits up to 10 s for the new app file; the marker must show that the app started again.
-      let started = '';
-      for (let i = 0; i < 60 && !started; i++) {
-        started = await fsp.readFile(marker, 'utf8').catch(() => '');
-        if (!started) await new Promise((r) => setTimeout(r, 250));
+  test.skipIf(process.platform === 'win32')(
+    'the helper runs the installer, deletes the update file and starts the app again by itself',
+    async () => {
+      // Use a temporary HOME so the fake Linux install place is not the real one.
+      const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-test-'));
+      try {
+        const updates = path.join(home, 'updates');
+        await fsp.mkdir(updates, { recursive: true });
+        const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
+        // Fake installer: writes the new app into ~/.local/share/MeshSlice/meshslice and ends.
+        const target = path.join(home, '.local', 'share', 'MeshSlice', 'meshslice');
+        const marker = path.join(home, 'relaunched.txt');
+        await fsp.writeFile(
+          runFile,
+          [
+            '#!/bin/sh',
+            `mkdir -p "${path.dirname(target)}"`,
+            `printf '#!/bin/sh\\necho started > "${marker}"\\n' > "${target}"`,
+            `chmod +x "${target}"`,
+            'exit 0',
+          ].join('\n'),
+        );
+        // A pid that does not run: the helper starts the installer at once.
+        const script = updateLauncherScript(999999, runFile, 'linux', path.join(home, 'missing-copy', 'meshslice'));
+        const helper = path.join(home, 'helper.cjs');
+        await fsp.writeFile(helper, script);
+        const { spawnSync } = await import('node:child_process');
+        spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home }, timeout: 15000 });
+        // The helper waits up to 10 s for the new app file; the marker must show that the app started again.
+        let started = '';
+        for (let i = 0; i < 60 && !started; i++) {
+          started = await fsp.readFile(marker, 'utf8').catch(() => '');
+          if (!started) await new Promise((r) => setTimeout(r, 250));
+        }
+        expect(started.trim()).toBe('started');
+        // The downloaded update file is removed after the installer ends.
+        expect(
+          await fsp.stat(runFile).then(
+            () => true,
+            () => false,
+          ),
+        ).toBe(false);
+      } finally {
+        await fsp.rm(home, { recursive: true, force: true });
       }
-      expect(started.trim()).toBe('started');
-      // The downloaded update file is removed after the installer ends.
-      expect(await fsp.stat(runFile).then(() => true, () => false)).toBe(false);
-    } finally {
-      await fsp.rm(home, { recursive: true, force: true });
-    }
-  }, 20000);
+    },
+    20000,
+  );
 
-  test.skipIf(process.platform === 'win32')('the helper starts the app that ran the installer when the install place has no copy', async () => {
-    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-fallback-'));
-    try {
-      const updates = path.join(home, 'updates');
-      await fsp.mkdir(updates, { recursive: true });
-      const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
-      await fsp.writeFile(runFile, '#!/bin/sh\nexit 0\n');
-      // A zip-style copy in another folder: no ~/.local/share/MeshSlice/meshslice exists.
-      const copy = path.join(home, 'extracted', 'meshslice');
-      const marker = path.join(home, 'copy-started.txt');
-      await fsp.mkdir(path.dirname(copy), { recursive: true });
-      await fsp.writeFile(copy, `#!/bin/sh\necho copy > "${marker}"\n`);
-      await fsp.chmod(copy, 0o755);
-      const script = updateLauncherScript(999999, runFile, 'linux', copy);
-      const helper = path.join(home, 'helper.cjs');
-      await fsp.writeFile(helper, script);
-      const { spawnSync } = await import('node:child_process');
-      spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home }, timeout: 15000 });
-      let started = '';
-      for (let i = 0; i < 60 && !started; i++) {
-        started = await fsp.readFile(marker, 'utf8').catch(() => '');
-        if (!started) await new Promise((r) => setTimeout(r, 250));
+  test.skipIf(process.platform === 'win32')(
+    'the helper starts the app that ran the installer when the install place has no copy',
+    async () => {
+      const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-fallback-'));
+      try {
+        const updates = path.join(home, 'updates');
+        await fsp.mkdir(updates, { recursive: true });
+        const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
+        await fsp.writeFile(runFile, '#!/bin/sh\nexit 0\n');
+        // A zip-style copy in another folder: no ~/.local/share/MeshSlice/meshslice exists.
+        const copy = path.join(home, 'extracted', 'meshslice');
+        const marker = path.join(home, 'copy-started.txt');
+        await fsp.mkdir(path.dirname(copy), { recursive: true });
+        await fsp.writeFile(copy, `#!/bin/sh\necho copy > "${marker}"\n`);
+        await fsp.chmod(copy, 0o755);
+        const script = updateLauncherScript(999999, runFile, 'linux', copy);
+        const helper = path.join(home, 'helper.cjs');
+        await fsp.writeFile(helper, script);
+        const { spawnSync } = await import('node:child_process');
+        spawnSync(process.execPath, [helper], { env: { ...process.env, HOME: home }, timeout: 15000 });
+        let started = '';
+        for (let i = 0; i < 60 && !started; i++) {
+          started = await fsp.readFile(marker, 'utf8').catch(() => '');
+          if (!started) await new Promise((r) => setTimeout(r, 250));
+        }
+        expect(started.trim()).toBe('copy');
+        expect(
+          await fsp.stat(runFile).then(
+            () => true,
+            () => false,
+          ),
+        ).toBe(false);
+      } finally {
+        await fsp.rm(home, { recursive: true, force: true });
       }
-      expect(started.trim()).toBe('copy');
-      expect(await fsp.stat(runFile).then(() => true, () => false)).toBe(false);
-    } finally {
-      await fsp.rm(home, { recursive: true, force: true });
-    }
-  }, 20000);
+    },
+    20000,
+  );
 
-  test.skipIf(process.platform === 'win32')('the helper starts the new app without ELECTRON_RUN_AS_NODE so it opens as a window', async () => {
-    const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-env-'));
-    try {
-      const updates = path.join(home, 'updates');
-      await fsp.mkdir(updates, { recursive: true });
-      const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
-      const target = path.join(home, '.local', 'share', 'MeshSlice', 'meshslice');
-      const marker = path.join(home, 'env-started.txt');
-      await fsp.writeFile(runFile, '#!/bin/sh\nexit 0\n');
-      // The helper runs with ELECTRON_RUN_AS_NODE=1 (the app binary in Node mode).
-      // The new app must not inherit it, or Electron starts as Node and closes at once.
-      await fsp.mkdir(path.dirname(target), { recursive: true });
-      await fsp.writeFile(target, `#!/bin/sh\nprintf '%s' "\${ELECTRON_RUN_AS_NODE-unset}" > "${marker}"\n`);
-      await fsp.chmod(target, 0o755);
-      const script = updateLauncherScript(999999, runFile, 'linux');
-      const helper = path.join(home, 'helper.cjs');
-      await fsp.writeFile(helper, script);
-      const { spawnSync } = await import('node:child_process');
-      spawnSync(process.execPath, [helper], {
-        env: { ...process.env, HOME: home, ELECTRON_RUN_AS_NODE: '1' },
-        timeout: 15000,
-      });
-      let started = '';
-      for (let i = 0; i < 60 && !started; i++) {
-        started = await fsp.readFile(marker, 'utf8').catch(() => '');
-        if (!started) await new Promise((r) => setTimeout(r, 250));
+  test.skipIf(process.platform === 'win32')(
+    'the helper starts the new app without ELECTRON_RUN_AS_NODE so it opens as a window',
+    async () => {
+      const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'ms-relaunch-env-'));
+      try {
+        const updates = path.join(home, 'updates');
+        await fsp.mkdir(updates, { recursive: true });
+        const runFile = path.join(updates, 'MeshSlice-0.3.0-linux-x64.run');
+        const target = path.join(home, '.local', 'share', 'MeshSlice', 'meshslice');
+        const marker = path.join(home, 'env-started.txt');
+        await fsp.writeFile(runFile, '#!/bin/sh\nexit 0\n');
+        // The helper runs with ELECTRON_RUN_AS_NODE=1 (the app binary in Node mode).
+        // The new app must not inherit it, or Electron starts as Node and closes at once.
+        await fsp.mkdir(path.dirname(target), { recursive: true });
+        await fsp.writeFile(target, `#!/bin/sh\nprintf '%s' "\${ELECTRON_RUN_AS_NODE-unset}" > "${marker}"\n`);
+        await fsp.chmod(target, 0o755);
+        const script = updateLauncherScript(999999, runFile, 'linux');
+        const helper = path.join(home, 'helper.cjs');
+        await fsp.writeFile(helper, script);
+        const { spawnSync } = await import('node:child_process');
+        spawnSync(process.execPath, [helper], {
+          env: { ...process.env, HOME: home, ELECTRON_RUN_AS_NODE: '1' },
+          timeout: 15000,
+        });
+        let started = '';
+        for (let i = 0; i < 60 && !started; i++) {
+          started = await fsp.readFile(marker, 'utf8').catch(() => '');
+          if (!started) await new Promise((r) => setTimeout(r, 250));
+        }
+        expect(started.trim()).toBe('unset');
+      } finally {
+        await fsp.rm(home, { recursive: true, force: true });
       }
-      expect(started.trim()).toBe('unset');
-    } finally {
-      await fsp.rm(home, { recursive: true, force: true });
-    }
-  }, 20000);
+    },
+    20000,
+  );
 
   test('the macOS helper mounts the dmg, replaces the app bundle and opens the new app', async () => {
     if (process.platform === 'win32') return;
@@ -617,8 +635,18 @@ describe('install update', () => {
       }
       expect(opened.trim()).toBe(target);
       expect(await fsp.readFile(path.join(target, 'Contents', 'MacOS', 'version.txt'), 'utf8')).toBe('new');
-      expect(await fsp.stat(dmgFile).then(() => true, () => false)).toBe(false);
-      expect(await fsp.stat(`${target}.update-backup`).then(() => true, () => false)).toBe(false);
+      expect(
+        await fsp.stat(dmgFile).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+      expect(
+        await fsp.stat(`${target}.update-backup`).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
     } finally {
       await fsp.rm(home, { recursive: true, force: true });
     }
@@ -653,9 +681,21 @@ describe('install update', () => {
     expect(macVolume.ok).toBe(false);
     expect(macVolume.error).toContain('Move MeshSlice Studio to Applications');
 
-    const elsewhere = installUpdate(file, { updatesDir: path.join(dir, 'other'), packaged: true, platform: 'win32', spawnImpl, quit: quitFn });
+    const elsewhere = installUpdate(file, {
+      updatesDir: path.join(dir, 'other'),
+      packaged: true,
+      platform: 'win32',
+      spawnImpl,
+      quit: quitFn,
+    });
     expect(elsewhere.error).toContain('was not found');
-    const missing = installUpdate(path.join(dir, 'missing.exe'), { updatesDir: dir, packaged: true, platform: 'win32', spawnImpl, quit: quitFn });
+    const missing = installUpdate(path.join(dir, 'missing.exe'), {
+      updatesDir: dir,
+      packaged: true,
+      platform: 'win32',
+      spawnImpl,
+      quit: quitFn,
+    });
     expect(missing.error).toContain('was not found');
     expect(spawned).toBe(0);
     expect(quit).toBe(0);
@@ -754,6 +794,12 @@ describe('store update actions', () => {
   let progressCb: ((p: UpdateProgress) => void) | null = null;
   let confirmResult = false;
   let confirmCalls = 0;
+  const stopAnswers = answerQuestions((q) => {
+    confirmCalls++;
+    calls.push(`confirm:${q.action}`);
+    return confirmResult;
+  });
+  afterAll(stopAnswers);
 
   beforeEach(() => {
     calls.length = 0;
@@ -794,11 +840,6 @@ describe('store update actions', () => {
           onUpdateProgress: (cb: (p: UpdateProgress) => void) => {
             progressCb = cb;
             return () => undefined;
-          },
-          confirmDiscard: async (message: string) => {
-            confirmCalls++;
-            calls.push(`confirm:${message}`);
-            return confirmResult;
           },
           setDirty: () => {},
           onSlicerProgress: () => () => {},
@@ -946,7 +987,7 @@ describe('store update actions', () => {
     confirmResult = false;
     await useStore.getState().installDownloadedUpdate();
     expect(calls.includes('install')).toBe(false);
-    expect(calls[0]).toContain('confirm:Close MeshSlice Studio and install the update?');
+    expect(calls[0]).toContain('confirm:Install without saving');
     expect(useStore.getState().notice).toBeNull();
     confirmResult = true;
     await useStore.getState().installDownloadedUpdate();

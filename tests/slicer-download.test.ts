@@ -98,9 +98,7 @@ describe('downloaded slicer lookup', () => {
   test('Windows programs', () => {
     const data = path.join(tmp, 'win');
     const orca = touch(path.join(slicerInstallDir(data, 'orca'), 'orca-slicer.exe'));
-    const prusa = touch(
-      path.join(slicerInstallDir(data, 'prusaslicer'), 'PrusaSlicer-2.9.6/prusa-slicer-console.exe'),
-    );
+    const prusa = touch(path.join(slicerInstallDir(data, 'prusaslicer'), 'PrusaSlicer-2.9.6/prusa-slicer-console.exe'));
     expect(installedSlicerPath(data, 'orca', 'win32', 'x64')).toBe(orca);
     expect(installedSlicerPath(data, 'prusaslicer', 'win32', 'x64')).toBe(prusa);
   });
@@ -118,9 +116,7 @@ describe('downloaded slicer lookup', () => {
   test('detection lists the downloaded copies', () => {
     const data = path.join(tmp, 'detect');
     const orca = touch(path.join(slicerInstallDir(data, 'orca'), 'orca-slicer.exe'));
-    const prusa = touch(
-      path.join(slicerInstallDir(data, 'prusaslicer'), 'PrusaSlicer-2.9.6/prusa-slicer-console.exe'),
-    );
+    const prusa = touch(path.join(slicerInstallDir(data, 'prusaslicer'), 'PrusaSlicer-2.9.6/prusa-slicer-console.exe'));
     const found = detectExternalSlicers(data, 'win32', 'x64');
     expect(found.find((f) => f.engine === 'orca')?.path).toBe(orca);
     expect(found.find((f) => f.engine === 'prusaslicer')?.path).toBe(prusa);
@@ -158,27 +154,24 @@ describe('downloadSlicer store action', () => {
   test('a finished download sets the engine and the program path', async () => {
     const slicer = { engine: 'orca' as const, label: 'OrcaSlicer', path: '/data/slicers/orca/OrcaSlicer' };
     const prusa = { engine: 'prusaslicer' as const, label: 'PrusaSlicer', path: '/data/slicers/prusaslicer/PrusaSlicer' };
-    await withRendererApi(
-      { downloadSlicer: async () => ({ ok: true, slicer }), detectSlicers: async () => [slicer, prusa] },
-      async () => {
-        useStore.setState({ ...CLEAN });
-        const running = useStore.getState().downloadSlicer('orca');
-        expect(useStore.getState().busy).toBe(true);
-        expect(useStore.getState().busyText).toContain('Downloading OrcaSlicer');
-        await running;
-        const st = useStore.getState();
-        expect(st.busy).toBe(false);
-        expect(st.busyText).toBe('');
-        expect(st.slicerProgress).toBeNull();
-        expect(st.settings.engine).toBe('orca');
-        expect(st.settings.externalPath).toBe('/data/slicers/orca/OrcaSlicer');
-        // The full list is refreshed, so both programs show as chips.
-        expect(st.detectedSlicers).toEqual([slicer, prusa]);
-        expect(st.notice?.kind).toBe('info');
-        expect(st.notice?.text).toContain('OrcaSlicer is ready');
-        useStore.setState({ ...CLEAN });
-      },
-    );
+    await withRendererApi({ downloadSlicer: async () => ({ ok: true, slicer }), detectSlicers: async () => [slicer, prusa] }, async () => {
+      useStore.setState({ ...CLEAN });
+      const running = useStore.getState().downloadSlicer('orca');
+      expect(useStore.getState().busy).toBe(true);
+      expect(useStore.getState().busyText).toContain('Downloading OrcaSlicer');
+      await running;
+      const st = useStore.getState();
+      expect(st.busy).toBe(false);
+      expect(st.busyText).toBe('');
+      expect(st.slicerProgress).toBeNull();
+      expect(st.settings.engine).toBe('orca');
+      expect(st.settings.externalPath).toBe('/data/slicers/orca/OrcaSlicer');
+      // The full list is refreshed, so both programs show as chips.
+      expect(st.detectedSlicers).toEqual([slicer, prusa]);
+      expect(st.notice?.kind).toBe('info');
+      expect(st.notice?.text).toContain('OrcaSlicer is ready');
+      useStore.setState({ ...CLEAN });
+    });
   });
 
   test('the finished download is listed even when detection fails', async () => {
@@ -208,23 +201,24 @@ describe('downloadSlicer store action', () => {
   test('the download list and found apps are loaded from the main process', async () => {
     const list = [{ engine: 'orca' as const, available: true, version: '2.5.4', sizeBytes: 100, installed: true }];
     const prusa = { engine: 'prusaslicer' as const, label: 'PrusaSlicer', path: '/data/slicers/prusaslicer/PrusaSlicer' };
-    await withRendererApi(
-      { slicerDownloads: async () => list, detectSlicers: async () => [prusa] },
-      async () => {
-        useStore.setState({ ...CLEAN, settings: { ...DEFAULT_SETTINGS, engine: 'prusaslicer' } });
-        await useStore.getState().loadSlicerDownloads();
-        expect(useStore.getState().slicerDownloads).toEqual(list);
-        expect(useStore.getState().detectedSlicers).toEqual([prusa]);
-        // An empty path is filled with the found program of the chosen engine.
-        expect(useStore.getState().settings.externalPath).toBe(prusa.path);
-        useStore.setState({ ...CLEAN });
-      },
-    );
+    await withRendererApi({ slicerDownloads: async () => list, detectSlicers: async () => [prusa] }, async () => {
+      useStore.setState({ ...CLEAN, settings: { ...DEFAULT_SETTINGS, engine: 'prusaslicer' } });
+      await useStore.getState().loadSlicerDownloads();
+      expect(useStore.getState().slicerDownloads).toEqual(list);
+      expect(useStore.getState().detectedSlicers).toEqual([prusa]);
+      // An empty path is filled with the found program of the chosen engine.
+      expect(useStore.getState().settings.externalPath).toBe(prusa.path);
+      useStore.setState({ ...CLEAN });
+    });
   });
 
   test('choosing an engine picks a program path for that engine', () => {
     const orca = { engine: 'orca' as const, label: 'OrcaSlicer', path: '/data/slicers/orca/OrcaSlicer.app/Contents/MacOS/OrcaSlicer' };
-    const prusa = { engine: 'prusaslicer' as const, label: 'PrusaSlicer', path: '/data/slicers/prusaslicer/PrusaSlicer.app/Contents/MacOS/PrusaSlicer' };
+    const prusa = {
+      engine: 'prusaslicer' as const,
+      label: 'PrusaSlicer',
+      path: '/data/slicers/prusaslicer/PrusaSlicer.app/Contents/MacOS/PrusaSlicer',
+    };
     const st = () => useStore.getState();
     useStore.setState({ ...CLEAN, detectedSlicers: [orca, prusa] });
     st().selectEngine('orca');
@@ -243,7 +237,11 @@ describe('downloadSlicer store action', () => {
     expect(st().settings.engine).toBe('prusaslicer');
     expect(st().settings.externalPath).toBe('');
     // A typed path that already belongs to the engine is kept.
-    useStore.setState({ ...CLEAN, detectedSlicers: [], settings: { ...DEFAULT_SETTINGS, engine: 'builtin', externalPath: '/opt/my/orca-slicer' } });
+    useStore.setState({
+      ...CLEAN,
+      detectedSlicers: [],
+      settings: { ...DEFAULT_SETTINGS, engine: 'builtin', externalPath: '/opt/my/orca-slicer' },
+    });
     st().selectEngine('orca');
     expect(st().settings.externalPath).toBe('/opt/my/orca-slicer');
     useStore.setState({ ...CLEAN });
@@ -270,12 +268,8 @@ describe('slicer progress and paths', () => {
     expect(slicerPercent({ received: 50, total: 200 })).toBe(25);
     expect(slicerPercent({ received: 50, total: 0 })).toBe(0);
     expect(slicerPercent({ received: 999, total: 100 })).toBe(100);
-    expect(slicerBusyText({ engine: 'orca', phase: 'download', received: 180, total: 360 })).toBe(
-      'Downloading OrcaSlicer\u2026 50%',
-    );
-    expect(slicerBusyText({ engine: 'prusaslicer', phase: 'unpack', received: 1, total: 1 })).toBe(
-      'Unpacking PrusaSlicer\u2026',
-    );
+    expect(slicerBusyText({ engine: 'orca', phase: 'download', received: 180, total: 360 })).toBe('Downloading OrcaSlicer\u2026 50%');
+    expect(slicerBusyText({ engine: 'prusaslicer', phase: 'unpack', received: 1, total: 1 })).toBe('Unpacking PrusaSlicer\u2026');
   });
 });
 
@@ -292,7 +286,12 @@ describe('slicer download check', () => {
     };
     const events: SlicerDownloadProgress[] = [];
     const okFile = path.join(dir, 'ok.bin');
-    await fetchRelease(base, okFile, (p) => events.push(p), async () => new Response(bytes));
+    await fetchRelease(
+      base,
+      okFile,
+      (p) => events.push(p),
+      async () => new Response(bytes),
+    );
     expect(new Uint8Array(fs.readFileSync(okFile))).toEqual(bytes);
     expect(events.length).toBeGreaterThan(0);
     expect(events[events.length - 1].received).toBe(bytes.length);
@@ -300,18 +299,38 @@ describe('slicer download check', () => {
 
     const file = (name: string) => path.join(dir, name);
     await expect(
-      fetchRelease({ ...base, size: bytes.length + 10 }, file('size.bin'), () => undefined, async () => new Response(bytes)),
+      fetchRelease(
+        { ...base, size: bytes.length + 10 },
+        file('size.bin'),
+        () => undefined,
+        async () => new Response(bytes),
+      ),
     ).rejects.toThrow('incomplete');
     await expect(
-      fetchRelease({ ...base, sha256: '0'.repeat(64) }, file('hash.bin'), () => undefined, async () => new Response(bytes)),
+      fetchRelease(
+        { ...base, sha256: '0'.repeat(64) },
+        file('hash.bin'),
+        () => undefined,
+        async () => new Response(bytes),
+      ),
     ).rejects.toThrow('expected official file');
     await expect(
-      fetchRelease(base, file('status.bin'), () => undefined, async () => new Response('nope', { status: 404 })),
+      fetchRelease(
+        base,
+        file('status.bin'),
+        () => undefined,
+        async () => new Response('nope', { status: 404 }),
+      ),
     ).rejects.toThrow('status 404');
     await expect(
-      fetchRelease(base, file('net.bin'), () => undefined, async () => {
-        throw new Error('offline');
-      }),
+      fetchRelease(
+        base,
+        file('net.bin'),
+        () => undefined,
+        async () => {
+          throw new Error('offline');
+        },
+      ),
     ).rejects.toThrow('Could not reach GitHub');
   });
 });
@@ -327,9 +346,7 @@ describe('AppRun program check', () => {
     // Another engine folder, a missing data folder and another path are refused.
     expect(isOwnedAppRun(own, 'prusaslicer', data, 'linux', 'x64')).toBe(false);
     expect(isOwnedAppRun(own, 'orca', undefined, 'linux', 'x64')).toBe(false);
-    expect(
-      isOwnedAppRun(path.join(data, 'slicers', 'prusaslicer', 'squashfs-root', 'AppRun'), 'orca', data, 'linux', 'x64'),
-    ).toBe(false);
+    expect(isOwnedAppRun(path.join(data, 'slicers', 'prusaslicer', 'squashfs-root', 'AppRun'), 'orca', data, 'linux', 'x64')).toBe(false);
     const foreign = path.join(tmp, 'apprun-other', 'slicers', 'orca', 'squashfs-root', 'AppRun');
     expect(isOwnedAppRun(foreign, 'orca', data, 'linux', 'x64')).toBe(false);
     // A backslash in the file name cannot hide AppRun from the check.

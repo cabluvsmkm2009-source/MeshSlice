@@ -37,16 +37,34 @@ const PRINTERS: [vendor: string, name: string][] = [
 /** The same change, as MeshSlice settings and as OrcaSlicer process fields. */
 const CHANGES: { label: string; mesh: Partial<PrintSettings>; orca: OrcaProfile }[] = [
   { label: '0.28 mm layers', mesh: { layerHeight: 0.28 }, orca: { layer_height: '0.28' } },
-  { label: '40% gyroid', mesh: { infillDensity: 40, infillPattern: 'gyroid' }, orca: { sparse_infill_density: '40%', sparse_infill_pattern: 'gyroid' } },
+  {
+    label: '40% gyroid',
+    mesh: { infillDensity: 40, infillPattern: 'gyroid' },
+    orca: { sparse_infill_density: '40%', sparse_infill_pattern: 'gyroid' },
+  },
   { label: 'supports on', mesh: { support: true }, orca: { enable_support: '1' } },
-  { label: '5 walls, outer first', mesh: { perimeters: 5, wallOrder: 'outer-first' }, orca: { wall_loops: '5', wall_sequence: 'outer wall/inner wall' } },
+  {
+    label: '5 walls, outer first',
+    mesh: { perimeters: 5, wallOrder: 'outer-first' },
+    orca: { wall_loops: '5', wall_sequence: 'outer wall/inner wall' },
+  },
   { label: 'fuzzy skin', mesh: { fuzzySkin: true }, orca: { fuzzy_skin: 'external' } },
 ];
 
 function models(): [string, () => Manifold][] {
   const { Manifold: M, CrossSection } = getKernel();
-  const calibration = ['flow-block', 'retraction-test', 'overhang-test', 'bridge-test', 'temperature-tower', 'first-layer-pads', 'tolerance-gauge', 'pressure-advance'];
-  const wave = (p: readonly number[]) => Math.sin(p[0] / 4) * Math.cos(p[1] / 4) + Math.sin(p[1] / 4) * Math.cos(p[2] / 4) + Math.sin(p[2] / 4) * Math.cos(p[0] / 4);
+  const calibration = [
+    'flow-block',
+    'retraction-test',
+    'overhang-test',
+    'bridge-test',
+    'temperature-tower',
+    'first-layer-pads',
+    'tolerance-gauge',
+    'pressure-advance',
+  ];
+  const wave = (p: readonly number[]) =>
+    Math.sin(p[0] / 4) * Math.cos(p[1] / 4) + Math.sin(p[1] / 4) * Math.cos(p[2] / 4) + Math.sin(p[2] / 4) * Math.cos(p[0] / 4);
   return [
     ...calibration.map((id): [string, () => Manifold] => [id, () => buildCalibration(id)]),
     ...PART_LIBRARY.slice(0, 4).map((p): [string, () => Manifold] => [p.id, () => buildPart(p.id)]),
@@ -69,7 +87,11 @@ function run(args: string[]): Promise<number | null> {
   });
 }
 
-const motion = (gcode: string) => gcode.split('\n').map((l) => l.replace(/\s*;.*$/, '').trim()).filter((l) => /^G[0-3] /.test(l));
+const motion = (gcode: string) =>
+  gcode
+    .split('\n')
+    .map((l) => l.replace(/\s*;.*$/, '').trim())
+    .filter((l) => /^G[0-3] /.test(l));
 
 /** Share of movement lines that both files have, in percent. */
 function shared(a: string[], b: string[]): number {
@@ -95,7 +117,9 @@ const profiles = new OrcaProfiles(tmp);
 let bad = 0;
 try {
   const list = models();
-  console.log(`${'model'.padEnd(19)}${'printer'.padEnd(17)}${'change'.padEnd(22)}${'layers'.padStart(10)}${'time s'.padStart(14)}${'filament mm'.padStart(20)}${'same moves'.padStart(12)}`);
+  console.log(
+    `${'model'.padEnd(19)}${'printer'.padEnd(17)}${'change'.padEnd(22)}${'layers'.padStart(10)}${'time s'.padStart(14)}${'filament mm'.padStart(20)}${'same moves'.padStart(12)}`,
+  );
   const lines = new Array<string>(list.length);
   const compare = async (i: number) => {
     const [name, build] = list[i];
@@ -104,7 +128,12 @@ try {
     const options = await profiles.options(vendor, printer);
     const set = await profiles.set(vendor, printer, options.defaultProcess, options.defaultFilament);
     const origin = bedOrigin(set.machine);
-    const fresh = { ...DEFAULT_SETTINGS, ...settingsFromOrca(set.machine), ...settingsFromOrca(set.process), ...settingsFromOrca(set.filament) };
+    const fresh = {
+      ...DEFAULT_SETTINGS,
+      ...settingsFromOrca(set.machine),
+      ...settingsFromOrca(set.process),
+      ...settingsFromOrca(set.filament),
+    };
     const raw = build();
     const bb = raw.boundingBox();
     const solid = raw.translate([fresh.bedX / 2 - (bb.min[0] + bb.max[0]) / 2, fresh.bedY / 2 - (bb.min[1] + bb.max[1]) / 2, -bb.min[2]]);
@@ -124,7 +153,21 @@ try {
       const model = path.join(dir, `${out}.stl`);
       await fs.mkdir(path.join(dir, out), { recursive: true });
       await fs.writeFile(model, stl);
-      const code = await run(['--slice', '0', '--arrange', '0', '--outputdir', path.join(dir, out), '--datadir', path.join(dir, 'data'), '--load-settings', `${machine};${proc}`, '--load-filaments', filament, model]);
+      const code = await run([
+        '--slice',
+        '0',
+        '--arrange',
+        '0',
+        '--outputdir',
+        path.join(dir, out),
+        '--datadir',
+        path.join(dir, 'data'),
+        '--load-settings',
+        `${machine};${proc}`,
+        '--load-filaments',
+        filament,
+        model,
+      ]);
       return { code, gcode: await fs.readFile(path.join(dir, out, 'plate_1.gcode'), 'utf8').catch(() => '') };
     };
     const { code, gcode: own } = await direct(manifoldsToBinarySTL([solid.translate([origin[0], origin[1], 0])]), 'out');
@@ -155,7 +198,8 @@ try {
     const b = externalStats(ours.gcode, parseGcode(ours.gcode), settings.filamentDiameter);
     const same = shared(motion(own), motion(ours.gcode));
     const off = (x: number, y: number) => Math.abs(x - y) / Math.max(1, x);
-    const near = (x: typeof a, y: typeof a) => x.layers === y.layers && off(x.timeSec, y.timeSec) < 0.01 && off(x.filamentMm, y.filamentMm) < 0.01;
+    const near = (x: typeof a, y: typeof a) =>
+      x.layers === y.layers && off(x.timeSec, y.timeSec) < 0.01 && off(x.filamentMm, y.filamentMm) < 0.01;
     let ok = near(a, b);
     let why = '';
     if (!ok) {
@@ -167,7 +211,8 @@ try {
       why = ok ? `  (OrcaSlicer alone: ${c.timeSec} s with the triangles in this order)` : '  DIFFERENT';
     }
     if (!ok) bad++;
-    lines[i] = `${label}${`${a.layers}/${b.layers}`.padStart(10)}${`${a.timeSec}/${b.timeSec}`.padStart(14)}${`${a.filamentMm.toFixed(0)}/${b.filamentMm.toFixed(0)}`.padStart(20)}${`${same.toFixed(1)}%`.padStart(12)}${why}`;
+    lines[i] =
+      `${label}${`${a.layers}/${b.layers}`.padStart(10)}${`${a.timeSec}/${b.timeSec}`.padStart(14)}${`${a.filamentMm.toFixed(0)}/${b.filamentMm.toFixed(0)}`.padStart(20)}${`${same.toFixed(1)}%`.padStart(12)}${why}`;
   };
   // Four at a time: each run starts OrcaSlicer twice.
   let next = 0;
@@ -177,7 +222,11 @@ try {
     }),
   );
   console.log(lines.join('\n'));
-  console.log(bad === 0 ? `\nAll ${list.length} models match OrcaSlicer (layers equal, time and filament within 1%).` : `\n${bad} of ${list.length} models differ.`);
+  console.log(
+    bad === 0
+      ? `\nAll ${list.length} models match OrcaSlicer (layers equal, time and filament within 1%).`
+      : `\n${bad} of ${list.length} models differ.`,
+  );
 } finally {
   await fs.rm(tmp, { recursive: true, force: true });
 }

@@ -31,6 +31,7 @@ import {
   testPrinter,
 } from './printer';
 import { setBambuHost, syncBambuPrinters } from './bambu';
+import { CertPins } from './cert-pin';
 import { FailureDetector } from './failure-detect';
 import { PictureReader } from './picture-reader';
 import { PhoneAlerts } from './alerts';
@@ -93,9 +94,11 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
     pushHub.stop();
     syncBambuPrinters([]);
   });
+  const certPins = new CertPins(path.join(app.getPath('userData'), 'bambu-certs.json'));
   setBambuHost({
     folder: path.join(app.getPath('userData'), 'bambu-connect'),
     openExternal: (url) => shell.openExternal(url),
+    pins: certPins,
   });
   ipcMain.handle('printer:clearBed', async (_e, cfg: PrinterConfig): Promise<PrinterActionResult> => clearPrinterBed(cfg));
 

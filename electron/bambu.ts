@@ -18,6 +18,7 @@ import type {
 } from '../src/shared/api';
 import { bambuJobName, gcodeFilaments, gcodeMachine, machineProblem } from '../src/core/machineMatch';
 import { buildGcode3mf } from './bambu-3mf';
+import { CERT_CHANGED, type CertPins } from './cert-pin';
 import { ftpsUpload } from './ftps';
 import { MqttClient } from './mqtt';
 
@@ -31,7 +32,7 @@ const FULL_REPORT_GAP_MS = 5 * 60_000;
 export const bambuNet = { mqtt: 8883, ftps: 990, camera: 6000, startMs: 120_000, replyMs: 10_000 };
 
 /** What the main process offers: a folder for files and a way to open Bambu Connect. */
-let host: { folder: string; openExternal: (url: string) => Promise<void> } | null = null;
+let host: { folder: string; openExternal: (url: string) => Promise<void>; pins?: CertPins } | null = null;
 export function setBambuHost(h: typeof host): void {
   host = h;
 }
@@ -146,6 +147,7 @@ function hostOf(cfg: PrinterConfig): string {
 }
 
 function connectError(cfg: PrinterConfig, reason: string): string {
+  if (reason === CERT_CHANGED) return CERT_CHANGED;
   if (reason === 'refused') return 'The printer refused the access code. Copy it again from the network page on the printer screen.';
   return `Could not reach the Bambu Lab printer at ${cfg.url}. Check the address and that the printer is on and on the same network.`;
 }
@@ -191,6 +193,8 @@ class BambuLink {
         username: USER,
         password: this.cfg.apiKey.trim(),
         clientId: `meshslice-${crypto.randomBytes(5).toString('hex')}`,
+        pins: host?.pins,
+        pinScope: `bambu:${this.cfg.id}:mqtt`,
       });
       this.client = client;
       client.onClose = () => {
@@ -325,6 +329,7 @@ export function syncBambuPrinters(printers: PrinterConfig[]): void {
     if (keep.get(id) === l.key) continue;
     l.stop();
     links.delete(id);
+    if (!keep.has(id)) host?.pins?.forgetPrefix(`bambu:${id}:`);
   }
 }
 
@@ -405,9 +410,21 @@ export async function bambuPrint(cfg: PrinterConfig, fileName: string, gcode: st
   const before = mapBambuStatus(l.report);
   if (before.state !== 'idle' || before.busy) return { ok: false, error: 'The printer is busy with another print.' };
   try {
-    await ftpsUpload({ host: hostOf(cfg), port: bambuNet.ftps, username: USER, password: cfg.apiKey.trim() }, `/${name}.gcode.3mf`, data);
+    await ftpsUpload(
+      {
+        host: hostOf(cfg),
+        port: bambuNet.ftps,
+        username: USER,
+        password: cfg.apiKey.trim(),
+        pins: host?.pins,
+        pinScope: `bambu:${cfg.id}:ftps`,
+      },
+      `/${name}.gcode.3mf`,
+      data,
+    );
   } catch (e) {
-    return { ok: false, error: `The file was not uploaded. ${e instanceof Error ? e.message : String(e)}` };
+    const msg = e instanceof Error ? e.message : String(e);
+    return { ok: false, error: msg === CERT_CHANGED ? CERT_CHANGED : `The file was not uploaded. ${msg}` };
   }
   const running = () => mapBambuStatus(l.report).state !== 'idle';
   // Someone can start another print during the upload.
@@ -511,7 +528,13 @@ export function bambuSnapshot(cfg: PrinterConfig): Promise<PrinterWebcamResult> 
     } catch (e) {
       return done({ ok: false, error: e instanceof Error ? e.message : String(e) });
     }
-    socket.on('secureConnect', () => socket!.write(cameraAuthPacket(cfg.apiKey.trim())));
+    socket.on('secureConnect', () => {
+      if (host?.pins) {
+        const pin = host.pins.check(`bambu:${cfg.id}:camera`, socket!.getPeerCertificate());
+        if (pin === 'changed' || pin === 'missing') return done({ ok: false, error: CERT_CHANGED });
+      }
+      socket!.write(cameraAuthPacket(cfg.apiKey.trim()));
+    });
     socket.on('error', () => done(none));
     socket.on('close', () => done(none));
     socket.on('data', (d: Buffer) => {

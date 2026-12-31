@@ -17,6 +17,7 @@ import {
   testBambu,
 } from '../electron/bambu';
 import { buildGcode3mf } from '../electron/bambu-3mf';
+import { CertPins } from '../electron/cert-pin';
 import type { PrinterConfig } from '../src/shared/api';
 import { BambuSim, unzip, type BambuSimOptions } from './sim/bambu-sim';
 import { SimMachine } from './sim/machine';
@@ -25,12 +26,18 @@ const MODEL = 'Bambu Lab A1 0.4 nozzle';
 const GCODE = `; filament: 1\n; printer_model = Bambu Lab A1\n; printer_settings_id = ${MODEL}\nG28\nG1 X1 E1\n`;
 const saved = { ...bambuNet };
 let sims: BambuSim[] = [];
+let tempDirs: string[] = [];
 
 async function setup(opts: BambuSimOptions = {}, cfg: Partial<PrinterConfig> = {}) {
   const machine = new SimMachine(MODEL);
   const sim = await new BambuSim(machine, opts).start();
   sims.push(sim);
   Object.assign(bambuNet, sim.ports, { startMs: 1500, replyMs: 700 });
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-bambu-'));
+  tempDirs.push(dir);
+  const pinFile = path.join(dir, 'bambu-certs.json');
+  const pins = new CertPins(pinFile);
+  setBambuHost({ folder: path.join(dir, 'handoff'), openExternal: async () => undefined, pins });
   const printer: PrinterConfig = {
     id: `b${sims.length}`,
     name: 'A1',
@@ -42,15 +49,17 @@ async function setup(opts: BambuSimOptions = {}, cfg: Partial<PrinterConfig> = {
     bambuMode: 'developer',
     ...cfg,
   };
-  return { machine, sim, printer };
+  return { machine, sim, printer, pinFile, pins };
 }
 
-afterEach(() => {
+afterEach(async () => {
   syncBambuPrinters([]);
   setBambuHost(null);
   for (const s of sims) s.stop();
   sims = [];
   Object.assign(bambuNet, saved);
+  for (const dir of tempDirs) await fs.rm(dir, { recursive: true, force: true });
+  tempDirs = [];
 });
 
 describe('Bambu Lab printer', () => {
@@ -158,10 +167,10 @@ describe('Bambu Lab printer', () => {
   });
 
   test('Bambu Connect gets a file and the app says a person has to start it', async () => {
-    const { sim, printer } = await setup();
+    const { sim, printer, pins } = await setup();
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'meshslice-bc-'));
     const opened: string[] = [];
-    setBambuHost({ folder, openExternal: async (u) => void opened.push(u) });
+    setBambuHost({ folder, openExternal: async (u) => void opened.push(u), pins });
     expect(await bambuPrint({ ...printer, bambuMode: 'connect' }, 'My part.gcode', GCODE)).toEqual({ ok: true, handedOff: true });
     const url = new URL(opened[0]);
     expect(url.protocol).toBe('bambu-connect:');
@@ -177,6 +186,37 @@ describe('Bambu Lab printer', () => {
     expect(await bambuSnapshot(printer)).toEqual({ ok: true, dataUrl: `data:image/jpeg;base64,${sim.jpeg.toString('base64')}` });
     expect((await bambuSnapshot({ ...printer, apiKey: 'no' })).ok).toBe(false);
     expect((await bambuSnapshot({ ...printer, model: 'Bambu Lab X1 Carbon 0.4 nozzle' })).error).toContain('Webcam URL');
+  });
+
+  test('a changed printer certificate stops MQTT before credentials are sent', async () => {
+    const { printer, pinFile } = await setup();
+    expect(await testBambu(printer)).toMatchObject({ ok: true });
+    const data = JSON.parse(await fs.readFile(pinFile, 'utf8'));
+    data[`bambu:${printer.id}:mqtt`] = '00'.repeat(32);
+    await fs.writeFile(pinFile, JSON.stringify(data));
+    const res = await testBambu(printer);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('secure connection');
+  });
+
+  test('a changed certificate stops the camera and the file upload too', async () => {
+    const { machine, sim, printer, pinFile } = await setup();
+    expect((await bambuSnapshot(printer)).ok).toBe(true);
+    expect(await bambuPrint(printer, 'My part, v2.gcode', GCODE)).toEqual({ ok: true });
+    machine.advance(100);
+    await Bun.sleep(30);
+    sim.files.clear();
+    const data = JSON.parse(await fs.readFile(pinFile, 'utf8'));
+    data[`bambu:${printer.id}:camera`] = '00'.repeat(32);
+    data[`bambu:${printer.id}:ftps`] = '00'.repeat(32);
+    await fs.writeFile(pinFile, JSON.stringify(data));
+    const camera = await bambuSnapshot(printer);
+    expect(camera.ok).toBe(false);
+    expect(camera.error).toContain('secure connection');
+    const upload = await bambuPrint(printer, 'second.gcode', GCODE);
+    expect(upload.ok).toBe(false);
+    expect(upload.error).toContain('secure connection');
+    expect(sim.files.size).toBe(0);
   });
 
   test('a stopped print is not a finished one, and an old error does not stay', () => {

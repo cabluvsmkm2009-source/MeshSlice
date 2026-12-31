@@ -522,7 +522,13 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
 
   // The view is made in a React effect after the first paint, and a slow computer paints late.
   await poll(() => evaluate<boolean>(`!!(window.__viewport && window.__viewport())`), 30000);
-  const viewKeys = await evaluate<any>(`(async () => {
+  const noGl = await evaluate<{ failed: boolean; text: string }>(`(() => {
+    const el = document.querySelector('.viewport-failed');
+    return { failed: !!el, text: el?.textContent?.trim() ?? '' };
+  })()`);
+  if (noGl.failed) check(noGl.text.includes('cannot show the 3D view'), 'the failed 3D view explains the problem', noGl.text);
+  if (!noGl.failed) {
+    const viewKeys = await evaluate<any>(`(async () => {
     const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
     const vp = document.querySelector('.viewport');
     const label = vp.getAttribute('aria-label') || '';
@@ -567,26 +573,26 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
       home: same(back.position, home.position) && same(back.target, home.target),
     };
   })()`);
-  check(
-    viewKeys.focused && viewKeys.ready === true && /arrow/i.test(viewKeys.label) && /zoom/i.test(viewKeys.label),
-    'the 3D view takes the keyboard and says which keys it uses',
-    JSON.stringify(viewKeys),
-  );
-  check(
-    viewKeys.keysHandled &&
-      viewKeys.turned &&
-      viewKeys.turnedRight &&
-      viewKeys.tilted &&
-      viewKeys.lifted &&
-      viewKeys.panned &&
-      viewKeys.zoomedIn &&
-      viewKeys.zoomedOut &&
-      viewKeys.home,
-    'arrow keys turn and move the view, plus and minus zoom it, and Home resets it',
-    JSON.stringify(viewKeys),
-  );
+    check(
+      viewKeys.focused && viewKeys.ready === true && /arrow/i.test(viewKeys.label) && /zoom/i.test(viewKeys.label),
+      'the 3D view takes the keyboard and says which keys it uses',
+      JSON.stringify(viewKeys),
+    );
+    check(
+      viewKeys.keysHandled &&
+        viewKeys.turned &&
+        viewKeys.turnedRight &&
+        viewKeys.tilted &&
+        viewKeys.lifted &&
+        viewKeys.panned &&
+        viewKeys.zoomedIn &&
+        viewKeys.zoomedOut &&
+        viewKeys.home,
+      'arrow keys turn and move the view, plus and minus zoom it, and Home resets it',
+      JSON.stringify(viewKeys),
+    );
 
-  const hiddenView = await evaluate<any>(`(() => {
+    const hiddenView = await evaluate<any>(`(() => {
     const view = window.__viewport && window.__viewport();
     if (!view) return { ready: false };
     const wasDrawing = view.loopRunning();
@@ -598,11 +604,14 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     const resumed = view.loopRunning();
     return { ready: true, wasDrawing, paused, resumed };
   })()`);
-  check(
-    hiddenView.ready && hiddenView.wasDrawing && hiddenView.paused && hiddenView.resumed,
-    'the 3D view rests while the window is hidden',
-    JSON.stringify(hiddenView),
-  );
+    check(
+      hiddenView.ready && hiddenView.wasDrawing && hiddenView.paused && hiddenView.resumed,
+      'the 3D view rests while the window is hidden',
+      JSON.stringify(hiddenView),
+    );
+  } else {
+    console.log('SKIP  3D view interaction checks: no usable WebGL on this computer');
+  }
 
   const search = await evaluate<any>(`(async () => {
     window.__store.getState().setNotice(null);

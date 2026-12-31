@@ -421,6 +421,8 @@ describe('picking profiles in the app', () => {
       orcaOptions: null,
       busy: false,
       setupOpen: false,
+      setupSeen: false,
+      dirty: false,
       objects: [],
       past: [],
       future: [],
@@ -456,6 +458,24 @@ describe('picking profiles in the app', () => {
     expect(st().orcaError).toBe('No internet.');
     expect(st().orcaBusy).toBe(false);
     expect(st().settings.orcaMachine).toBe('');
+    reset();
+  });
+
+  test('the first setup does not mark the project as changed', async () => {
+    reset();
+    useStore.setState({ setupOpen: true, settings: { ...DEFAULT_SETTINGS, engine: 'builtin' } });
+    await withApi(api, async () => {
+      await st().pickOrcaPrinter({ vendor: 'Acme', name: PRINTER });
+      expect(st().settings.orcaMachine).toBe(PRINTER);
+      expect(st().dirty).toBe(false);
+    });
+    st().finishSetup('orca');
+    expect(st().settings.engine).toBe('orca');
+    expect(st().setupSeen).toBe(true);
+    expect(st().dirty).toBe(false);
+    // A later profile change in a project still marks it as changed.
+    await withApi(api, () => st().pickOrcaProcess('0.12mm Fine @Acme One'));
+    expect(st().dirty).toBe(true);
     reset();
   });
 

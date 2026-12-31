@@ -835,10 +835,14 @@ async function run(): Promise<void> {
   await shot('00-slicer-setup.png');
   await evaluate(`window.__t.click('Use the built-in slicer')`);
   await sleep(150);
-  const afterSetup = await evaluate<{ open: boolean; engine: string }>(
-    `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`,
+  const afterSetup = await evaluate<{ open: boolean; engine: string; dirty: boolean }>(
+    `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine, dirty: window.__store.getState().dirty })`,
   );
-  check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
+  check(
+    !afterSetup.open && afterSetup.engine === 'builtin' && !afterSetup.dirty,
+    'the setup closes and keeps the choice, without unsaved changes',
+    JSON.stringify(afterSetup),
+  );
 
   // Below 1200 px only one side panel is open, so these checks need a wider window than some CI computers have.
   await resizeWindow(1440, 900);

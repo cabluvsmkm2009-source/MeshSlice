@@ -12,6 +12,10 @@ export const NO_ORCA_PROFILE = { orcaVendor: '', orcaMachine: '', orcaProcess: '
 
 type Part = 'all' | 'process' | 'filament';
 
+/** Keep the changed flag as it is during the first setup: its choices belong to no project yet. */
+const keepDirty = (st: Pick<AppState, 'setupOpen' | 'setupSeen' | 'dirty'>): Partial<AppState> =>
+  st.setupOpen && !st.setupSeen ? { dirty: st.dirty } : {};
+
 export function createOrcaActions(
   c: StoreApi,
 ): Pick<
@@ -69,6 +73,7 @@ export function createOrcaActions(
     set({
       ...hist(st),
       ...staleSlice(st),
+      ...keepDirty(st),
       printerPreset: part === 'all' ? '' : st.printerPreset,
       materialPreset: part === 'process' ? st.materialPreset : '',
       settings: {
@@ -124,8 +129,10 @@ export function createOrcaActions(
 
     openSetup: () => set({ setupOpen: true }),
     finishSetup: (engine) => {
+      const firstRun = !get().setupSeen;
+      const wasDirty = get().dirty;
       if (engine) get().selectEngine(engine);
-      set({ setupOpen: false, setupSeen: true });
+      set({ setupOpen: false, setupSeen: true, ...(firstRun ? { dirty: wasDirty } : {}) });
     },
 
     loadOrcaPrinters: async () => {
@@ -156,6 +163,12 @@ export function createOrcaActions(
     pickOrcaFilament: (name) => repick('filament', name),
 
     clearOrcaProfile: () =>
-      set((st) => ({ ...hist(st), ...staleSlice(st), orcaOptions: null, settings: { ...st.settings, ...NO_ORCA_PROFILE } })),
+      set((st) => ({
+        ...hist(st),
+        ...staleSlice(st),
+        ...keepDirty(st),
+        orcaOptions: null,
+        settings: { ...st.settings, ...NO_ORCA_PROFILE },
+      })),
   };
 }

@@ -567,6 +567,32 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     JSON.stringify(rings),
   );
 
+  await cdp?.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const motion = await evaluate<{ selector: string; transition: number; animation: number }[]>(`(() => {
+    const fixture = document.createElement('div');
+    fixture.id = '__motion-fixture';
+    fixture.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    fixture.innerHTML = '<button class="btn">Button</button><span class="spinner"></span>';
+    document.body.appendChild(fixture);
+    const time = (value) => Math.max(...value.split(',').map((part) => {
+      const s = part.trim();
+      const n = parseFloat(s);
+      return s.endsWith('ms') ? n / 1000 : n;
+    }));
+    const out = [...fixture.querySelectorAll('.btn, .spinner')].map((el) => {
+      const style = getComputedStyle(el);
+      return { selector: el.className, transition: time(style.transitionDuration), animation: time(style.animationDuration) };
+    });
+    fixture.remove();
+    return out;
+  })()`);
+  await cdp?.send('Emulation.setEmulatedMedia', { features: [] });
+  check(
+    motion.length === 2 && motion.every((m) => m.transition <= 0.001 && m.animation <= 0.001),
+    'reduced motion turns off button and spinner animation',
+    JSON.stringify(motion),
+  );
+
   // The view is made in a React effect after the first paint, and a slow computer paints late.
   await poll(() => evaluate<boolean>(`!!(window.__viewport && window.__viewport())`), 30000);
   const noGl = await evaluate<{ failed: boolean; text: string }>(`(() => {

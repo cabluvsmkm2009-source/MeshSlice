@@ -29,10 +29,10 @@ export function PhonePanel() {
         </label>
       </div>
       <p className="muted small">
-        See progress and the camera on your phone, and pause or stop a print. Phone view uses Tailscale by default: a free private
-        network for your own devices. Install Tailscale on this computer and on your phone, sign in on both, and scan the code. Tailscale
-        encrypts the connection and works at home and away. MeshSlice Studio must be running on this computer. To use the home network
-        instead, click Allow unencrypted link on this network.
+        See progress and the camera on your phone, and pause or stop a print. Phone view uses Tailscale by default: a free private network
+        for your own devices. Install Tailscale on this computer and on your phone, sign in on both, and scan the code. Tailscale encrypts
+        the connection and works at home and away. MeshSlice Studio must be running on this computer. To use the home network instead, click
+        Allow unencrypted link on this network.
       </p>
       {phone.error && <div className="print-result err">{phone.error}</div>}
       {phone.on && !phone.lanAllowed && (

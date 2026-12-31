@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { UpdateAsset } from '../src/shared/api';
 import { checkForUpdate, downloadUpdate, installUpdate, installerExtensionError, isAllowedUpdateUrl, UpdateCheckGuard } from './updater';
 import { readUpdateFeedUrl, saveUpdateFeedUrl } from './update-feed';
+import { readUpdateTurn } from './update-turn';
 
 function sha256File(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -70,7 +71,8 @@ export function registerUpdateIpc(quit: () => void): void {
     verifiedDownload = null;
     const token = checkGuard.start();
     const feedUrl = await readUpdateFeedUrl(app.getPath('userData'));
-    const res = await checkForUpdate(feedUrl, app.getVersion());
+    const turn = await readUpdateTurn(app.getPath('userData'));
+    const res = await checkForUpdate(feedUrl, app.getVersion(), { turn });
     // A confirmed feed change or a newer check makes this reply stale: keep no result.
     if (!checkGuard.isCurrent(token)) return res;
     if (res.ok && res.updateAvailable && res.asset && res.latestVersion) {

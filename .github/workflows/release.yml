@@ -1,0 +1,148 @@
+name: Release
+
+# Builds a release, tries it, and leaves it as a draft. It never publishes and never signs: the signing key is not on
+# GitHub. See "Making a release" in docs/developer-guide.md.
+# On a pull request that changes how packages are made, it builds and tries them and makes no draft.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, the same as in package.json
+        required: true
+      notes:
+        description: What is new, for the people who use the app
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package.ts
+      - scripts/release-manifest.ts
+      - scripts/installer.nsi
+      - scripts/linux-installer.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  allowed:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Only main, with the right version and all checks passed
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || stop "Releases are built from main only."
+          [ "$(jq -r .version package.json)" = "$VERSION" ] || stop "package.json has another version than $VERSION."
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --status success --json databaseId --jq length)
+          [ "$passed" -gt 0 ] || stop "The checks of this commit have not passed yet."
+
+  # On a Mac, because only a Mac can make the Mac packages. It makes the others too.
+  build:
+    needs: allowed
+    if: ${{ !cancelled() && (needs.allowed.result == 'success' || github.event_name == 'pull_request') }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run package -- --out packages
+        env:
+          MESHSLICE_RELEASE_NOTES: ${{ inputs.notes }}
+      - name: The feed is not signed yet, so it does not get its real name
+        run: mv packages/latest.json packages/build.json
+      - name: The Mac app starts and works
+        run: |
+          mkdir try && ditto -x -k packages/*-mac-arm64.zip try
+          MESHSLICE_APP="$PWD/try/MeshSlice Studio.app/Contents/MacOS/MeshSlice Studio" bun run smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: |
+            packages/MeshSlice-*
+            packages/build.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # The very files of the release: update to them from the published version, as people will do.
+  try:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+          path: packages
+      - name: Get the published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern '*${{ runner.os == 'Windows' && '-win-x64-setup.exe' || '-linux-x64.run' }}' --dir published
+      - name: Prepare Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo "SCREEN=xvfb-run -a" >> "$GITHUB_ENV"
+      - run: $SCREEN bun run update-check -- --setup "$(ls published/*)" --next packages
+      - name: The installed app works
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then app="$LOCALAPPDATA\\Programs\\MeshSlice\\MeshSlice.exe"; else app="$HOME/.local/share/MeshSlice/meshslice"; fi
+          MESHSLICE_APP="$app" $SCREEN bun run smoke
+
+  # The only job that may write. It runs none of the project's own code.
+  draft:
+    needs: [allowed, try]
+    if: ${{ !cancelled() && needs.allowed.result == 'success' && needs.try.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+          path: packages
+      - name: Never touch a release that is there already
+        run: |
+          count=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"v$VERSION\")] | length")
+          [ "$count" = 0 ] || { echo "::error::There is a release or draft of $VERSION already."; exit 1; }
+      - name: Proof that these files were built here
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/*
+      - run: gh release create "v$VERSION" packages/* --draft --target "$GITHUB_SHA" --title "MeshSlice Studio $VERSION" --notes "$NOTES"

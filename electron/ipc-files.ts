@@ -27,6 +27,7 @@ import { clearRecovery, keepFailedRecovery, readRecovery, recoveryPath, saveReco
 import { isKnownProject, rememberProject } from './project-paths';
 import { deleteOutcome, listOutcomes, saveOutcome } from './outcomes';
 import { forgetSentJob, rememberSentJob, sentJobs } from './sent-jobs';
+import { readOpenedFiles } from './opened-files';
 
 // Electron opens file dialogs in Downloads unless told otherwise, so remember the last folder used.
 let lastOpenDir: string | undefined;
@@ -36,20 +37,6 @@ async function showOpen(win: BrowserWindow | null, options: OpenDialogOptions): 
   const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   if (!res.canceled && res.filePaths.length > 0) lastOpenDir = path.dirname(res.filePaths[0]);
   return res;
-}
-
-async function readOpenedFiles(paths: string[]): Promise<OpenedFile[]> {
-  const files: OpenedFile[] = [];
-  for (const p of paths) {
-    const buf = await fs.readFile(p);
-    files.push({
-      name: path.basename(p),
-      ext: path.extname(p).slice(1).toLowerCase(),
-      data: new Uint8Array(buf),
-      path: p,
-    });
-  }
-  return files;
 }
 
 /** What the main process keeps about unsaved work. */

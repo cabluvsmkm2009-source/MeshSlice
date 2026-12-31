@@ -527,6 +527,8 @@ export interface UpdateCheckResult {
   currentVersion: string;
   latestVersion?: string;
   updateAvailable?: boolean;
+  /** The new version is offered to other copies first. Only a check that the person asks for shows it. */
+  early?: boolean;
   notes?: string;
   publishedAt?: string;
   /** Download for this system, resolved to a full address; null when the feed has none. */

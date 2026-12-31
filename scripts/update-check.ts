@@ -1,7 +1,8 @@
 // Live check of a real update: an installed app downloads a newer version from a feed on this computer, installs it
 // and opens again. It installs into the real place and uses the real settings folder, so it runs only on GitHub.
 // Run: bun run update-check -- --setup <installer to begin with> --next <folder with the newer packages>
-//   --signed   the first installer checks signatures: its key is replaced by a test key, and a wrong signature is tried too
+// A first installer that checks signatures gets a test key in place of the real one.
+//   --signed   it must check them, and it holds back a version that is for other copies first: try both
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -61,17 +62,16 @@ const stillMarked = () =>
   marked.filter((name) => fs.readFileSync(path.join(appDir, name)).subarray(-MARK.length).toString('latin1') === MARK);
 
 const key = makeKey();
-if (signed) {
-  const main = path.join(appDir, 'resources/app/dist-electron/main.cjs');
-  const code = fs.readFileSync(main, 'utf8');
-  const patched = code.replace(/(UPDATE_PUBLIC_KEYS = )\[[^\]]*\]/, `$1[${JSON.stringify(key.publicKey)}]`);
-  if (patched === code) throw new Error('The installed app has no list of keys.');
-  fs.writeFileSync(main, patched);
-}
+const mainFile = path.join(appDir, 'resources/app/dist-electron/main.cjs');
+const code = fs.readFileSync(mainFile, 'utf8');
+const patched = code.replace(/(UPDATE_PUBLIC_KEYS = )\[[^\]]*\]/, `$1[${JSON.stringify(key.publicKey)}]`);
+if (patched !== code) fs.writeFileSync(mainFile, patched);
+else if (signed) throw new Error('The installed app has no list of keys.');
 
 // ---- The feed ----
 
-const manifest = JSON.stringify(await buildReleaseManifest(nextVersion, nextDir, 'Update check'));
+const feed = await buildReleaseManifest(nextVersion, nextDir, 'Update check');
+let manifest = JSON.stringify(feed);
 let signature = signText(manifest, signed ? makeKey().privateKey : key.privateKey);
 /** The page asks for the feed at each start, with its version. So this also shows that the new app works. */
 const askedBy: string[] = [];
@@ -104,17 +104,22 @@ await main.evaluate(
   `(globalThis.process.mainModule ?? { require }).require('electron').dialog.showMessageBox = async () => ({ response: 1 }); true`,
 );
 main.close(); // An app with a debugger attached does not end.
-type Reply = { ok: boolean; error?: string; latestVersion?: string };
+type Reply = { ok: boolean; error?: string; latestVersion?: string; early?: boolean };
 await poll(() => page.evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 60_000);
 if (signed) {
   const wrong = await page.evaluate<Reply>('window.api.updateCheck()');
   check(!wrong.ok && !!wrong.error?.includes('wrong signature'), 'a feed signed with another key is refused', wrong);
   const refused = await page.evaluate<Reply>('window.api.updateDownload()');
   check(!refused.ok, 'and nothing can be downloaded from it', refused);
+  manifest = JSON.stringify({ ...feed, share: 0 });
+  signature = signText(manifest, key.privateKey);
+  const early = await page.evaluate<Reply>('window.api.updateCheck()');
+  check(early.ok && early.early === true, 'a version for other copies first is marked as early', early);
+  manifest = JSON.stringify({ ...feed, share: 100 });
   signature = signText(manifest, key.privateKey);
 }
 const found = await page.evaluate<Reply>('window.api.updateCheck()');
-check(found.ok && found.latestVersion === nextVersion, 'the app finds the new version', found);
+check(found.ok && found.latestVersion === nextVersion && !found.early, 'the app finds the new version', found);
 const got = await page.evaluate<Reply>('window.api.updateDownload()');
 check(got.ok, 'it downloads the new version', got);
 const started = Date.now();

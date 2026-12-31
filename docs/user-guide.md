@@ -251,7 +251,7 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 
 ## Updates
 
-MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. On a Mac, keep the app in Applications.
+MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. A new version goes to a few people first, so yours may offer it some days later; **Check for updates** shows it at once. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. On a Mac, keep the app in Applications.
 
 ## Known limits
 

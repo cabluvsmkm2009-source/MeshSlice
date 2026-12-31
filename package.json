@@ -15,6 +15,7 @@
     "speed-check": "bun run scripts/speed-check.ts",
     "update-check": "bun run scripts/update-check.ts",
     "update-key": "bun run scripts/update-key.ts",
+    "release": "bun run scripts/release.ts",
     "batch": "bun run scripts/batch.ts",
     "orca-compare": "bun run scripts/orca-compare.ts",
     "typecheck": "tsc --noEmit",

@@ -137,7 +137,7 @@ No build has been signed with a real certificate yet, so the first signed releas
 }
 ```
 
-- Installed copies read `https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json`, so **a published release is offered to everyone at once**. Upload to a draft first and compare the checksums.
+- Installed copies read `https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest/download/latest.json`, so a published release with a signed feed is offered to the share of the copies that the feed names (see [Making a release](#making-a-release)).
 - Addresses may be relative to the feed. The feed and every download must use `https://`; plain `http://` works only for `localhost` and `127.0.0.1`.
 - The app keeps a download in `updates/` in its data folder only when the SHA-256 is right and the file is at most 500 MB.
 - A small helper waits until the app has closed. Then it runs the Linux `.run` file with `sh`, or replaces the Mac app from the dmg, deletes the download and starts the new version. On Windows it only starts `Setup /S /UPDATE` and ends, because it runs from the `MeshSlice.exe` that Setup must replace. Setup waits up to 30 seconds until that file is free, installs, and opens the app. After a failure it writes `update-failed.json` and opens the old version, which shows the reason.
@@ -148,9 +148,23 @@ No build has been signed with a real certificate yet, so the first signed releas
 From 0.8.5 on, the app reads `latest.json` only when `latest.json.sig` next to it holds a signature from a key it knows (Ed25519, `UPDATE_PUBLIC_KEYS` in `electron/feed-signature.ts`). This also covers the installers, because their checksums are in the feed. Older copies ignore the signature and still update.
 
 - **Once:** `bun run update-key create <key file>` asks for a password and writes the key file, and its public half to `<key file>.pub`. Keep the key file outside the project, and keep a copy of it and the password in two safe places. Put the public half in `UPDATE_PUBLIC_KEYS`.
-- **For each release:** `bun run update-key sign <key file> <folder>/latest.json`, then upload `latest.json` and `latest.json.sig` together with the packages. Every change to `latest.json` needs a new signature.
+- **For each release:** `bun run release sign`, see [Making a release](#making-a-release). For packages that you made yourself, `bun run update-key sign <key file> <folder>/latest.json` signs one feed, and you upload `latest.json` and `latest.json.sig` together with the packages. Every change to `latest.json` needs a new signature.
 - **A new key:** add its public half to the list, publish that version signed with the old key, and use the new key from the next version on. **A lost key** cannot be replaced: copies in use then refuse every update, and people have to install the next version by hand.
 - A feed address of your own needs the same signature.
+
+### Making a release
+
+GitHub builds the packages and tries them. You sign them on your own computer, and you publish them. The key never goes to GitHub.
+
+1. Merge the new version into `main` and wait until its checks pass.
+2. On GitHub, open **Actions > Release > Run workflow**, and type the version and what is new. It builds all packages, updates the published version to them on Windows and Linux, starts the Mac app, and leaves a draft. A draft has `build.json` and no `latest.json`, so publishing it by mistake offers it to nobody.
+3. In a terminal, run `bun run release sign <key file> <version>` with the GitHub CLI signed in. It checks GitHub's proof that this workflow built the files from `main`, and that the installers in the draft are the same files. Then it asks for the password once, signs a feed for 10%, 50% and 100% of the copies, keeps them in `release/v<version>/`, and puts the 10% one in the draft.
+4. Publish the draft as the latest release. A tenth of the copies are offered it when they start.
+5. After some days without problems, run `bun run release offer <version> 50`, and later `100`. This takes effect at once and needs no password.
+
+**To stop a release**, mark the version before it as the latest one: `gh release edit v<previous> --latest`. Nobody is offered the new one any more. Copies that have it already keep it until a higher version comes.
+
+**How a copy knows its turn.** It makes a random number once and keeps it in `update-turn.json` in its data folder. With the version, this gives a place from 0 to 99, and the feed's `share` says how many places are served. The number is not sent anywhere. **Check for Updates** shows a new version to everyone, so you can ask someone to try it early. Copies from before this was added do not know `share` and are offered a published release at once.
 
 ## How it works inside
 

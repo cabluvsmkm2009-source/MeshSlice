@@ -132,6 +132,29 @@ describe('update feed check', () => {
 
   afterAll(() => server.stop(true));
 
+  test('a version goes first to the copies whose turn is within its share', async () => {
+    const early = async (share: unknown, turn?: number) => {
+      const text = JSON.stringify({ ...manifest, share });
+      const fetchImpl = (async (url: string) =>
+        new Response(url.endsWith('.sig') ? signText(text, key.privateKey) : text)) as unknown as typeof fetch;
+      const res = await checkForUpdate(`${base}/latest.json`, '0.2.0', {
+        platformKey: 'win-x64',
+        fetchImpl,
+        ...(turn === undefined ? {} : { turn: () => turn }),
+      });
+      expect(res).toMatchObject({ ok: true, updateAvailable: true, latestVersion: '0.3.0' });
+      return res.early ?? false;
+    };
+    expect(await early(10, 9)).toBe(false);
+    expect(await early(10, 10)).toBe(true);
+    expect(await early(0, 0)).toBe(true);
+    for (const share of [100, undefined]) expect(await early(share, 99)).toBe(false);
+    // Without a turn the copy is last. A share that cannot be read reaches nobody.
+    expect(await early(50)).toBe(true);
+    expect(await early(100)).toBe(false);
+    for (const share of ['10', -1, 101, null]) expect(await early(share, 0)).toBe(true);
+  });
+
   test('a newer version is reported with a resolved download for this system', async () => {
     const res = await checkForUpdate(`${base}/latest.json`, '0.2.0', { platformKey: 'win-x64' });
     expect(res).toEqual({
@@ -989,6 +1012,15 @@ describe('store update actions', () => {
     // A manual check keeps the notice and does not open the prompt.
     await useStore.getState().checkForUpdate(false);
     expect(useStore.getState().updatePrompt).toBeNull();
+    expect(useStore.getState().notice?.text).toContain('MeshSlice Studio 0.3.0 is available');
+  });
+
+  test('at start, a version for other copies first is not offered, but a check by hand shows it', async () => {
+    checkResult = { ...checkResult, early: true };
+    await useStore.getState().checkForUpdate(true);
+    expect(useStore.getState().updatePrompt).toBeNull();
+    expect(useStore.getState().notice).toBeNull();
+    await useStore.getState().checkForUpdate(false);
     expect(useStore.getState().notice?.text).toContain('MeshSlice Studio 0.3.0 is available');
   });
 

@@ -74,7 +74,15 @@ export interface ParsedUpdateManifest {
   version: string;
   notes: string;
   publishedAt: string;
+  /** Percent of the installed copies that are offered this version at start. */
+  share: number;
   assets: Record<string, UpdateAsset>;
+}
+
+/** The share of a feed. A feed without one is for everyone; a share that cannot be read is for no one, so a mistake reaches nobody. */
+function readShare(raw: unknown): number {
+  if (raw === undefined) return 100;
+  return typeof raw === 'number' && raw >= 0 && raw <= 100 ? raw : 0;
 }
 
 /** Read the update feed text. Bad entries are left out; a bad version is an error. */
@@ -104,6 +112,7 @@ export function parseUpdateManifest(raw: unknown): { manifest?: ParsedUpdateMani
       version,
       notes: typeof o.notes === 'string' ? o.notes.slice(0, 2000) : '',
       publishedAt: typeof o.publishedAt === 'string' ? o.publishedAt.slice(0, 64) : '',
+      share: readShare(o.share),
       assets,
     },
   };
@@ -161,7 +170,13 @@ function fetchError(err: unknown, feed: string): string {
 export async function checkForUpdate(
   feedUrl: string,
   currentVersion: string,
-  options: { fetchImpl?: typeof fetch; platformKey?: string; publicKeys?: string[] } = {},
+  options: {
+    fetchImpl?: typeof fetch;
+    platformKey?: string;
+    publicKeys?: string[];
+    /** Place of this copy in the line for a version, 0 to 99. Without it, the copy is last. */
+    turn?: (version: string) => number;
+  } = {},
 ): Promise<UpdateCheckResult> {
   const feed = String(feedUrl ?? '').trim();
   const current = String(currentVersion ?? '').trim();
@@ -251,6 +266,8 @@ export async function checkForUpdate(
     currentVersion: current,
     latestVersion: manifest.version,
     updateAvailable: newer,
+    // Not this copy's turn yet. The window then does not offer it at start, but Check for Updates still does.
+    ...(newer && (options.turn?.(manifest.version) ?? 99) >= manifest.share ? { early: true } : {}),
     notes: manifest.notes,
     publishedAt: manifest.publishedAt,
     asset,

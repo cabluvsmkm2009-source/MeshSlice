@@ -32,6 +32,11 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
         <p className="update-status small">
           MeshSlice Studio <strong>{updateInfo.latestVersion}</strong> is available (you have {updateInfo.currentVersion}).
         </p>
+        {updateInfo.early && (
+          <p className="muted small update-status">
+            This version goes to a few people first. You can install it now, or wait until MeshSlice Studio offers it when it starts.
+          </p>
+        )}
         {updateInfo.notes && <p className="muted small update-notes">{updateInfo.notes}</p>}
         {!updateInfo.asset ? (
           <p className="muted small update-status">The update feed has no download for this system ({updateInfo.platform}).</p>

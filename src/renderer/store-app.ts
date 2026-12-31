@@ -91,7 +91,9 @@ export function createAppActions(
         if (get().updateFeedUrl.trim() !== savedUrl) return;
         set({ updateInfo: res });
         if (res.ok && res.updateAvailable) {
-          if (silent && res.latestVersion) {
+          if (silent && res.early) {
+            // Other copies try this version first. This one asks again at the next start.
+          } else if (silent && res.latestVersion) {
             // At start: ask in a prompt if the user wants to install the new version.
             set({
               updatePrompt: { version: res.latestVersion, currentVersion: res.currentVersion },

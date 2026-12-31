@@ -2,12 +2,11 @@
 //   bun run update-key create <key file>                    make a key, once
 //   bun run update-key sign <key file> <.../latest.json>    sign a release, next to its latest.json
 // Neither command shows or stores the password.
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { feedIsSigned } from '../electron/feed-signature';
+import { askPassword } from './ask-password';
 import { lockKey, makeKey, signText, unlockKey } from './update-key-file';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,20 +14,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function stop(message: string): never {
   console.error(message);
   process.exit(1);
-}
-
-async function askPassword(question: string): Promise<string> {
-  if (!process.stdin.isTTY) stop('Run this in a terminal: it asks for the password.');
-  const echo = (on: boolean) => process.platform !== 'win32' && spawnSync('stty', [on ? 'echo' : '-echo'], { stdio: 'inherit' });
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
-  echo(false);
-  try {
-    return await rl.question(question);
-  } finally {
-    echo(true);
-    rl.close();
-    console.log('');
-  }
 }
 
 const [command, keyArg, feedArg] = process.argv.slice(2);

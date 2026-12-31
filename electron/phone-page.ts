@@ -96,7 +96,7 @@ async function load() {
     for (const p of s.printers) show(p, old);
     document.getElementById('queue').textContent = s.queued ? s.queued + (s.queued === 1 ? ' job' : ' jobs') + ' waiting in the queue' : '';
   } catch {
-    if (++fails >= 2) say('No connection to MeshSlice Studio. What you see below may be old. The computer must be on, with MeshSlice Studio running, on the same network.');
+    if (++fails >= 2) say('No connection to MeshSlice Studio. What you see below may be old. Check that the computer is on with MeshSlice Studio running. With Tailscale, check that both devices are signed in to Tailscale. With an unencrypted link, both devices must be on the same network.');
   }
 }
 async function pictures() {

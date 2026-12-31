@@ -29,8 +29,10 @@ export function PhonePanel() {
         </label>
       </div>
       <p className="muted small">
-        See progress and the camera on your phone, and pause or stop a print. At home the phone must be on the same network. Away from home,
-        use Tailscale: a free private network for your own devices. MeshSlice Studio must be running on this computer.
+        See progress and the camera on your phone, and pause or stop a print. Phone view uses Tailscale by default: a free private
+        network for your own devices. Install Tailscale on this computer and on your phone, sign in on both, and scan the code. Tailscale
+        encrypts the connection and works at home and away. MeshSlice Studio must be running on this computer. To use the home network
+        instead, click Allow unencrypted link on this network.
       </p>
       {phone.error && <div className="print-result err">{phone.error}</div>}
       {phone.on && !phone.lanAllowed && (
@@ -47,7 +49,7 @@ export function PhonePanel() {
                   void setPhoneLan(true);
                 }}
               >
-                Allow unencrypted link
+                Allow unencrypted link on this network
               </button>{' '}
               <button className="btn small" onClick={() => setConfirmingLan(false)}>
                 Cancel
@@ -83,7 +85,7 @@ export function PhonePanel() {
                 <select value={pick} onChange={(e) => setPick(Number(e.target.value))}>
                   {phone.links.map((l, i) => (
                     <option key={l} value={i}>
-                      {new URL(l).hostname} ({isTailscale(l) ? 'Tailscale, also away from home' : 'home network'})
+                      {new URL(l).hostname} ({isTailscale(l) ? 'Tailscale, encrypted' : 'home network, not encrypted'})
                     </option>
                   ))}
                 </select>
@@ -97,7 +99,8 @@ export function PhonePanel() {
             )}
             {!phone.links.some(isTailscale) && (
               <p className="muted small">
-                To use it away from home, install Tailscale on this computer and on your phone, sign in on both, and open this page again.
+                For an encrypted link that works at home and away, install Tailscale on this computer and on your phone, sign in on both,
+                and open this page again.
               </p>
             )}
             <button className="btn small" onClick={() => void newPhoneLink()}>

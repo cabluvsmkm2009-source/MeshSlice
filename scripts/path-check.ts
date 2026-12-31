@@ -51,6 +51,24 @@ const evaluate = <T>(expr: string): Promise<T> => {
 const store = <T>(body: string): Promise<T> => evaluate<T>(`(async () => { const st = window.__store.getState(); ${body} })()`);
 const notice = () => store<string>(`return st.notice ? st.notice.kind + ': ' + st.notice.text : ''`);
 
+/** Wait for the app window to show its store and top bar. The error tells how long it waited and what was missing. */
+async function waitForPage(timeoutMs: number, name: string): Promise<void> {
+  const from = Date.now();
+  const ready = await poll(
+    () => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`),
+    timeoutMs,
+  );
+  if (ready) return;
+  const seen = await evaluate<{ store: boolean; topbar: boolean; title: string }>(
+    `({ store: typeof window.__store === 'function', topbar: !!document.querySelector('.topbar'), title: document.title })`,
+  ).catch(() => null);
+  const waited = ((Date.now() - from) / 1000).toFixed(1);
+  const detail = seen
+    ? `store ${seen.store ? 'ready' : 'missing'}, top bar ${seen.topbar ? 'ready' : 'missing'}, title ${JSON.stringify(seen.title)}`
+    : 'the page gave no answer';
+  throw new Error(`${name} did not finish loading after ${waited} s (${detail}).`);
+}
+
 /** Record every question; answer it at once unless the check wants to read and click it (window.__holdAsk). */
 async function watchQuestions(): Promise<void> {
   await evaluate(
@@ -62,9 +80,7 @@ async function startApp(userData: string, extra: string[] = []): Promise<void> {
   cdpPort = await freePort();
   child = spawn(await appProgram(), [...electronArgs(cdpPort, userData), ...extra], { cwd: root, stdio: 'ignore' });
   cdp = await connectCdp(cdpPort, 90_000, onEvent);
-  if (!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 60_000))) {
-    throw new Error('The app window did not finish loading.');
-  }
+  await waitForPage(60_000, 'The app window');
   await cdp.send('Runtime.enable');
   await watchQuestions();
 }
@@ -533,9 +549,7 @@ async function checkSecondCopy(tmp: string): Promise<void> {
     });
     cdp?.close();
     cdp = await connectCdp(cdpPort, 30_000, onEvent);
-    if (!(await poll(() => evaluate<boolean>(`typeof window.__store === 'function' && !!document.querySelector('.topbar')`), 30_000))) {
-      throw new Error('The new window did not finish loading.');
-    }
+    await waitForPage(30_000, 'The new window');
     await cdp.send('Runtime.enable');
     await watchQuestions();
     check((await names()).join() === 'kept printer', 'the new window has the saved printer', await names());

@@ -383,6 +383,17 @@ async function checkCrashWhileSending(userData: string): Promise<void> {
   sims.prusa.stall(true);
   await store(`void st.dispatchQueueJob('${job.id}', 'prusa')`);
   await until(async () => store<boolean>(`return !!st.sending.prusa?.job`));
+  // The other printers do not wait for the slow one.
+  machines.octo.clearByHand();
+  const done = machines.octo.prints.length;
+  await enqueue('octo', 'beside prusa');
+  const beside = (await queue()).find((q) => q.fileName.startsWith('beside prusa'));
+  await store(`await st.dispatchQueueJob('${beside?.id}', 'octo')`);
+  check(
+    machines.octo.prints.length === done + 1 && (await store<boolean>(`return !!st.sending.prusa && !st.busy`)),
+    'another printer gets its job while the first upload still runs',
+    { prints: machines.octo.prints, notice: await notice() },
+  );
   await killApp();
   sims.prusa.stall(false);
   await startApp(userData);

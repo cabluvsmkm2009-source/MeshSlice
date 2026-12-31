@@ -13,7 +13,7 @@ import { readGcode } from './gcode-client';
 import { meshReports, thinWalls } from './mesh-client';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
 import { worldFuzzyPaint, worldManifold, worldPaint, worldSeamPaint, worldSupportPaint } from './scene';
-import type { SceneObject } from './store-types';
+import type { SceneObject } from './state/scene';
 
 export interface ResinJob {
   fileName: string;

@@ -24,6 +24,7 @@ bun run dev           # Vite dev server + Electron with hot reload
 bun run lint          # code rules and formatting (bun run format fixes what it can)
 bun run typecheck
 bun test              # geometry, slicing, project files and store
+bun run test:coverage # the same tests with coverage; fails below the limit in scripts/coverage-check.ts
 bun run smoke         # build, add a box, slice, check the result
 bun run ui-check      # Farm and Print windows with mock printers and cameras
 bun run path-check    # the whole path on simulated printers, then faults on purpose
@@ -51,9 +52,11 @@ The lint rules are in `biome.json`. A function may have at most 300 lines.
 
 GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request:
 
-- **Linux:** lint, typecheck, tests, build, the live checks, the speed check and the packages.
+- **Linux:** lint, typecheck, `bun audit`, tests with coverage, build, the live checks, the speed check and the packages.
 - **Windows, Apple Silicon and Intel Macs:** tests and live checks.
 - **Pinned tools:** CI pins Bun by version and the actions by commit. Raise them in a change of their own.
+- **Dependencies:** `bun audit` fails on known problems in the packages. Dependabot (`.github/dependabot.yml`) opens weekly changes for the Bun packages and the GitHub Actions.
+- **Coverage:** `bun run test:coverage` runs the tests with coverage and fails below 90% of lines or functions, set in `scripts/coverage-check.ts`.
 - **Installed app:** live checks on the copy that the Windows and Linux installers put in place, with a fresh OrcaSlicer download.
 
 The live checks (`smoke`, `ui-check`, `path-check`, `speed-check`) start the real app with a temporary data folder, so your own settings are not touched. They end with code 1 when something fails. Two options work with all of them: `-- --no-build` uses the files that are already built, and the variable `MESHSLICE_APP` points to the program file of a packaged or installed app.

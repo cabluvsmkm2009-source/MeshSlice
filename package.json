@@ -20,7 +20,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
-    "test": "bun test --timeout 30000"
+    "test": "bun test --timeout 30000",
+    "test:coverage": "bun run scripts/coverage-check.ts"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",

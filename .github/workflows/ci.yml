@@ -20,12 +20,14 @@ jobs:
       - name: Install Linux smoke and package tools
         run: sudo apt-get update && sudo apt-get install -y xvfb zip unzip p7zip-full
       - run: bun install --frozen-lockfile
+      - name: Check the packages for known problems
+        run: bun audit
       - name: Get Electron before the tests, so a slow download is not a failed test
         shell: bash
         run: for try in 1 2 3; do bun node_modules/electron/install.js && exit 0; sleep 5; done; exit 1
       - run: bun run lint
       - run: bun run typecheck
-      - run: bun run test
+      - run: bun run test:coverage
       - run: bun run build
       - name: Smoke test the built app under Xvfb
         run: xvfb-run -a bun run smoke -- --no-build

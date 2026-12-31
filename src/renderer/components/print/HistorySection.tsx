@@ -20,6 +20,7 @@ export function HistorySection() {
   const clearPrintHistory = useStore((s) => s.clearPrintHistory);
   const retryPrint = useStore((s) => s.retryPrint);
   const busy = useStore((s) => s.busy);
+  const sending = useStore((s) => s.sending);
   const historyStats = printJobStats(printHistory);
   const printers = useStore((s) => s.printers);
   const onRetry = async (job: PrintJob) => {
@@ -97,7 +98,7 @@ export function HistorySection() {
                 {j.cost !== null ? ` · $${j.cost.toFixed(2)}` : ''}
               </span>
               {j.fileId ? (
-                <button className="btn small" disabled={busy} onClick={() => void onRetry(j)}>
+                <button className="btn small" disabled={busy || !!sending[j.printerId]} onClick={() => void onRetry(j)}>
                   Retry
                 </button>
               ) : (

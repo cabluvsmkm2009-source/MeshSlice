@@ -79,7 +79,7 @@ beforeEach(() => {
     printerStatuses: {},
     printHistory: [restored],
     printQueue: [],
-    sendingJob: null,
+    sending: {},
     spools: [{ id: 's1', name: 'PLA', material: 'PLA', color: '#fff', totalGrams: 1000, remainingGrams: 1000 }],
     autoDispatch: true,
     bedClear: {},

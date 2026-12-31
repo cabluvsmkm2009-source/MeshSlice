@@ -230,6 +230,7 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 
 - **A job starts by itself only when** you turned that on, the printer is idle, its model matches the file, its spool has enough filament, and you clicked **Bed is clear**. Each click allows one job. The queue shows why a job waits.
 - **Start now** sends one job, and first asks if the bed is clear.
+- **Several printers** can get a file at the same time, and you can go on working meanwhile. The card of each printer shows what is being sent. One printer gets one file at a time.
 - **Automatic bed clearing** is only for printers with hardware that takes the print off. MeshSlice Studio cannot see if the bed is really empty.
 - **The library** keeps up to 200 sent files, so you can send one again or use **Retry** in the history. Both first ask if the bed is clear. **Clear** and **Clear queue** ask too, because the list cannot be brought back. Retry uses the printer that ran the job. The history keeps 200 jobs.
 

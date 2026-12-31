@@ -1,12 +1,6 @@
 import type { Manifold } from 'manifold-3d';
 import type { Vec3 } from '../core/types';
-import {
-  clearSculptMask as clearGridMask,
-  invertSculptMask as invertGridMask,
-  mirrorDab,
-  resampleSculptMask,
-  sculptMaskedCount,
-} from '../core/sculpt';
+import { clearSculptMask as clearGridMask, invertSculptMask as invertGridMask, mirrorDab, sculptMaskedCount } from '../core/sculpt';
 import { worldManifold } from './scene';
 import {
   applyBrushDab,
@@ -20,123 +14,26 @@ import {
   sculptManifoldFromGrid,
   type BrushDab,
   type SculptBrush,
-  type SculptGrid,
 } from '../core/sculpt';
-import type { AppState, SceneObject, SculptPointer, Snapshot } from './store-types';
+import type { AppState, SceneObject, SculptPointer } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
-
-/** One captured detail layer: the grid difference that the layer adds to the base shape. */
-interface SculptDetailState {
-  id: string;
-  name: string;
-  visible: boolean;
-  opacity: number;
-  delta: Float32Array;
-}
-
-/** Live sculpt session: the voxel grid, layers and the model it belongs to. Null when sculpt is off. */
-interface SculptSession {
-  objectId: string;
-  grid: SculptGrid;
-  lastPoint: Vec3 | null;
-  /** True from the first changed dab of a stroke until the pointer lifts. */
-  strokeOpen: boolean;
-  /** Grid values at the start of the session (or after the last remesh). */
-  baseValues: Float32Array;
-  /** Current shape minus the base and the visible detail layers. */
-  working: Float32Array;
-  layers: SculptDetailState[];
-  /** Centre of the symmetry planes in plate coordinates. */
-  symmetryCenter: Vec3;
-}
-
-let sculptSession: SculptSession | null = null;
+import {
+  activeSculptLayers,
+  composeSculptGrid,
+  currentSculptSession,
+  forgetSculptGrids,
+  rememberSculptGrid,
+  resetSculptBase,
+  setSculptSession,
+  syncSculptWorking,
+} from './sculpt-session';
 
 let layerCounter = 0;
-
-/** Recompute the working shape difference after a stroke or an undo. */
-function syncSculptWorking(session: SculptSession): void {
-  const { grid, baseValues, layers, working } = session;
-  const visible = layers.filter((l) => l.visible);
-  for (let i = 0; i < grid.values.length; i++) {
-    let v = grid.values[i] - baseValues[i];
-    for (const l of visible) v -= l.delta[i] * l.opacity;
-    working[i] = v;
-  }
-}
-
-/** Rebuild grid values from base + working + visible detail layers. */
-function composeSculptGrid(session: SculptSession): void {
-  const { grid, baseValues, layers, working } = session;
-  const cap = 4 * grid.voxel;
-  const visible = layers.filter((l) => l.visible);
-  for (let i = 0; i < grid.values.length; i++) {
-    let v = baseValues[i] + working[i];
-    for (const l of visible) v += l.delta[i] * l.opacity;
-    grid.values[i] = Math.max(-cap, Math.min(cap, v));
-  }
-}
-
-/** Make a fresh session grid from a remeshed solid and keep any mask paint. */
-function resetSculptBase(session: SculptSession, grid: SculptGrid, center: Vec3, keepMask: boolean): void {
-  if (keepMask) resampleSculptMask(session.grid, grid);
-  session.grid = grid;
-  session.baseValues = grid.values.slice();
-  session.working = new Float32Array(grid.values.length);
-  session.layers = [];
-  session.symmetryCenter = center;
-  session.lastPoint = null;
-  session.strokeOpen = false;
-}
 
 function bboxCenter(m: Manifold): Vec3 {
   const bb = m.boundingBox();
   return [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
-}
-
-/**
- * Voxel grid values for undo snapshots made inside a sculpt session.
- * A stroke pushes a snapshot of the model before it; this map holds the matching grid before it.
- * Weak so old history entries do not keep grid copies alive.
- */
-let sculptGrids = new WeakMap<Snapshot, Float32Array>();
-
-/** For tests: the active sculpt grid, or null. */
-export function activeSculptGrid(): SculptGrid | null {
-  return sculptSession?.grid ?? null;
-}
-
-/** Drop the live sculpt grid. Call when the tool ends, Undo/Redo leaves sculpt or another project loads. */
-export function clearSculptSession(): void {
-  sculptSession = null;
-  sculptGrids = new WeakMap();
-}
-
-/** Current sculpt layer list for the UI, or an empty list when sculpt is off. */
-export function activeSculptLayers(): { id: string; name: string; visible: boolean; opacity: number }[] {
-  return (sculptSession?.layers ?? []).map(({ id, name, visible, opacity }) => ({ id, name, visible, opacity }));
-}
-
-/**
- * Undo or Redo step while a sculpt session is live. current gets the grid at that moment;
- * when target has a saved grid, the session grid goes back to it and true is returned.
- * False means the step is outside the strokes of this session (for example the start remesh).
- */
-export function sculptHistoryStep(target: Snapshot, current: Snapshot): boolean {
-  const session = sculptSession;
-  if (!session) return false;
-  sculptGrids.set(current, session.grid.values.slice());
-  const grid = sculptGrids.get(target);
-  if (!grid || grid.length !== session.grid.values.length) return false;
-  session.grid.values.set(grid);
-  // Undo steps do not carry layer data. Start a fresh base at the restored shape and drop the layer list.
-  session.baseValues = session.grid.values.slice();
-  session.working = new Float32Array(session.grid.values.length);
-  session.layers = [];
-  session.lastPoint = null;
-  session.strokeOpen = false;
-  return true;
 }
 
 /** Swap the world solid of one object after a sculpt change, without a new undo step. */
@@ -182,7 +79,7 @@ export function startSculpt(c: StoreApi, tool: Extract<NonNullable<AppState['too
     const grid = sculptGridFromManifold(world, st.sculptVoxel);
     const remeshed = sculptManifoldFromGrid(grid);
     if (remeshed.isEmpty()) throw new Error('Voxel remesh failed on this model.');
-    sculptSession = {
+    setSculptSession({
       objectId: target.id,
       grid,
       lastPoint: null,
@@ -191,7 +88,7 @@ export function startSculpt(c: StoreApi, tool: Extract<NonNullable<AppState['too
       working: new Float32Array(grid.values.length),
       layers: [],
       symmetryCenter: bboxCenter(remeshed),
-    };
+    });
     // One undo step for the remesh. Each stroke then adds its own step.
     set((cur) => ({
       ...staleSlice(cur),
@@ -207,7 +104,7 @@ export function startSculpt(c: StoreApi, tool: Extract<NonNullable<AppState['too
       notice: { kind: 'info', text: `Sculpt is on with a ${st.sculptVoxel} mm voxel size.` },
     }));
   } catch (err) {
-    sculptSession = null;
+    setSculptSession(null);
     set({
       tool: null,
       notice: { kind: 'error', text: err instanceof Error ? err.message : 'Voxel remesh failed on this model.' },
@@ -266,14 +163,14 @@ export function createSculptActions(
     setSculptDynamic: (on) => set({ sculptDynamic: !!on }),
 
     clearSculptMask: () => {
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (!session) return;
       clearGridMask(session.grid);
       set({ sculptMasked: 0, notice: { kind: 'info', text: 'Cleared the sculpt mask.' } });
     },
 
     invertSculptMask: () => {
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (!session) return;
       invertGridMask(session.grid);
       set({ sculptMasked: sculptMaskedCount(session.grid), notice: { kind: 'info', text: 'Inverted the sculpt mask.' } });
@@ -281,7 +178,7 @@ export function createSculptActions(
 
     remeshSculpt: () => {
       const st = get();
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (st.tool?.kind !== 'sculpt' || !session) return;
       const obj = st.objects.find((o) => o.id === session.objectId);
       if (!obj) return;
@@ -304,7 +201,7 @@ export function createSculptActions(
 
     sculptPointer: (p: SculptPointer) => {
       const st = get();
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (st.tool?.kind !== 'sculpt' || !session || !st.objects.some((o) => o.id === session.objectId)) return;
       if (p.phase === 'end' || !p.point || !p.normal) {
         if (p.phase === 'end') {
@@ -322,7 +219,7 @@ export function createSculptActions(
                   const world = sculptManifoldFromGrid(grid);
                   if (!world.isEmpty()) {
                     resetSculptBase(session, grid, bboxCenter(world), true);
-                    sculptGrids = new WeakMap();
+                    forgetSculptGrids();
                     set((cur) => ({
                       ...staleSlice(cur),
                       objects: sculptedObjects(cur.objects, obj.id, world),
@@ -397,7 +294,7 @@ export function createSculptActions(
         const before = snapshotOf(st);
         const past = [...st.past, before];
         if (past.length > 60) past.shift();
-        sculptGrids.set(before, beforeGrid);
+        rememberSculptGrid(before, beforeGrid);
         session.strokeOpen = true;
         set((cur) => ({
           ...staleSlice(cur),
@@ -423,7 +320,7 @@ export function createSculptLayerActions(
 
   return {
     captureSculptLayer: () => {
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (!session) return;
       let nonzero = false;
       for (let i = 0; i < session.working.length; i++) {
@@ -451,7 +348,7 @@ export function createSculptLayerActions(
     },
 
     setSculptLayerVisible: (id, visible) => {
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (!session) return;
       const layer = session.layers.find((l) => l.id === id);
       if (!layer) return;
@@ -476,7 +373,7 @@ export function createSculptLayerActions(
     },
 
     setSculptLayerOpacity: (id, opacity) => {
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (!session) return;
       const layer = session.layers.find((l) => l.id === id);
       if (!layer || !Number.isFinite(opacity)) return;
@@ -500,7 +397,7 @@ export function createSculptLayerActions(
     },
 
     removeSculptLayer: (id) => {
-      const session = sculptSession;
+      const session = currentSculptSession();
       if (!session) return;
       const idx = session.layers.findIndex((l) => l.id === id);
       if (idx < 0) return;

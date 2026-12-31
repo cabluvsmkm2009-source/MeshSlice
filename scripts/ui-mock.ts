@@ -61,7 +61,7 @@ const snapshotPng = makePng(320, 180, [26, 42, 68], [238, 170, 60]);
 const livePng = makePng(320, 180, [18, 58, 46], [80, 210, 160]);
 
 export type MockState = {
-  octo: { state: string; file: string; progress: number; uploads: string[]; commands: string[][] };
+  octo: { state: string; file: string; progress: number; uploads: string[]; commands: string[][]; uploadMs: number };
   moon: { state: string; file: string; progress: number; layer: number; layers: number; uploads: string[]; scripts: string[] };
   prusa: { state: string; file: string; progress: number; uploads: string[]; started: number };
   streamOk: boolean;
@@ -72,7 +72,7 @@ export type MockState = {
 /** Start the mock printer and camera server on a free local port. */
 export function startUiMock() {
   const mock: MockState = {
-    octo: { state: 'idle', file: '', progress: 0, uploads: [], commands: [] },
+    octo: { state: 'idle', file: '', progress: 0, uploads: [], commands: [], uploadMs: 0 },
     moon: { state: 'standby', file: '', progress: 0, layer: 0, layers: 0, uploads: [], scripts: [] },
     prusa: { state: 'IDLE', file: '', progress: 0, uploads: [], started: 0 },
     streamOk: true,
@@ -168,6 +168,7 @@ export function startUiMock() {
         const form = await req.formData();
         const f = form.get('file');
         const name = f instanceof File ? f.name : 'upload.gcode';
+        if (mock.octo.uploadMs > 0) await new Promise((r) => setTimeout(r, mock.octo.uploadMs));
         mock.octo.uploads.push(name);
         mock.octo.file = name;
         mock.octo.progress = 35;

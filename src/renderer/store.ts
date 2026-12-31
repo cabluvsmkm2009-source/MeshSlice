@@ -8,6 +8,7 @@ import { loadStoredState, saveStoredState, whenSaveFails, setLegacyTokenPageStor
 import { migratePrinterSecrets } from './printer-secrets';
 import type { PrinterSecrets } from '../shared/api';
 import { plateUid, SIM_OFF, type AppState } from './store-types';
+import { setQuestionStore } from './ask';
 import { attachRecoveryAutosave, setRecoveryStore } from './recovery';
 import { createStoreCore } from './store-core';
 import { setPrintStatusHandler } from './store-print-runtime';
@@ -156,7 +157,7 @@ export const useStore = create<AppState>((set, get) => {
     printerStatuses: {},
     seenBusy: {},
     printQueue: stored.printQueue ?? [],
-    sendingJob: null,
+    sending: {},
     autoDispatch: stored.autoDispatch ?? false,
     bedClear: {},
     clearing: {},
@@ -271,6 +272,8 @@ export const useStore = create<AppState>((set, get) => {
     ...createEngineeringActions(core),
   };
 });
+setQuestionStore(useStore);
+
 // A pre-slice check result belongs to the plate it was run on. Clear it when the plate or settings change.
 useStore.subscribe((s, prev) => {
   if (s.objects !== prev.objects || s.settings !== prev.settings) {

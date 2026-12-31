@@ -14,6 +14,7 @@ export function JobSection({ printer: activePrinter }: { printer: PrinterConfig 
   const filamentDiameter = useStore((s) => s.settings.filamentDiameter);
   const filamentPricePerKg = useStore((s) => s.filamentPricePerKg);
   const busy = useStore((s) => s.busy);
+  const sending = useStore((s) => (activePrinter ? s.sending[activePrinter.id] : undefined));
   const spools = useStore((s) => s.spools);
   const printStatus = useStore((s) => s.printStatus);
   const enqueueCurrent = useStore((s) => s.enqueueCurrent);
@@ -67,13 +68,17 @@ export function JobSection({ printer: activePrinter }: { printer: PrinterConfig 
             </div>
           </div>
           <div className="print-actions">
-            <button className="btn primary" disabled={!activePrinter || busy} onClick={() => void onSend()}>
+            <button className="btn primary" disabled={!activePrinter || busy || !!sending} onClick={() => void onSend()}>
               Upload and print
             </button>
             <button className="btn" disabled={!activePrinter || busy} onClick={() => void enqueueCurrent(activePrinter?.id)}>
               Add to queue
             </button>
-            <span className="muted small">MeshSlice Studio asks you before the print starts, directly or from the queue.</span>
+            <span className="muted small">
+              {sending && activePrinter
+                ? `Sending "${sending.fileName}" to ${activePrinter.name}… You can pick another printer meanwhile.`
+                : 'MeshSlice Studio asks you before the print starts, directly or from the queue.'}
+            </span>
           </div>
         </>
       )}

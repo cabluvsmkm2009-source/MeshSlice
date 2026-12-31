@@ -38,7 +38,7 @@ export function createPrintActions(
   | 'stopPrintWatch'
 > {
   const { set, get } = c;
-  const { saveToLibrary, deliver } = print;
+  const { saveToLibrary, sendDirect } = print;
 
   return {
     savePrinter: (cfg) => {
@@ -257,32 +257,12 @@ export function createPrintActions(
         return;
       }
       const fileName = printFileName(st.projectName, st.activePlateName);
-      set({ busy: true, busyText: `Sending to ${printer.name}\u2026`, notice: null });
-      try {
+      await sendDirect(printer, fileName, async () => {
         const grams = filamentGrams(gcode, st.sliceStats, st.settings.filamentDiameter);
         const cost = jobCost(grams, st.filamentPricePerKg);
         const saved = await saveToLibrary(fileName, gcode, grams, cost);
-        const res = await deliver(printer, fileName, gcode, st.settings, grams, cost, saved.fileId);
-        if (!res.ok) throw new Error(res.error ?? 'The printer refused the upload.');
-        const warn = saved.error ? ` (${saved.error})` : '';
-        set({
-          busy: false,
-          busyText: '',
-          notice: {
-            kind: 'info',
-            text: res.handedOff
-              ? `Opened "${fileName}" in Bambu Connect. Start the print there.${warn}`
-              : `Sent "${fileName}" to ${printer.name}. The print is starting.${warn}`,
-          },
-        });
-        await get().refreshPrinterStatus(printer.id);
-      } catch (err) {
-        set({
-          busy: false,
-          busyText: '',
-          notice: { kind: 'error', text: errText(err) },
-        });
-      }
+        return { gcode, settings: st.settings, grams, cost, fileId: saved.fileId, warning: saved.error };
+      });
     },
 
     refreshPrinterStatus: async (printerId) => {

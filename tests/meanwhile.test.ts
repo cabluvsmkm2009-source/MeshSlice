@@ -2,13 +2,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import Module from 'manifold-3d';
+import { answerQuestions } from './answer';
 import { setKernel } from '../src/core/kernel';
 import { gcodeMachine } from '../src/core/machineMatch';
 import { PRINTER_PRESETS } from '../src/core/presets';
 import { DEFAULT_SETTINGS } from '../src/core/types';
-import { possiblyBusyPrinters } from '../src/renderer/print-status';
+import { possiblyBusyPrinters, sendingText } from '../src/renderer/print-status';
 import { cancelRecoverySave } from '../src/renderer/recovery';
 import { useStore } from '../src/renderer/store';
+import { storedPart } from '../src/renderer/store-stored';
 import { stopPrintTimer } from '../src/renderer/store-print-runtime';
 import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 import type { QueueJob } from '../src/shared/print';
@@ -79,7 +81,7 @@ beforeEach(() => {
     seenBusy: {},
     printHistory: [],
     printQueue: [],
-    sendingJob: null,
+    sending: {},
     autoDispatch: false,
     bedClear: {},
     clearing: {},
@@ -327,38 +329,158 @@ describe('a queued job that is about to be sent', () => {
       await changeBeforeSending(when, () => st().setBedClear('p1', false), auto);
       expect(printed).toEqual([]);
       expect(st().printQueue).toEqual([queued]);
-      expect(st().sendingJob).toBeNull();
+      expect(st().sending).toEqual({});
     });
   }
-  test('says why when another job is still being sent', async () => {
-    const two = { ...printer, id: 'p2', name: 'Two' };
-    let sent = (_: { ok: boolean }) => {};
-    api.printerPrint = (_p: PrinterConfig, name: string) => {
-      printed.push(name);
-      return new Promise((done) => (sent = done));
+  test('what is being sent now is said in one line', () => {
+    const printers = [printer, { ...printer, id: 'p2', name: 'Two' }];
+    const line = (sending: Record<string, { fileName: string }>) => sendingText({ printers, sending });
+    expect(line({})).toBe('');
+    expect(line({ p2: { fileName: 'a.gcode' } })).toBe('Sending "a.gcode" to Two');
+    expect(line({ p1: { fileName: 'a.gcode' }, p2: { fileName: 'b.gcode' } })).toBe('Sending files to One and Two');
+    // Removed while it gets a file.
+    expect(line({ gone: { fileName: 'a.gcode' } })).toBe('Sending "a.gcode" to a printer');
+  });
+
+  test('an update asks before it cuts off a file that is on its way', async () => {
+    let installs = 0;
+    api.updateInstall = async () => {
+      installs++;
+      return { ok: true };
     };
-    useStore.setState({
-      printers: [printer, two],
-      printQueue: [
-        { ...queued, printerId: 'p1' },
-        { ...queued, id: 'q2', fileName: 'b.gcode', printerId: 'p2' },
-      ],
-      printerStatuses: { p1: status('idle'), p2: status('idle') },
-      bedClear: { p1: Date.now(), p2: Date.now() },
+    useStore.setState({ downloadedUpdate: { filePath: '/x', version: '9.9.9' }, sending: { p1: { fileName: 'a.gcode' } } });
+    let yes = false;
+    const stop = answerQuestions((q) => {
+      expect(q.text).toContain('Sending "a.gcode" to One is not finished');
+      return yes;
     });
-    const first = st().dispatchQueueJob('q1');
-    await moment();
-    useStore.setState({ notice: null });
-    // A start by itself waits for the next look at the printers and needs no message.
-    await st().dispatchQueueJob();
-    expect(st().notice).toBeNull();
-    await st().dispatchQueueJob('q2');
-    expect(printed).toEqual(['a.gcode']);
-    expect(st().notice?.text).toContain('"a.gcode" is still being sent');
-    expect(st().notice?.text).toContain('"b.gcode" was not started');
-    sent({ ok: true });
-    await first;
-    expect(st().printQueue.map((q) => q.id)).toEqual(['q2']);
+    await st().installDownloadedUpdate();
+    expect(installs).toBe(0);
+    yes = true;
+    await st().installDownloadedUpdate();
+    expect(installs).toBe(1);
+    stop();
+    useStore.setState({ downloadedUpdate: null });
+  });
+
+  describe('while another file is on its way', () => {
+    const two = { ...printer, id: 'p2', name: 'Two' };
+    /** Answers of the printers, to give later. */
+    let answers: Record<string, (res: { ok: boolean; error?: string }) => void>;
+    const to = (id: string, printerId: string): QueueJob => ({ ...queued, id, fileName: `${id}.gcode`, printerId });
+
+    beforeEach(() => {
+      answers = {};
+      api.printerPrint = (p: PrinterConfig, name: string) => {
+        printed.push(`${p.id}:${name}`);
+        return new Promise((done) => (answers[p.id] = done));
+      };
+      useStore.setState({
+        printers: [printer, two],
+        gcode: `G28\n; sliced_for = ${MINI}\n`,
+        printerStatuses: { p1: status('idle'), p2: status('idle') },
+        bedClear: { p1: Date.now(), p2: Date.now() },
+      });
+    });
+
+    test('a queued job starts on another printer at once', async () => {
+      useStore.setState({ printQueue: [to('q1', 'p1'), to('q2', 'p2')] });
+      const both = [st().dispatchQueueJob('q1'), st().dispatchQueueJob('q2')];
+      await moment();
+      expect(printed.sort()).toEqual(['p1:q1.gcode', 'p2:q2.gcode']);
+      expect(Object.keys(st().sending).sort()).toEqual(['p1', 'p2']);
+      // If the app ends now, both come back with a reason.
+      expect(storedPart(st()).printQueue?.map((q) => [q.id, !!q.error])).toEqual([
+        ['q1', true],
+        ['q2', true],
+      ]);
+      answers.p2({ ok: true });
+      await both[1];
+      expect(Object.keys(st().sending)).toEqual(['p1']);
+      answers.p1({ ok: false, error: 'Refused' });
+      await both[0];
+      expect(st().sending).toEqual({});
+      expect(st().printQueue).toEqual([{ ...to('q1', 'p1'), error: 'Refused' }]);
+      expect(st().printHistory.map((j) => j.fileName)).toEqual(['q2.gcode']);
+    });
+
+    test('the same printer gets one file at a time, and a person hears why', async () => {
+      useStore.setState({ printQueue: [to('q1', 'p1'), to('q2', 'p1')] });
+      const first = st().dispatchQueueJob('q1');
+      await moment();
+      useStore.setState({ notice: null, bedClear: { p1: Date.now() } });
+      // A start by itself waits for the next look at the printers and needs no message.
+      await st().dispatchQueueJob(undefined, undefined, 'p1');
+      expect(st().notice).toBeNull();
+      await st().dispatchQueueJob('q2');
+      expect(printed).toEqual(['p1:q1.gcode']);
+      expect(st().notice?.text).toContain('"q1.gcode" is still being sent to One');
+      expect(st().notice?.text).toContain('"q2.gcode" was not started');
+      answers.p1({ ok: true });
+      await first;
+      expect(st().printQueue.map((q) => q.id)).toEqual(['q2']);
+    });
+
+    test('two printers that become free together never take the same job', async () => {
+      useStore.setState({ autoDispatch: true, printQueue: [to('q1', ''), to('q2', '')] });
+      const both = [st().dispatchQueueJob(undefined, undefined, 'p1'), st().dispatchQueueJob(undefined, undefined, 'p2')];
+      await moment();
+      expect(printed.sort()).toEqual(['p1:q1.gcode', 'p2:q2.gcode']);
+      answers.p1({ ok: true });
+      answers.p2({ ok: true });
+      await Promise.all(both);
+    });
+
+    test('two clicks on Start now send the job once', async () => {
+      useStore.setState({ printQueue: [to('q1', '')] });
+      const both = [st().dispatchQueueJob('q1'), st().dispatchQueueJob('q1')];
+      await moment();
+      expect(printed).toEqual(['p1:q1.gcode']);
+      answers.p1({ ok: true });
+      await Promise.all(both);
+    });
+
+    test('a direct send leaves the window free, and another printer can get a file too', async () => {
+      const first = st().sendPrint();
+      await moment();
+      expect(st().busy).toBe(false);
+      expect(st().sending.p1?.fileName).toContain('desk');
+      await st().sendPrint();
+      expect(st().notice?.text).toContain('is still being sent to One');
+      const second = st().sendLibraryFile('f1', 'p2');
+      await moment();
+      expect(printed.map((x) => x.slice(0, 2))).toEqual(['p1', 'p2']);
+      answers.p1({ ok: false, error: 'Refused' });
+      await first;
+      answers.p2({ ok: true });
+      await second;
+      // The good news of one printer must not hide the bad news of the other.
+      expect(st().notice?.kind).toBe('error');
+      expect(st().notice?.text).toContain('Refused');
+      expect(st().notice?.text).toContain('Two');
+      expect(st().sending).toEqual({});
+    });
+
+    test('a queued job does not start on a printer that gets a direct send', async () => {
+      useStore.setState({ autoDispatch: true, printQueue: [to('q1', 'p1')] });
+      const direct = st().sendLibraryFile('f1', 'p1');
+      await st().dispatchQueueJob(undefined, undefined, 'p1');
+      await st().dispatchQueueJob('q1', 'p1');
+      expect(printed.filter((x) => x.includes('q1'))).toEqual([]);
+      expect(st().printQueue.map((q) => q.id)).toEqual(['q1']);
+      answers.p1({ ok: true });
+      await direct;
+    });
+
+    test('a file is not sent to a printer that was removed meanwhile', async () => {
+      api.librarySave = async () => {
+        st().removePrinter('p1');
+        return { ok: false, error: 'x' };
+      };
+      await st().sendPrint();
+      expect(printed).toEqual([]);
+      expect(st().notice?.text).toContain('no longer set up');
+    });
   });
   test('waits when automatic starts are turned off', async () => {
     await changeBeforeSending('libraryRead', () => st().setAutoDispatch(false), auto);

@@ -19,6 +19,7 @@
         "noAssignInExpressions": "off",
         "noControlCharactersInRegex": "off",
         "noExplicitAny": "error",
+        "noImportCycles": { "level": "error", "options": { "ignoreTypes": false } },
         "useIterableCallbackReturn": "off"
       },
       "a11y": {

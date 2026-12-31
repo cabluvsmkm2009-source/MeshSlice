@@ -19,6 +19,7 @@ import type {
 import { bambuJobName, gcodeFilaments, gcodeMachine, machineProblem } from '../src/core/machineMatch';
 import { buildGcode3mf } from './bambu-3mf';
 import { ftpsUpload } from './ftps';
+import { oneAtATime } from './one-at-a-time';
 import { MqttClient } from './mqtt';
 
 const USER = 'bblp';
@@ -369,6 +370,9 @@ export function bambuConnectUrl(file: string, name: string): string {
   return `bambu-connect://import-file?path=${encodeURIComponent(file)}&name=${encodeURIComponent(name)}&version=1.0.0`;
 }
 
+/** Two hand-overs at once would trip over each other while old files are cleaned up. */
+const handOver = oneAtATime();
+
 async function handOff(name: string, data: Buffer): Promise<PrinterActionResult> {
   if (!host) return { ok: false, error: 'Bambu Connect cannot be opened from here.' };
   await fs.mkdir(host.folder, { recursive: true });
@@ -391,7 +395,7 @@ export async function bambuPrint(cfg: PrinterConfig, fileName: string, gcode: st
   if (wrong) return { ok: false, error: wrong };
   const name = bambuJobName(fileName);
   const data = buildGcode3mf(name, gcode);
-  if (cfg.bambuMode !== 'developer') return handOff(name, data);
+  if (cfg.bambuMode !== 'developer') return handOver(() => handOff(name, data));
 
   if (gcodeFilaments(gcode).length > 1) {
     return {

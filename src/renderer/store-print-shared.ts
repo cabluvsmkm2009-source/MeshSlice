@@ -3,6 +3,7 @@ import type { PrintJob } from '../shared/print';
 import type { PrinterConfig } from '../shared/api';
 import { MAX_HISTORY } from './persist';
 import type { StoreApi } from './store-core';
+import type { Notice, Sending } from './store-types';
 import { startPrintTimer } from './store-print-runtime';
 import type { PrintSettings } from '../core/types';
 import { bambuJobName, gcodeMachine, machineProblem } from '../core/machineMatch';
@@ -22,6 +23,18 @@ interface HandedOff {
   job: Omit<PrintJob, 'id' | 'startedAt'>;
   context: JobContext;
 }
+
+/** A file to send outside the queue. */
+export interface DirectFile {
+  gcode: string;
+  settings: PrintSettings;
+  grams: number | null;
+  cost: number | null;
+  fileId: string;
+  /** Something that went wrong without stopping the send. */
+  warning?: string;
+}
+
 const HANDOFF_MS = 24 * 60 * 60_000;
 
 export function errText(err: unknown): string {
@@ -32,11 +45,73 @@ export function jobUid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** Why a printer cannot get a file now. */
+export function stillSending(printer: PrinterConfig, now: Sending, fileName: string): string {
+  return `"${now.fileName}" is still being sent to ${printer.name}, so "${fileName}" was not started. Start it again in a moment.`;
+}
+
 /** Library save/read and printer upload helpers, shared by the print action groups. */
 export function createPrintHelpers(c: StoreApi) {
   const { set, get } = c;
   const jobContexts = new Map<string, JobContext>();
   let handedOff: HandedOff[] = [];
+  /** The last message about a send that failed. */
+  let failed: Notice | null = null;
+
+  /** Reserve a printer for one file, so that no other one goes to it. False when it already gets a file. */
+  function claim(printer: PrinterConfig, entry: Sending): boolean {
+    if (get().sending[printer.id]) return false;
+    set((st) => ({ sending: { ...st.sending, [printer.id]: entry } }));
+    return true;
+  }
+
+  function release(printerId: string): void {
+    set((st) => {
+      const { [printerId]: _done, ...sending } = st.sending;
+      return { sending };
+    });
+  }
+
+  /** Say how a send went. Several can end together, and good news must not hide that another one failed. */
+  function report(kind: Notice['kind'], text: string): void {
+    const shown = get().notice;
+    const notice: Notice = shown && shown === failed ? { kind: 'error', text: `${shown.text} ${text}` } : { kind, text };
+    if (notice.kind === 'error') failed = notice;
+    set({ notice });
+  }
+
+  /** Send a file that a person picked, outside the queue. The window stays free, so other printers can get a file meanwhile. */
+  async function sendDirect(
+    printer: PrinterConfig,
+    fileName: string,
+    prepare: () => Promise<DirectFile>,
+    verb = 'Sent',
+    preposition = 'to',
+  ): Promise<void> {
+    if (!claim(printer, { fileName })) {
+      set({ notice: { kind: 'error', text: stillSending(printer, get().sending[printer.id], fileName) } });
+      return;
+    }
+    set({ notice: { kind: 'info', text: `Sending "${fileName}" to ${printer.name}\u2026` } });
+    let error = '';
+    let done = '';
+    try {
+      const file = await prepare();
+      const res = await deliver(printer, fileName, file.gcode, file.settings, file.grams, file.cost, file.fileId);
+      if (!res.ok) error = res.error ?? 'The printer refused the upload.';
+      const text = res.handedOff
+        ? `Opened "${fileName}" in Bambu Connect. Start the print there.`
+        : `${verb} "${fileName}" ${preposition} ${printer.name}. The print is starting.`;
+      done = file.warning ? `${text} (${file.warning})` : text;
+    } catch (err) {
+      error = errText(err);
+    } finally {
+      release(printer.id);
+    }
+    if (error) return report('error', error);
+    report('info', done);
+    await get().refreshPrinterStatus(printer.id);
+  }
 
   async function saveToLibrary(
     fileName: string,
@@ -48,8 +123,8 @@ export function createPrintHelpers(c: StoreApi) {
       return { fileId: '', error: '' };
     }
     try {
-      const { printQueue, sendingJob } = get();
-      const protectIds = [...printQueue, ...(sendingJob ? [sendingJob] : [])].map((q) => q.fileId);
+      const { printQueue, sending } = get();
+      const protectIds = [...printQueue, ...Object.values(sending).flatMap(({ job }) => (job ? [job] : []))].map((q) => q.fileId);
       const res = await window.api.librarySave(fileName, gcode, grams, cost, protectIds);
       if (res.ok && res.file?.id) {
         set((st) => ({ printLibrary: [res.file!, ...st.printLibrary.filter((f) => f.id !== res.file!.id)].slice(0, 200) }));
@@ -78,7 +153,7 @@ export function createPrintHelpers(c: StoreApi) {
 
   /** Upload G-code to one printer and add an open history job when the printer accepts it. */
   async function deliver(
-    printer: PrinterConfig,
+    to: PrinterConfig,
     fileName: string,
     gcode: string,
     settings: PrintSettings,
@@ -86,6 +161,9 @@ export function createPrintHelpers(c: StoreApi) {
     cost: number | null,
     fileId = '',
   ): Promise<{ ok: boolean; error?: string; job?: PrintJob; handedOff?: boolean }> {
+    // It can be changed or removed while the file was read or saved.
+    const printer = get().printers.find((p) => p.id === to.id);
+    if (!printer) return { ok: false, error: `${to.name} is no longer set up, so "${fileName}" was not sent.` };
     // G-code for another machine can damage the printer, so no way of sending gets around this.
     const wrong = machineProblem(gcodeMachine(gcode), printer);
     if (wrong) return { ok: false, error: wrong };
@@ -169,7 +247,7 @@ export function createPrintHelpers(c: StoreApi) {
     jobContexts.delete(jobId);
   }
 
-  return { saveToLibrary, readGcode, deliver, claimHandOff, getJobContext, deleteJobContext };
+  return { saveToLibrary, readGcode, claim, release, report, sendDirect, deliver, claimHandOff, getJobContext, deleteJobContext };
 }
 
 export type PrintHelpers = ReturnType<typeof createPrintHelpers>;

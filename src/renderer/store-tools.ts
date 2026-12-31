@@ -6,7 +6,8 @@ import { objectFromWorld, worldManifold } from './scene';
 import { PALETTE, DEG, uid, type AppState, type SceneObject } from './store-types';
 import { stripFeatureFields } from './store-helpers';
 import type { StoreApi } from './store-core';
-import { clearSculptSession, startSculpt } from './store-sculpt';
+import { clearSculptSession } from './sculpt-session';
+import { startSculpt } from './store-sculpt';
 
 export function createToolsActions(
   c: StoreApi,

@@ -3,7 +3,7 @@ import { FLAVOR_END_GCODE, FLAVOR_START_GCODE, objectSettingsFrom, type HeightRa
 import { isStockEndGcode, isStockStartGcode } from '../core/presets';
 import { engineForPath } from '../shared/slicer';
 import { SIM_OFF, type AppState, type Snapshot } from './store-types';
-import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistoryStep } from './store-sculpt';
+import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistoryStep } from './sculpt-session';
 import { sculptMaskedCount } from '../core/sculpt';
 import { staleSlice, withLayerClamp } from './store-helpers';
 import { worldManifold } from './scene';

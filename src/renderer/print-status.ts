@@ -41,6 +41,15 @@ export function printStatusDetail(printer: PrinterConfig | undefined, status: Pr
   return parts.join(' · ');
 }
 
+/** What is on its way to the printers now, in one line, or ''. */
+export function sendingText(st: Pick<AppState, 'printers' | 'sending'>): string {
+  const all = Object.entries(st.sending);
+  if (all.length === 0) return '';
+  const names = all.map(([id]) => st.printers.find((p) => p.id === id)?.name ?? 'a printer');
+  if (all.length === 1) return `Sending "${all[0][1].fileName}" to ${names[0]}`;
+  return `Sending files to ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** The printer prints, is paused or does something else now. */
 export function isBusy(status: PrinterStatus): boolean {
   return status.state === 'printing' || status.state === 'paused' || (status.state !== 'offline' && !!status.busy);

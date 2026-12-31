@@ -39,13 +39,13 @@ bun run batch -- --help
 | Folder | Holds |
 | --- | --- |
 | `src/core/` | Geometry, slicing, file formats and print rules. No window code, so tests can run it directly. |
-| `src/renderer/` | The window: React components, the 3D view and the store. The store is split by topic (`store-*.ts`). |
+| `src/renderer/` | The window: React components, the 3D view and the store. The store is split by topic: the actions in `store-*.ts`, the fields and their types in `state/`. |
 | `src/shared/` | Types that the window and the main process both use. |
 | `electron/` | The main process: files, slicer programs, printers, updates. Handlers are split by topic (`ipc-*.ts`). |
 | `scripts/` | Build, package, live checks and the batch slicer. |
 | `tests/` | Unit tests. |
 
-The lint rules are in `biome.json`. A function may have at most 300 lines.
+The lint rules are in `biome.json`. A function may have at most 300 lines, and files may not import each other in a circle.
 
 ## Checks
 
@@ -171,6 +171,8 @@ From 0.8.5 on, the app reads `latest.json` only when `latest.json.sig` next to i
 - **Spoolman:** `PUT /api/v1/spool/{id}/use` with `use_weight`.
 
 **CAD parts.** A part is a list of steps (`src/core/cadPart.ts`) that `electron/cad-kernel.ts` builds with OpenCascade in its own process. Faces have names that come from the step that made them, so later steps find them again. A pattern repeats the solid that its step added or cut. A combine step holds a copy of the other part's steps and its place. OpenCascade often fails on a long helix in one piece, so a thread uses one piece for each turn, and the result is checked against the expected volume.
+
+**Sending.** `sending` in the store holds the file on its way to each printer. A printer gets one file at a time, and different printers do not wait for each other. A queued job is claimed there before its file is read, so no two printers take the same job.
 
 **A crashed window.** The page also watches the printers and starts the queue, so `electron/main.ts` loads it again after a crash. After a second crash within a minute it asks first.
 

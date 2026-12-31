@@ -9,7 +9,7 @@ export function createLibraryActions(
   print: PrintHelpers,
 ): Pick<AppState, 'loadLibrary' | 'sendLibraryFile' | 'deleteLibraryFile'> {
   const { set, get } = c;
-  const { deliver } = print;
+  const { sendDirect } = print;
 
   return {
     loadLibrary: async () => {
@@ -39,29 +39,17 @@ export function createLibraryActions(
         return;
       }
       const file: LibraryFile | undefined = st.printLibrary.find((f) => f.id === id);
-      set({ busy: true, busyText: `Sending ${file?.name ?? 'file'} to ${printer.name}\u2026`, notice: null });
-      try {
+      await sendDirect(printer, file?.name ?? 'print.gcode', async () => {
         const res = await window.api.libraryRead(id);
         if (!res.ok || !res.gcode) throw new Error(res.error ?? 'The library file could not be read.');
-        const name = res.file?.name ?? file?.name ?? 'print.gcode';
-        const grams = res.file?.grams ?? file?.grams ?? null;
-        const cost = res.file?.cost ?? file?.cost ?? null;
-        const sent = await deliver(printer, name, res.gcode, st.settings, grams, cost, id);
-        if (!sent.ok) throw new Error(sent.error ?? 'The printer refused the upload.');
-        set({
-          busy: false,
-          busyText: '',
-          notice: {
-            kind: 'info',
-            text: sent.handedOff
-              ? `Opened "${name}" in Bambu Connect. Start the print there.`
-              : `Sent "${name}" to ${printer.name}. The print is starting.`,
-          },
-        });
-        await get().refreshPrinterStatus(printer.id);
-      } catch (err) {
-        set({ busy: false, busyText: '', notice: { kind: 'error', text: errText(err) } });
-      }
+        return {
+          gcode: res.gcode,
+          settings: st.settings,
+          grams: res.file?.grams ?? file?.grams ?? null,
+          cost: res.file?.cost ?? file?.cost ?? null,
+          fileId: id,
+        };
+      });
     },
 
     deleteLibraryFile: async (id) => {

@@ -10,6 +10,8 @@ import type { UpdateAsset, UpdateCheckResult, UpdateDownloadResult, UpdateInstal
 
 /** An update file larger than this is stopped (500 MB). */
 export const MAX_UPDATE_BYTES = 500 * 1024 * 1024;
+/** A download that takes longer than this is stopped (30 minutes). */
+export const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const FEED_TIMEOUT_MS = 15000;
 const MAX_FEED_CHARS = 200_000;
 
@@ -284,6 +286,7 @@ export async function downloadUpdate(
   destDir: string,
   onProgress?: (p: UpdateProgress) => void,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = DOWNLOAD_TIMEOUT_MS,
 ): Promise<UpdateDownloadResult> {
   const url = String(asset?.url ?? '').trim();
   const sha = String(asset?.sha256 ?? '')
@@ -298,10 +301,15 @@ export async function downloadUpdate(
   const dest = path.resolve(destDir);
   const finalPath = path.join(dest, updateFileName(url));
   const partPath = `${finalPath}.part`;
+  const signal = AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
-    res = await fetchImpl(url, { headers: { 'User-Agent': `MeshSlice/${String(version ?? '')}` } });
-  } catch {
+    res = await fetchImpl(url, { headers: { 'User-Agent': `MeshSlice/${String(version ?? '')}` }, signal });
+  } catch (err) {
+    const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+    if (signal.aborted || name === 'TimeoutError' || name === 'AbortError') {
+      return { ok: false, error: 'The update download took too long and was stopped. Try again.' };
+    }
     return { ok: false, error: 'Could not start the update download. Check the internet connection and try again.' };
   }
   if (!res.ok) return { ok: false, error: `The update download answered with status ${res.status}.` };
@@ -328,8 +336,12 @@ export async function downloadUpdate(
       await handle.write(value);
       onProgress?.({ received, total });
     }
-  } catch {
-    failure = 'The update download stopped early. Check the internet connection and try again.';
+  } catch (err) {
+    const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+    failure =
+      signal.aborted || name === 'TimeoutError' || name === 'AbortError'
+        ? 'The update download took too long and was stopped. Try again.'
+        : 'The update download stopped early. Check the internet connection and try again.';
   } finally {
     await handle.close().catch(() => undefined);
   }

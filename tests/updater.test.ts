@@ -324,6 +324,33 @@ describe('update download', () => {
     mode = 'good';
   });
 
+  test('a download that never answers stops at the timeout and leaves no file', async () => {
+    const hanging = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+      })) as unknown as typeof fetch;
+    const res = await downloadUpdate(asset(), '0.3.0', dir, undefined, hanging, 20);
+    expect(res.error).toContain('took too long');
+    expect(await fsp.readdir(dir)).toEqual([]);
+  });
+
+  test('a body that stops after the headers also stops at the timeout and leaves no file', async () => {
+    const stalled = ((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              const fail = () => controller.error(init?.signal?.reason ?? new Error('aborted'));
+              init?.signal?.addEventListener('abort', fail);
+            },
+          }),
+        ),
+      )) as unknown as typeof fetch;
+    const res = await downloadUpdate(asset(), '0.3.0', dir, undefined, stalled, 20);
+    expect(res.error).toContain('took too long');
+    expect(await fsp.readdir(dir)).toEqual([]);
+  });
+
   test('a bad address or checksum is refused before any request', async () => {
     expect((await downloadUpdate({ url: 'file:///etc/passwd', sha256: 'a'.repeat(64) }, '0.3.0', dir)).error).toContain(
       'must start with https://',

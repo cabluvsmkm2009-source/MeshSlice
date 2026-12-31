@@ -215,7 +215,10 @@ export class PhoneServer {
       res.end(JSON.stringify(body));
     };
     if (!isAllowedPhonePeer(req.socket.remoteAddress, this.lanAllowed))
-      return json(403, { error: 'Only devices on the local network can use this page.' });
+      return json(403, {
+        error:
+          'Only devices on Tailscale can use this page. To use a phone on the same network, click Allow unencrypted link on this network in MeshSlice Studio.',
+      });
     const url = new URL(req.url ?? '/', 'http://phone');
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, {

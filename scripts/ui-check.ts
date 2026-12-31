@@ -1337,12 +1337,30 @@ async function run(): Promise<void> {
     'Clear asks before the history goes, and No keeps it',
     JSON.stringify(keptHistory),
   );
+  mock.octo.uploadMs = 3000;
   await evaluate(`window.__t.button('Retry', window.__t.section('History')).click()`);
+  const during = await poll(
+    () =>
+      evaluate<{ card: string; overlay: boolean } | null>(`(() => {
+        const card = [...document.querySelectorAll('.farm-card')].find((c) => c.textContent.includes('Sending "'));
+        if (!card) return null;
+        return { card: card.textContent, overlay: !!document.querySelector('.busy-overlay') };
+      })()`),
+    2500,
+  );
+  check(
+    !!during && during.card.includes('Octo One') && !during.overlay && !during.card.includes('Bed is clear'),
+    'the card of a printer shows what is being sent, and the window stays free',
+    JSON.stringify(during),
+  );
+  await evaluate(`document.querySelector('.farm-card').scrollIntoView({ block: 'center' })`);
+  await shot('13b-farm-sending.png');
+  mock.octo.uploadMs = 0;
   await poll(
     () =>
-      evaluate<boolean>(`(() => { const s = window.__store.getState(); return !s.busy && s.printHistory.length === 2; })()`).then(
-        (ready) => ready && mock.octo.uploads.length === uploadsBefore + 1,
-      ),
+      evaluate<boolean>(
+        `(() => { const s = window.__store.getState(); return Object.keys(s.sending).length === 0 && s.printHistory.length === 2; })()`,
+      ).then((ready) => ready && mock.octo.uploads.length === uploadsBefore + 1),
     8000,
   );
   const afterRetry = await evaluate<any>(

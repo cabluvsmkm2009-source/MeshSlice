@@ -89,7 +89,7 @@ export function FarmPrinters() {
                     Make active
                   </button>
                 )}
-                {st?.state === 'idle' && !st.busy && (
+                {st?.state === 'idle' && !st.busy && !sending[p.id] && (
                   <button
                     className="btn small"
                     title={

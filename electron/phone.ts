@@ -46,12 +46,33 @@ export function isLocalAddress(raw: string | undefined): boolean {
   );
 }
 
+/** True for a Tailscale IPv4 address (100.64.0.0 to 100.127.255.255). */
+export function isTailscaleAddress(raw: string | undefined): boolean {
+  const ip = String(raw ?? '')
+    .replace(/^::ffff:/i, '')
+    .toLowerCase();
+  const p = ip.split('.').map(Number);
+  if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  return p[0] === 100 && p[1] >= 64 && p[1] < 128;
+}
+
+/** True for loopback and Tailscale peers, plus local peers only when the user allowed them. */
+export function isAllowedPhonePeer(raw: string | undefined, lanAllowed: boolean): boolean {
+  const ip = String(raw ?? '')
+    .replace(/^::ffff:/i, '')
+    .toLowerCase();
+  if (ip === '::1' || ip.startsWith('127.')) return true;
+  if (isTailscaleAddress(ip)) return true;
+  return lanAllowed && isLocalAddress(ip);
+}
+
 /** Addresses of this computer that a phone can reach, home networks first. */
-function ownAddresses(): string[] {
-  const all = Object.values(os.networkInterfaces())
+export function ownAddressesFrom(interfaces: ReturnType<typeof os.networkInterfaces>, lanAllowed: boolean): string[] {
+  const all = Object.values(interfaces)
     .flatMap((list) => list ?? [])
     .filter((a) => a.family === 'IPv4' && !a.internal && isLocalAddress(a.address) && !a.address.startsWith('169.254.'))
-    .map((a) => a.address);
+    .map((a) => a.address)
+    .filter((ip) => lanAllowed || isTailscaleAddress(ip));
   const rank = (ip: string) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);
   return [...new Set(all)].sort((a, b) => rank(a) - rank(b));
 }
@@ -63,6 +84,7 @@ export class PhoneServer {
   private port = 0;
   private key = '';
   private error = '';
+  private lanAllowed = false;
   private state: PhoneSync = { printers: [], statuses: {}, alerts: {}, queued: 0 };
   private stateAt = 0;
   private wrong = new Map<string, { count: number; until: number }>();
@@ -73,7 +95,8 @@ export class PhoneServer {
   /** Start again when it was on before. */
   async restore(): Promise<void> {
     try {
-      const saved = JSON.parse(await fs.readFile(this.host.file, 'utf8')) as { on?: boolean; key?: string };
+      const saved = JSON.parse(await fs.readFile(this.host.file, 'utf8')) as { on?: boolean; key?: string; lanAllowed?: boolean };
+      this.lanAllowed = saved.lanAllowed === true;
       if (typeof saved.key === 'string' && (await this.host.codec.available())) this.key = (await this.host.codec.decrypt(saved.key)) ?? '';
       if (saved.on === true) await this.listen();
     } catch {
@@ -83,9 +106,17 @@ export class PhoneServer {
 
   info(): PhoneInfo {
     const on = !!this.server;
-    const addresses = on ? ownAddresses() : [];
-    const error = this.error || (on && addresses.length === 0 ? 'This computer is not on a local network.' : '');
-    return { on, links: addresses.map((ip) => `http://${ip}:${this.port}/#${this.key}`), ...(error ? { error } : {}) };
+    const addresses = on ? ownAddressesFrom(os.networkInterfaces(), this.lanAllowed) : [];
+    const noTailscale =
+      'Phone view uses Tailscale only. Install Tailscale on this computer and your phone, or allow an unencrypted link on this network.';
+    const error =
+      this.error || (on && addresses.length === 0 ? (this.lanAllowed ? 'This computer is not on a local network.' : noTailscale) : '');
+    return {
+      on,
+      links: addresses.map((ip) => `http://${ip}:${this.port}/#${this.key}`),
+      lanAllowed: this.lanAllowed,
+      ...(error ? { error } : {}),
+    };
   }
 
   async set(on: boolean): Promise<PhoneInfo> {
@@ -101,6 +132,12 @@ export class PhoneServer {
   async newLink(): Promise<PhoneInfo> {
     // Each request checks the key, so the old link stops at once.
     this.key = newKey();
+    await this.save();
+    return this.info();
+  }
+
+  async setLan(allow: boolean): Promise<PhoneInfo> {
+    this.lanAllowed = allow === true;
     await this.save();
     return this.info();
   }
@@ -121,7 +158,9 @@ export class PhoneServer {
   private async save(): Promise<void> {
     // Without a keychain the key is not written, and the next start makes a new link.
     const key = this.key && (await this.host.codec.available()) ? await this.host.codec.encrypt(this.key) : '';
-    await fs.writeFile(this.host.file, JSON.stringify({ on: !!this.server, key }), { mode: 0o600 }).catch(() => undefined);
+    await fs
+      .writeFile(this.host.file, JSON.stringify({ on: !!this.server, key, lanAllowed: this.lanAllowed }), { mode: 0o600 })
+      .catch(() => undefined);
   }
 
   private async listen(): Promise<void> {
@@ -175,7 +214,8 @@ export class PhoneServer {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       res.end(JSON.stringify(body));
     };
-    if (!isLocalAddress(req.socket.remoteAddress)) return json(403, { error: 'Only devices on the local network can use this page.' });
+    if (!isAllowedPhonePeer(req.socket.remoteAddress, this.lanAllowed))
+      return json(403, { error: 'Only devices on the local network can use this page.' });
     const url = new URL(req.url ?? '/', 'http://phone');
     if (req.method === 'GET' && url.pathname === '/') {
       res.writeHead(200, {

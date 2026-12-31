@@ -4,7 +4,7 @@ import type { AppState } from './store-types';
 import type { StoreApi } from './store-core';
 import { errText } from './store-print-shared';
 
-export function createPhoneActions(c: StoreApi): Pick<AppState, 'loadPhone' | 'setPhone' | 'newPhoneLink'> {
+export function createPhoneActions(c: StoreApi): Pick<AppState, 'loadPhone' | 'setPhone' | 'setPhoneLan' | 'newPhoneLink'> {
   const { set, get } = c;
   async function run(call: () => Promise<PhoneInfo>): Promise<void> {
     if (typeof window === 'undefined' || typeof window.api?.phoneInfo !== 'function') return;
@@ -18,6 +18,7 @@ export function createPhoneActions(c: StoreApi): Pick<AppState, 'loadPhone' | 's
   return {
     loadPhone: () => run(() => window.api.phoneInfo()),
     setPhone: (on) => run(() => window.api.phoneSet(on)),
+    setPhoneLan: (allow) => run(() => window.api.phoneSetLan(allow)),
     newPhoneLink: () => run(() => window.api.phoneNewLink()),
   };
 }

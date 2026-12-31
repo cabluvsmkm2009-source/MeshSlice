@@ -425,6 +425,8 @@ export interface PhoneInfo {
   on: boolean;
   /** Private links, one per network address of this computer. Anyone with a link can control the printers. */
   links: string[];
+  /** True when the user allowed unencrypted links on the local network. */
+  lanAllowed: boolean;
   error?: string;
 }
 
@@ -721,6 +723,8 @@ export interface MeshSliceApi {
   phoneInfo(): Promise<PhoneInfo>;
   /** Turn the phone view on or off. */
   phoneSet(on: boolean): Promise<PhoneInfo>;
+  /** Allow or block unencrypted links on the local network. */
+  phoneSetLan(allow: boolean): Promise<PhoneInfo>;
   /** Make a new private link. Phones with the old one lose access. */
   phoneNewLink(): Promise<PhoneInfo>;
   phoneSync(state: PhoneSync): void;

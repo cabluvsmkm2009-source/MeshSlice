@@ -176,6 +176,10 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
     await phoneReady;
     return phone.set(on === true);
   });
+  ipcMain.handle('phone:setLan', async (_e, allow: boolean): Promise<PhoneInfo> => {
+    await phoneReady;
+    return phone.setLan(allow === true);
+  });
   ipcMain.handle('phone:newLink', async (): Promise<PhoneInfo> => {
     await phoneReady;
     return phone.newLink();

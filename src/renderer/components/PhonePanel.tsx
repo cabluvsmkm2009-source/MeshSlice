@@ -13,8 +13,10 @@ export function PhonePanel() {
   const phone = useStore((s) => s.phone);
   const loadPhone = useStore((s) => s.loadPhone);
   const setPhone = useStore((s) => s.setPhone);
+  const setPhoneLan = useStore((s) => s.setPhoneLan);
   const newPhoneLink = useStore((s) => s.newPhoneLink);
   const [pick, setPick] = useState(0);
+  const [confirmingLan, setConfirmingLan] = useState(false);
   useEffect(() => void loadPhone(), [loadPhone]);
   const link = phone?.links[pick] ?? phone?.links[0] ?? '';
   if (!phone) return null;
@@ -31,6 +33,44 @@ export function PhonePanel() {
         use Tailscale: a free private network for your own devices. MeshSlice Studio must be running on this computer.
       </p>
       {phone.error && <div className="print-result err">{phone.error}</div>}
+      {phone.on && !phone.lanAllowed && (
+        <div className="print-result err">
+          {confirmingLan ? (
+            <>
+              <p role="alert" className="small">
+                Anyone on this network with the link can pause and stop your prints. The connection is not encrypted.
+              </p>
+              <button
+                className="btn small"
+                onClick={() => {
+                  setConfirmingLan(false);
+                  void setPhoneLan(true);
+                }}
+              >
+                Allow unencrypted link
+              </button>{' '}
+              <button className="btn small" onClick={() => setConfirmingLan(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button className="btn small" onClick={() => setConfirmingLan(true)}>
+              Allow unencrypted link on this network
+            </button>
+          )}
+        </div>
+      )}
+      {phone.on && phone.lanAllowed && (
+        <div className="print-result err">
+          <p className="small">
+            Anyone on your network with this link can pause and stop your prints. The connection is not encrypted, so use it only on a
+            network you trust.
+          </p>
+          <button className="btn small" onClick={() => void setPhoneLan(false)}>
+            Use Tailscale only
+          </button>
+        </div>
+      )}
       {phone.on && link && (
         <div className="phone-link">
           <QrPicture text={link} label="QR code with the phone link" />
@@ -49,11 +89,12 @@ export function PhonePanel() {
                 </select>
               </label>
             )}
-            <p className="muted small">
-              {isTailscale(link)
-                ? 'This link works anywhere, on phones signed in to your Tailscale network. Tailscale encrypts the connection. Anyone there with this link can pause and stop your prints.'
-                : 'Anyone on your network with this link can pause and stop your prints. The connection is not encrypted, so use it only on a network you trust.'}
-            </p>
+            {isTailscale(link) && (
+              <p className="muted small">
+                This link works anywhere, on phones signed in to your Tailscale network. Tailscale encrypts the connection. Anyone there
+                with this link can pause and stop your prints.
+              </p>
+            )}
             {!phone.links.some(isTailscale) && (
               <p className="muted small">
                 To use it away from home, install Tailscale on this computer and on your phone, sign in on both, and open this page again.

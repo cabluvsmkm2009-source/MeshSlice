@@ -94,6 +94,7 @@ const api: MeshSliceApi = {
   alertsSend: (alert) => ipcRenderer.send('alerts:send', alert),
   phoneInfo: () => ipcRenderer.invoke('phone:info'),
   phoneSet: (on) => ipcRenderer.invoke('phone:set', on),
+  phoneSetLan: (allow) => ipcRenderer.invoke('phone:setLan', allow),
   phoneNewLink: () => ipcRenderer.invoke('phone:newLink'),
   phoneSync: (state) => ipcRenderer.send('phone:sync', state),
   printerPushWatch: (printers) => ipcRenderer.send('printer:pushWatch', printers),

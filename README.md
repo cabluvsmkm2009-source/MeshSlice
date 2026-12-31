@@ -17,9 +17,16 @@ Before a stable release, each printer type is checked with real hardware. See th
 
 Get the latest build from the [Releases page](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest).
 
-The latest release has installers for Windows (x64), Linux (x64), macOS Apple Silicon and macOS Intel. Pick the file for your computer on that page.
+Pick the file for your computer on that page:
 
-The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
+- **Windows (x64):** `MeshSlice-<version>-win-x64-setup.exe`
+- **Linux (x64):** `MeshSlice-<version>-linux-x64.run`
+- **macOS 13 or later, Apple Silicon:** `MeshSlice-<version>-mac-arm64.dmg`
+- **macOS 13 or later, Intel:** `MeshSlice-<version>-mac-x64.dmg`
+
+The same page has `.zip` files for each system, and a `.tar.gz` file for Linux.
+
+The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). From 0.8.5 on, the app reads an update only when it carries the maker's signature. Older copies still update without that check. The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
 
 ## Build it yourself
 

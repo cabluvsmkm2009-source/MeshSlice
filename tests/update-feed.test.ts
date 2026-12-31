@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { normalizeUpdateFeedUrl, readUpdateFeedUrl, saveUpdateFeedUrl } from '../electron/update-feed';
-import { DEFAULT_UPDATE_FEED_URL } from '../src/shared/update';
+import { DEFAULT_UPDATE_FEED_URL, cleanReleaseText, releaseNoteLines } from '../src/shared/update';
 
 let dir = '';
 beforeAll(async () => {
@@ -41,5 +41,29 @@ describe('main-owned update feed address', () => {
     expect(await readUpdateFeedUrl(bad)).toBe(DEFAULT_UPDATE_FEED_URL);
     expect(normalizeUpdateFeedUrl(42)).toBe('');
     expect(normalizeUpdateFeedUrl('  https://a.example/x  ')).toBe('https://a.example/x');
+  });
+});
+
+describe('release notes as clean text', () => {
+  test('markdown markers are removed from the text', () => {
+    expect(cleanReleaseText('**Fixed**')).toBe('Fixed');
+    expect(cleanReleaseText('See `notes` and [the guide](https://example.test/x)')).toBe('See notes and the guide');
+    expect(cleanReleaseText('a *small* and __big__ change')).toBe('a small and big change');
+    expect(cleanReleaseText('2 * 3 = 6')).toBe('2 * 3 = 6');
+  });
+
+  test('headings, list items and paragraphs become lines, and blank lines go away', () => {
+    const notes = 'MeshSlice Studio 0.9.0\n\n**Fixed**\n- A clean line\n* Second item with **bold** text\n\n## Changed\nPlain line\n';
+    expect(releaseNoteLines(notes)).toEqual([
+      { kind: 'text', text: 'MeshSlice Studio 0.9.0' },
+      { kind: 'heading', text: 'Fixed' },
+      { kind: 'item', text: 'A clean line' },
+      { kind: 'item', text: 'Second item with bold text' },
+      { kind: 'heading', text: 'Changed' },
+      { kind: 'text', text: 'Plain line' },
+    ]);
+    expect(releaseNoteLines('')).toEqual([]);
+    expect(releaseNoteLines('\n  \n')).toEqual([]);
+    for (const line of releaseNoteLines(notes)) expect(line.text).not.toContain('**');
   });
 });

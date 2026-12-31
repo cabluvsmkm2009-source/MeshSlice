@@ -1,4 +1,5 @@
 import { Modal } from './Modal';
+import { ReleaseNotes } from './ReleaseNotes';
 import { useStore } from '../store';
 
 /** Start-up prompt: the update check found a newer version. Asks before it downloads and installs. */
@@ -33,7 +34,7 @@ export function UpdatePrompt() {
       stay
     >
       <p className="small">You have MeshSlice Studio {prompt.currentVersion}. Do you want to install the new version now?</p>
-      {info?.notes && <p className="muted small">{info.notes}</p>}
+      {info?.notes && <ReleaseNotes notes={info.notes} className="muted small update-notes" />}
       {downloading ? (
         <>
           <div className="update-bar">

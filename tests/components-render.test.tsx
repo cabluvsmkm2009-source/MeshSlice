@@ -617,10 +617,22 @@ describe('renderer components render static markup', () => {
     setStore({
       updatePrompt: { version: '0.9.0', currentVersion: '0.8.5' },
       recovery: null,
-      updateInfo: { ok: true, currentVersion: '0.8.5', latestVersion: '0.9.0', notes: 'Fixes', asset: { url: 'https://example.test/MeshSlice.exe', sha256: 'a'.repeat(64) }, platform: 'win-x64' },
+      updateInfo: {
+        ok: true,
+        currentVersion: '0.8.5',
+        latestVersion: '0.9.0',
+        notes: '**Fixed**\n- A clean line',
+        asset: { url: 'https://example.test/MeshSlice.exe', sha256: 'a'.repeat(64) },
+        platform: 'win-x64',
+      },
       updateDownloading: false,
     });
-    render('UpdatePrompt', <UpdatePrompt />, 'Install update');
+    const promptHtml = render('UpdatePrompt', <UpdatePrompt />, 'Install update');
+    // Release notes show as clean text, not raw markdown.
+    expect(promptHtml).not.toContain('**');
+    expect(promptHtml).toContain('Fixed');
+    expect(promptHtml).toContain('A clean line');
+    expect(promptHtml).toContain('release-note-item');
     setStore({
       updatePrompt: { version: '0.9.0', currentVersion: '0.8.5' },
       recovery: null,

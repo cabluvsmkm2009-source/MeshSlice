@@ -1,4 +1,5 @@
 import { Modal } from './Modal';
+import { ReleaseNotes } from './ReleaseNotes';
 import { useStore } from '../store';
 
 /** Updates window, opened from the title bar Help menu (Check for Updates…). */
@@ -32,7 +33,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
         <p className="update-status small">
           MeshSlice Studio <strong>{updateInfo.latestVersion}</strong> is available (you have {updateInfo.currentVersion}).
         </p>
-        {updateInfo.notes && <p className="muted small update-notes">{updateInfo.notes}</p>}
+        {updateInfo.notes && <ReleaseNotes notes={updateInfo.notes} className="muted small update-notes" />}
         {!updateInfo.asset ? (
           <p className="muted small update-status">The update feed has no download for this system ({updateInfo.platform}).</p>
         ) : downloadedUpdate ? (

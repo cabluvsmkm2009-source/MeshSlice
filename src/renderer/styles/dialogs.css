@@ -378,8 +378,31 @@
 }
 
 .update-notes {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.release-notes {
   margin: 0;
-  white-space: pre-wrap;
+  display: grid;
+  gap: 2px;
+}
+
+.release-notes p {
+  margin: 0;
+}
+
+.release-note-heading {
+  font-weight: 700;
+}
+
+.release-note-item {
+  padding-left: 12px;
+  text-indent: -10px;
+}
+
+.release-note-item::before {
+  content: "• ";
 }
 
 .update-bar {

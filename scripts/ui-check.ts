@@ -520,6 +520,53 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
   check(!!reach.view, 'the 3D view has a name', reach.view);
   check(reach.hits.every(Boolean) && reach.small.length === 0, 'info buttons and checkboxes can be hit in 24 px', JSON.stringify(reach));
 
+  await cdp?.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await cdp?.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  const rings = await evaluate<any[]>(`(() => {
+    const fixture = document.createElement('div');
+    fixture.id = '__focus-fixture';
+    fixture.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;';
+    fixture.innerHTML = [
+      '<select class="combine-select"><option>One</option></select>',
+      '<input class="printer-search" />',
+      '<textarea class="code-area"></textarea>',
+      '<div class="field"><input type="text" /><select><option>One</option></select></div>',
+      '<div class="tf-axis"><input type="number" /></div>',
+      '<div class="inline-op"><input type="number" /></div>',
+      '<div class="print-form"><input type="password" /></div>',
+    ].join('');
+    document.body.appendChild(fixture);
+    const items = [
+      ['.combine-select', '.combine-select'],
+      ['.printer-search', '.printer-search'],
+      ['.code-area', '.code-area'],
+      ['.field input', '.field input'],
+      ['.field select', '.field select'],
+      ['.tf-axis input', '.tf-axis input'],
+      ['.inline-op input[type="number"]', '.inline-op input[type="number"]'],
+      ['.print-form input[type="password"]', '.print-form input[type="password"]'],
+    ];
+    const out = items.map(([selector, query]) => {
+      const el = fixture.querySelector(query);
+      el.focus();
+      const style = getComputedStyle(el);
+      return {
+        selector,
+        focused: document.activeElement === el,
+        visible: el.matches(':focus-visible'),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+      };
+    });
+    fixture.remove();
+    return out;
+  })()`);
+  check(
+    rings.every((r) => r.focused && r.visible && r.outlineStyle !== 'none' && r.outlineWidth >= 2),
+    'form controls show a 2 px keyboard focus ring',
+    JSON.stringify(rings),
+  );
+
   // The view is made in a React effect after the first paint, and a slow computer paints late.
   await poll(() => evaluate<boolean>(`!!(window.__viewport && window.__viewport())`), 30000);
   const noGl = await evaluate<{ failed: boolean; text: string }>(`(() => {

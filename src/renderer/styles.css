@@ -942,7 +942,6 @@ select {
 }
 
 .combine-select:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -981,7 +980,6 @@ select {
 .printer-search {
   width: 100%;
   margin: 2px 0 8px;
-  outline: none;
 }
 
 .printer-search:focus {
@@ -1084,7 +1082,6 @@ select {
   font-size: 14px;
   width: 82px;
   text-align: right;
-  outline: none;
   transition: border-color 0.12s ease;
 }
 
@@ -1132,7 +1129,6 @@ select {
   font-size: 12px;
   line-height: 1.5;
   resize: vertical;
-  outline: none;
   white-space: pre;
   tab-size: 2;
 }
@@ -1320,7 +1316,6 @@ select {
 }
 
 .tf-axis input:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -1939,7 +1934,6 @@ select {
   padding: 4px 8px;
   font-size: 14px;
   text-align: right;
-  outline: none;
 }
 
 .inline-op input[type="number"]:focus {
@@ -2125,7 +2119,6 @@ select {
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 14px;
-  outline: none;
 }
 
 .print-form input[type="password"]:focus {
@@ -3463,4 +3456,16 @@ label:has(> input[type="checkbox"]) {
 }
 .boot-error pre {
   white-space: pre-wrap;
+}
+
+.combine-select:focus-visible,
+.printer-search:focus-visible,
+.code-area:focus-visible,
+.field input:focus-visible,
+.field select:focus-visible,
+.tf-axis input:focus-visible,
+.inline-op input[type="number"]:focus-visible,
+.print-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

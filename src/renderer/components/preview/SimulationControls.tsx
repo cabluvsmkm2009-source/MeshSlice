@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { SIM_SPEEDS } from '../../../core/simulate';
 import { useStore } from '../../store';
 

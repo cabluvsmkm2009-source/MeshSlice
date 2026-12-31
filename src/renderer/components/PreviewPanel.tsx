@@ -1,6 +1,6 @@
 import { SimulationControls } from './preview/SimulationControls';
 import { PreviewLegend } from './preview/PreviewLegend';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { getPrintTimeline } from '../../core/simulate';
 import { clampLayerIndex, layerStartPoint, parseLayerJump } from '../../core/layers';
 import { filamentGrams } from '../../core/printInfo';

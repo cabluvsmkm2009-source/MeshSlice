@@ -1,3 +1,5 @@
+import type { JSX } from 'react';
+
 export function BootError({ error }: { error: unknown }): JSX.Element {
   const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
   return (

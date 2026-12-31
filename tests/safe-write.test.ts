@@ -51,6 +51,25 @@ describe('writing a file a person picked', () => {
     expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
   });
 
+  test('a folder that allows edits but not new files keeps the old file and explains why', async () => {
+    const file = path.join(dir, 'locked.meshslice');
+    await fs.writeFile(file, 'the earlier project');
+    const spy = spyOn(fs, 'open').mockRejectedValue(Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' }));
+    try {
+      await expect(writeFileSafe(file, 'new project')).rejects.toThrow(
+        'You do not have permission to change files in this folder. Pick another folder.',
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await fs.readFile(file, 'utf8')).toBe('the earlier project');
+    expect((await fs.readdir(dir)).filter((n) => n.includes('.part'))).toEqual([]);
+  });
+
+  test('permission errors use plain words', () => {
+    expect(writeErrorText(Object.assign(new Error('EACCES'), { code: 'EACCES' }))).toContain('do not have permission');
+  });
+
   test('other errors keep their text', () => {
     expect(writeErrorText(new Error('no such folder'))).toBe('no such folder');
   });

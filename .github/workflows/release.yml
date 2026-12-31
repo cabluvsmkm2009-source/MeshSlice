@@ -1,0 +1,187 @@
+name: Release
+
+# Makes a draft release with the Windows, Linux and macOS packages, latest.json and latest.json.sig.
+# Run it by hand on the commit to release, check the checksums, then publish the draft.
+# It needs the secrets MESHSLICE_UPDATE_KEY_FILE (the key file text) and MESHSLICE_UPDATE_KEY_PASSWORD.
+# Rollback steps: docs/developer-guide.md, "Publishing a release and rollback".
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example v0.8.6. It must match the version in package.json."
+        required: true
+        type: string
+      notes:
+        description: "Release notes for the update window. Leave empty for a short default."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: The tag matches package.json and is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+            echo "The tag $TAG does not match the version $version in package.json."
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "The release $TAG exists already."
+            exit 1
+          fi
+      - run: bun install --frozen-lockfile
+      - name: Check the packages for known problems
+        run: bun audit
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+
+  packages:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            only: win-x64,linux-x64
+            artifact: packages-linux
+          - os: macos-latest
+            only: mac-arm64,mac-x64
+            artifact: packages-mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MESHSLICE_MAC_IDENTITY: ${{ secrets.MESHSLICE_MAC_IDENTITY }}
+      MESHSLICE_MAC_NOTARY_PROFILE: ${{ secrets.MESHSLICE_MAC_NOTARY_PROFILE }}
+      MESHSLICE_WIN_CERT_PASSWORD: ${{ secrets.MESHSLICE_WIN_CERT_PASSWORD }}
+      MESHSLICE_WIN_CERT_PFX_BASE64: ${{ secrets.MESHSLICE_WIN_CERT_PFX_BASE64 }}
+      MESHSLICE_MAC_CERT_P12_BASE64: ${{ secrets.MESHSLICE_MAC_CERT_P12_BASE64 }}
+      MESHSLICE_MAC_CERT_P12_PASSWORD: ${{ secrets.MESHSLICE_MAC_CERT_P12_PASSWORD }}
+      MESHSLICE_NOTARY_APPLE_ID: ${{ secrets.MESHSLICE_NOTARY_APPLE_ID }}
+      MESHSLICE_NOTARY_TEAM_ID: ${{ secrets.MESHSLICE_NOTARY_TEAM_ID }}
+      MESHSLICE_NOTARY_PASSWORD: ${{ secrets.MESHSLICE_NOTARY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Install package tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zip unzip p7zip-full
+      - name: Decode the Windows signing certificate
+        if: runner.os == 'Linux' && env.MESHSLICE_WIN_CERT_PFX_BASE64 != ''
+        run: |
+          umask 077
+          cert="$RUNNER_TEMP/meshslice-sign.pfx"
+          printf '%s' "$MESHSLICE_WIN_CERT_PFX_BASE64" | base64 -d > "$cert"
+          chmod 600 "$cert"
+          echo "MESHSLICE_WIN_CERT=$cert" >> "$GITHUB_ENV"
+      - name: Import the macOS signing certificate
+        if: runner.os == 'macOS' && env.MESHSLICE_MAC_CERT_P12_BASE64 != ''
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/meshslice-signing.keychain-db"
+          cert="$RUNNER_TEMP/meshslice-signing.p12"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "MESHSLICE_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          printf '%s' "$MESHSLICE_MAC_CERT_P12_BASE64" | base64 -d > "$cert"
+          chmod 600 "$cert"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert" -P "$MESHSLICE_MAC_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          existing="$(security list-keychains -d user | tr -d '"')"
+          security list-keychains -d user -s "$keychain" $existing
+          rm -f "$cert"
+      - name: Store the macOS notarization login
+        if: runner.os == 'macOS' && env.MESHSLICE_MAC_NOTARY_PROFILE != '' && env.MESHSLICE_NOTARY_APPLE_ID != ''
+        run: |
+          xcrun notarytool store-credentials "$MESHSLICE_MAC_NOTARY_PROFILE" \
+            --apple-id "$MESHSLICE_NOTARY_APPLE_ID" \
+            --team-id "$MESHSLICE_NOTARY_TEAM_ID" \
+            --password "$MESHSLICE_NOTARY_PASSWORD"
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Make the packages
+        run: bun run package -- --no-build --only ${{ matrix.only }}
+      - name: Remove the temporary macOS keychain
+        if: always() && runner.os == 'macOS' && env.MESHSLICE_KEYCHAIN != ''
+        run: security delete-keychain "$MESHSLICE_KEYCHAIN" || true
+      - name: Keep the packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: release/*
+          retention-days: 3
+          if-no-files-found: error
+
+  draft:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Get the packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: artifacts
+      - name: Make the update feed
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.run' -o -name '*.tar.gz' -o -name '*.dmg' \) -exec mv {} release/ \;
+          bun run release-feed -- --dir release --notes "$NOTES"
+      - name: Sign the update feed
+        env:
+          UPDATE_KEY_FILE: ${{ secrets.MESHSLICE_UPDATE_KEY_FILE }}
+          UPDATE_KEY_PASSWORD: ${{ secrets.MESHSLICE_UPDATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$UPDATE_KEY_FILE" ] || [ -z "$UPDATE_KEY_PASSWORD" ]; then
+            echo "Add the secrets MESHSLICE_UPDATE_KEY_FILE and MESHSLICE_UPDATE_KEY_PASSWORD first."
+            echo "Installed copies from 0.8.5 on read latest.json only with a signature."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/meshslice-update-key.json"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf '%s' "$UPDATE_KEY_FILE" > "$key"
+          MESHSLICE_UPDATE_KEY_PASSWORD="$UPDATE_KEY_PASSWORD" bun run update-key sign "$key" release/latest.json
+      - name: Check that the signed feed is complete
+        run: test -s release/latest.json.sig
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          version="${TAG#v}"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "MeshSlice Studio $version" \
+            --notes "${NOTES:-MeshSlice Studio $version}" \
+            release/*
+      - name: Show the checksums to compare before publishing
+        run: |
+          (cd release && sha256sum * | tee -a "$GITHUB_STEP_SUMMARY")
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Draft only. Compare these SHA-256 values, then publish the draft on the releases page." >> "$GITHUB_STEP_SUMMARY"
+          echo "Rollback steps: docs/developer-guide.md, \"Publishing a release and rollback\"." >> "$GITHUB_STEP_SUMMARY"

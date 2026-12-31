@@ -11,6 +11,7 @@ import { clearSculptSession } from './store-sculpt';
 import { rectangleSketch, type Sketch } from '../core/sketch';
 import { defaultCadOperation, type CadOperation } from '../core/cad';
 import type { AssemblyJoint, Configuration } from '../core/engineering';
+import { trimUndo } from './undo-budget';
 
 type CreateFn = StateCreator<AppState, [], [], AppState>;
 type StoreSet = Parameters<CreateFn>[0];
@@ -72,8 +73,7 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       lastCoalesce.time = now;
       return { dirty: true };
     }
-    const past = [...st.past, snapshotOf(st)];
-    if (past.length > 60) past.shift();
+    const past = trimUndo([...st.past, snapshotOf(st)]);
     lastCoalesce = { key, time: now };
     return { past, future: [], dirty: true };
   };

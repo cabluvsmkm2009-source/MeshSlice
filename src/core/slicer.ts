@@ -6,17 +6,9 @@ import { normalizeHex } from './paint';
 import { prepareModel, type SliceModel, type SliceObject, type SliceResult } from './sliceModel';
 import { segmentColor } from './slicePaint';
 import { PlateWriter, planSteps } from './sliceWrite';
-import {
-  addBrimPaths,
-  addModelLayerPaths,
-  addRaftPaths,
-  addSkirtPaths,
-  addSupportPaths,
-  emptyBuckets,
-  pointInPolygons,
-  type PathBuckets,
-  type LayerPaint,
-} from './toolpaths';
+import { emptyBuckets, pointInPolygons, type PathBuckets, type LayerPaint } from './toolpaths-core';
+import { addModelLayerPaths } from './toolpaths-model';
+import { addBrimPaths, addRaftPaths, addSkirtPaths, addSupportPaths } from './toolpaths-support';
 import type { PrintSettings } from './types';
 
 export { crossSectionPolygons } from './crossSection';

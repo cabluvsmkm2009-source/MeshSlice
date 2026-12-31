@@ -34,6 +34,8 @@ function PaintBar() {
             className={`swatch ${!paintSupport && !paintErase && paintColor === c ? 'active' : ''}`}
             style={{ background: c }}
             title={c}
+            aria-label={`Paint color ${c}`}
+            aria-pressed={!paintSupport && !paintErase && paintColor === c}
             onClick={() => {
               setPaintColor(c);
               setPaintSupport(null);
@@ -57,6 +59,7 @@ function PaintBar() {
       <div className="seg compact">
         <button
           className={`seg-btn ${!paintSupport && !paintErase ? 'active' : ''}`}
+          aria-pressed={!paintSupport && !paintErase}
           onClick={() => {
             setPaintSupport(null);
             setPaintErase(false);
@@ -66,6 +69,7 @@ function PaintBar() {
         </button>
         <button
           className={`seg-btn ${!paintSupport && paintErase ? 'active' : ''}`}
+          aria-pressed={!paintSupport && paintErase}
           onClick={() => {
             setPaintSupport(null);
             setPaintErase(true);
@@ -75,6 +79,7 @@ function PaintBar() {
         </button>
         <button
           className={`seg-btn ${paintSupport === 'enforce' ? 'active' : ''}`}
+          aria-pressed={paintSupport === 'enforce'}
           onClick={() => setPaintSupport(paintSupport === 'enforce' ? null : 'enforce')}
           title="Force support under the painted faces"
         >
@@ -82,6 +87,7 @@ function PaintBar() {
         </button>
         <button
           className={`seg-btn ${paintSupport === 'block' ? 'active' : ''}`}
+          aria-pressed={paintSupport === 'block'}
           onClick={() => setPaintSupport(paintSupport === 'block' ? null : 'block')}
           title="Stop support under the painted faces"
         >

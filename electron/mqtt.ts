@@ -1,6 +1,7 @@
 // Small MQTT 3.1.1 client over TLS: connect, subscribe, publish with acknowledgement, keepalive.
 // It covers what a Bambu Lab printer needs, so no extra package is shipped.
 import tls from 'node:tls';
+import { CERT_CHANGED, type CertPins } from './cert-pin';
 
 export interface MqttOptions {
   host: string;
@@ -9,6 +10,8 @@ export interface MqttOptions {
   password: string;
   clientId: string;
   timeoutMs?: number;
+  pins?: CertPins;
+  pinScope?: string;
 }
 
 const KEEPALIVE_S = 30;
@@ -88,6 +91,10 @@ export class MqttClient {
       const socket = tls.connect({ host, port, rejectUnauthorized: false });
       this.socket = socket;
       socket.on('secureConnect', () => {
+        if (this.opts.pins && this.opts.pinScope) {
+          const pin = this.opts.pins.check(this.opts.pinScope, socket.getPeerCertificate());
+          if (pin === 'changed' || pin === 'missing') return fail(new Error(CERT_CHANGED));
+        }
         const flags = 0xc2; // user name, password, clean session
         const head = Buffer.concat([str('MQTT'), Buffer.from([4, flags, 0, KEEPALIVE_S])]);
         socket.write(packet(0x10, Buffer.concat([head, str(clientId), str(username), str(password)])));

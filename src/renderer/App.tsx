@@ -206,6 +206,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <h1 className="sr-only">MeshSlice Studio</h1>
       <TopBar setPrintOpen={setPrintOpen} setFarmOpen={setFarmOpen} reviewing={reviewOpen} onReview={() => setReviewOpen((v) => !v)} />
 
       <div className="body">
@@ -222,13 +223,9 @@ export default function App() {
             )}
             {mode === 'model' && objects.length === 0 && !activeTool && <EmptyHint />}
             {mode === 'model' && <ToolBar />}
-            {/* Always there: a screen reader only tells changes inside a status that it already knows. */}
-            <div className="sr-only" role="status">
-              {busy ? busyText || 'Slicing the plate…' : ''}
-            </div>
             {busy && (
               <div className="busy-overlay">
-                <div className="busy-card">
+                <div className="busy-card" role="status" aria-live="polite" aria-atomic="true">
                   <span className="spinner big" />
                   <div aria-hidden="true">
                     <div className="busy-title">{busyText || 'Slicing the plate…'}</div>

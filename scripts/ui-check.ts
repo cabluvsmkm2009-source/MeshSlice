@@ -499,7 +499,7 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
 
   const reach = await evaluate<any>(`(async () => {
     const st = window.__store.getState;
-    const said = () => document.querySelector('.stage [role="status"]').textContent;
+    const said = () => document.querySelector('.stage [role="status"]')?.textContent ?? '';
     const quiet = said();
     window.__store.setState({ busy: true, busyText: 'Slicing plate 1' });
     await new Promise((r) => setTimeout(r, 100));
@@ -513,11 +513,178 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     const hits = [[-11, 0], [11, 0], [0, -11], [0, 11]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy) === btn);
     const labels = [...document.querySelectorAll('label')].filter((l) => l.offsetParent && l.querySelector(':scope > input[type="checkbox"]'));
     const small = labels.map((l) => Math.round(l.getBoundingClientRect().height)).filter((h) => h < 24);
-    return { quiet, busy, hits, labels: labels.length, small, view: document.querySelector('.viewport').getAttribute('aria-label') };
+    return { quiet, busy, hits, labels: labels.length, small, view: document.querySelector('.viewport').getAttribute('aria-label'), heading: document.querySelector('h1')?.textContent?.trim() || '' };
   })()`);
   check(reach.quiet === '' && reach.busy === 'Slicing plate 1', 'a screen reader hears the progress', JSON.stringify(reach));
+  check(reach.heading === 'MeshSlice Studio', 'the page has a main heading', reach.heading);
   check(!!reach.view, 'the 3D view has a name', reach.view);
   check(reach.hits.every(Boolean) && reach.small.length === 0, 'info buttons and checkboxes can be hit in 24 px', JSON.stringify(reach));
+
+  await cdp?.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await cdp?.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  const rings = await evaluate<any[]>(`(() => {
+    const fixture = document.createElement('div');
+    fixture.id = '__focus-fixture';
+    fixture.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;';
+    fixture.innerHTML = [
+      '<select class="combine-select"><option>One</option></select>',
+      '<input class="printer-search" />',
+      '<textarea class="code-area"></textarea>',
+      '<div class="field"><input type="text" /><select><option>One</option></select></div>',
+      '<div class="tf-axis"><input type="number" /></div>',
+      '<div class="inline-op"><input type="number" /></div>',
+      '<div class="print-form"><input type="password" /></div>',
+    ].join('');
+    document.body.appendChild(fixture);
+    const items = [
+      ['.combine-select', '.combine-select'],
+      ['.printer-search', '.printer-search'],
+      ['.code-area', '.code-area'],
+      ['.field input', '.field input'],
+      ['.field select', '.field select'],
+      ['.tf-axis input', '.tf-axis input'],
+      ['.inline-op input[type="number"]', '.inline-op input[type="number"]'],
+      ['.print-form input[type="password"]', '.print-form input[type="password"]'],
+    ];
+    const out = items.map(([selector, query]) => {
+      const el = fixture.querySelector(query);
+      el.focus();
+      const style = getComputedStyle(el);
+      return {
+        selector,
+        focused: document.activeElement === el,
+        visible: el.matches(':focus-visible'),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+      };
+    });
+    fixture.remove();
+    return out;
+  })()`);
+  check(
+    rings.every((r) => r.focused && r.visible && r.outlineStyle !== 'none' && r.outlineWidth >= 2),
+    'form controls show a 2 px keyboard focus ring',
+    JSON.stringify(rings),
+  );
+
+  await cdp?.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const motion = await evaluate<{ selector: string; transition: number; animation: number }[]>(`(() => {
+    const fixture = document.createElement('div');
+    fixture.id = '__motion-fixture';
+    fixture.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    fixture.innerHTML = '<button class="btn">Button</button><span class="spinner"></span>';
+    document.body.appendChild(fixture);
+    const time = (value) => Math.max(...value.split(',').map((part) => {
+      const s = part.trim();
+      const n = parseFloat(s);
+      return s.endsWith('ms') ? n / 1000 : n;
+    }));
+    const out = [...fixture.querySelectorAll('.btn, .spinner')].map((el) => {
+      const style = getComputedStyle(el);
+      return { selector: el.className, transition: time(style.transitionDuration), animation: time(style.animationDuration) };
+    });
+    fixture.remove();
+    return out;
+  })()`);
+  await cdp?.send('Emulation.setEmulatedMedia', { features: [] });
+  check(
+    motion.length === 2 && motion.every((m) => m.transition <= 0.001 && m.animation <= 0.001),
+    'reduced motion turns off button and spinner animation',
+    JSON.stringify(motion),
+  );
+
+  // The view is made in a React effect after the first paint, and a slow computer paints late.
+  await poll(() => evaluate<boolean>(`!!(window.__viewport && window.__viewport())`), 30000);
+  const noGl = await evaluate<{ failed: boolean; text: string }>(`(() => {
+    const el = document.querySelector('.viewport-failed');
+    return { failed: !!el, text: el?.textContent?.trim() ?? '' };
+  })()`);
+  if (noGl.failed) check(noGl.text.includes('cannot show the 3D view'), 'the failed 3D view explains the problem', noGl.text);
+  if (!noGl.failed) {
+    const viewKeys = await evaluate<any>(`(async () => {
+    const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+    const vp = document.querySelector('.viewport');
+    const label = vp.getAttribute('aria-label') || '';
+    vp.focus();
+    const focused = document.activeElement === vp;
+    const view = window.__viewport && window.__viewport();
+    if (!view) return { focused, label, ready: false };
+    const round = (p) => p.map((n) => Math.round(n * 1000) / 1000);
+    const pose = () => { const p = view.viewPose(); return { position: round(p.position), target: round(p.target), distance: p.distance }; };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const press = async (key, more = {}) => {
+      const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more });
+      vp.dispatchEvent(ev);
+      await wait();
+      return ev.defaultPrevented;
+    };
+    view.resetView();
+    await wait(100);
+    const home = pose();
+    const turnKey = await press('ArrowRight');
+    const turned = pose();
+    const tiltKey = await press('ArrowUp');
+    const tilted = pose();
+    const panKey = await press('ArrowRight', { shiftKey: true });
+    const panned = pose();
+    const inKey = await press('+');
+    const closer = pose();
+    const outKey = await press('-');
+    const farther = pose();
+    await press('Home');
+    const back = pose();
+    return {
+      focused, label, ready: true,
+      keysHandled: turnKey && tiltKey && panKey && inKey && outKey,
+      turned: !same(turned.position, home.position) && same(turned.target, home.target) && Math.abs(turned.distance - home.distance) < 0.05,
+      turnedRight: turned.position[0] > home.position[0],
+      tilted: !same(tilted.position, turned.position) && same(tilted.target, turned.target),
+      lifted: tilted.position[2] > turned.position[2],
+      panned: !same(panned.position, tilted.position) && !same(panned.target, tilted.target) && Math.abs(panned.distance - tilted.distance) < 0.05,
+      zoomedIn: closer.distance < panned.distance - 0.01 && same(closer.target, panned.target),
+      zoomedOut: farther.distance > closer.distance + 0.01 && same(farther.target, closer.target),
+      home: same(back.position, home.position) && same(back.target, home.target),
+    };
+  })()`);
+    check(
+      viewKeys.focused && viewKeys.ready === true && /arrow/i.test(viewKeys.label) && /zoom/i.test(viewKeys.label),
+      'the 3D view takes the keyboard and says which keys it uses',
+      JSON.stringify(viewKeys),
+    );
+    check(
+      viewKeys.keysHandled &&
+        viewKeys.turned &&
+        viewKeys.turnedRight &&
+        viewKeys.tilted &&
+        viewKeys.lifted &&
+        viewKeys.panned &&
+        viewKeys.zoomedIn &&
+        viewKeys.zoomedOut &&
+        viewKeys.home,
+      'arrow keys turn and move the view, plus and minus zoom it, and Home resets it',
+      JSON.stringify(viewKeys),
+    );
+
+    const hiddenView = await evaluate<any>(`(() => {
+    const view = window.__viewport && window.__viewport();
+    if (!view) return { ready: false };
+    const wasDrawing = view.loopRunning();
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    const paused = !view.loopRunning();
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const resumed = view.loopRunning();
+    return { ready: true, wasDrawing, paused, resumed };
+  })()`);
+    check(
+      hiddenView.ready && hiddenView.wasDrawing && hiddenView.paused && hiddenView.resumed,
+      'the 3D view rests while the window is hidden',
+      JSON.stringify(hiddenView),
+    );
+  } else {
+    console.log('SKIP  3D view interaction checks: no usable WebGL on this computer');
+  }
 
   const search = await evaluate<any>(`(async () => {
     window.__store.getState().setNotice(null);
@@ -678,10 +845,15 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     const look = await evaluate<any>(`(async () => {
       window.__store.getState().setNotice(null);
       await new Promise((r) => setTimeout(r, 80));
+      // Switch with no fade, so a slow computer cannot catch the colors half way.
+      const freeze = document.createElement('style');
+      freeze.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+      document.head.appendChild(freeze);
       const pick = document.querySelector('.theme-select');
       pick.value = '${theme}';
       pick.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 300));
+      for (let i = 0; i < 100 && document.documentElement.dataset.theme !== '${theme}'; i++) await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => setTimeout(r, 80));
       const rgb = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
       const lum = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
       const back = (el) => {
@@ -709,6 +881,7 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
         const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         if (ratio < 4.5) faint.push(name + ' ' + ratio.toFixed(1));
       }
+      freeze.remove();
       return { set: document.documentElement.dataset.theme, small, faint };
     })()`);
     check(look.set === theme && look.small.length === 0, `${theme} theme: no text under 12 px`, JSON.stringify(look.small.slice(0, 8)));
@@ -771,10 +944,14 @@ async function run(): Promise<void> {
   await shot('00-slicer-setup.png');
   await evaluate(`window.__t.click('Use the built-in slicer')`);
   await sleep(150);
-  const afterSetup = await evaluate<{ open: boolean; engine: string }>(
-    `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine })`,
+  const afterSetup = await evaluate<{ open: boolean; engine: string; dirty: boolean }>(
+    `({ open: !!document.querySelector('[aria-label="Set up slicing"]'), engine: window.__store.getState().settings.engine, dirty: window.__store.getState().dirty })`,
   );
-  check(!afterSetup.open && afterSetup.engine === 'builtin', 'the setup closes and keeps the choice', JSON.stringify(afterSetup));
+  check(
+    !afterSetup.open && afterSetup.engine === 'builtin' && !afterSetup.dirty,
+    'the setup closes and keeps the choice, without unsaved changes',
+    JSON.stringify(afterSetup),
+  );
 
   // Below 1200 px only one side panel is open, so these checks need a wider window than some CI computers have.
   await resizeWindow(1440, 900);

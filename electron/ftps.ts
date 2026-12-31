@@ -1,12 +1,15 @@
 // Upload one file over FTP with TLS from the first byte (port 990), as Bambu Lab printers expect.
 import net from 'node:net';
 import tls from 'node:tls';
+import { CERT_CHANGED, type CertPins } from './cert-pin';
 
 export interface FtpsOptions {
   host: string;
   port: number;
   username: string;
   password: string;
+  pins?: CertPins;
+  pinScope?: string;
 }
 
 const REPLY_MS = 20_000;
@@ -18,6 +21,33 @@ export async function ftpsUpload(opts: FtpsOptions, remotePath: string, data: Bu
   if (/[\r\n]/.test(remotePath)) throw new Error('The file name is not valid.');
   let session: Buffer | undefined;
   const ctrl = tls.connect({ host: opts.host, port: opts.port, rejectUnauthorized: false });
+  const ctrlSecure = new Promise<void>((resolve, reject) => {
+    const onSecure = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = (e: Error) => {
+      cleanup();
+      reject(e);
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error('The printer closed the file connection.'));
+    };
+    const cleanup = () => {
+      ctrl.off('secureConnect', onSecure);
+      ctrl.off('error', onError);
+      ctrl.off('close', onClose);
+    };
+    ctrl.once('secureConnect', onSecure);
+    ctrl.once('error', onError);
+    ctrl.once('close', onClose);
+  });
+  const checkPin = (socket: tls.TLSSocket) => {
+    if (!opts.pins || !opts.pinScope) return;
+    const pin = opts.pins.check(opts.pinScope, socket.getPeerCertificate());
+    if (pin === 'changed' || pin === 'missing') throw new Error(CERT_CHANGED);
+  };
   ctrl.on('session', (s) => (session = s));
   let text = '';
   let ended: Error | null = null;
@@ -67,6 +97,8 @@ export async function ftpsUpload(opts: FtpsOptions, remotePath: string, data: Bu
   };
 
   try {
+    await ctrlSecure;
+    checkPin(ctrl);
     const hello = await reply();
     if (hello.code !== 220) throw new Error('The printer is not ready for file uploads.');
     const user = await command(`USER ${opts.username}`, [331, 230]);
@@ -97,7 +129,16 @@ export async function ftpsUpload(opts: FtpsOptions, remotePath: string, data: Bu
         else resolve();
       };
       sock.on('error', (e) => done(e));
-      sock.on('secureConnect', () => sock.end(data, () => done()));
+      sock.on('secureConnect', () => {
+        try {
+          checkPin(sock);
+        } catch (e) {
+          sock.destroy();
+          done(e as Error);
+          return;
+        }
+        sock.end(data, () => done());
+      });
     });
     if (dataError) throw dataError;
     const stored = await reply(STORE_MS);

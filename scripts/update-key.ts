@@ -1,7 +1,7 @@
 // The key that signs the update feed. Only its owner has it, in a file that a password protects.
 //   bun run update-key create <key file>                    make a key, once
 //   bun run update-key sign <key file> <.../latest.json>    sign a release, next to its latest.json
-// Neither command shows or stores the password.
+// Neither command shows or stores the password. In an automated release set MESHSLICE_UPDATE_KEY_PASSWORD for sign.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,7 +52,9 @@ if (command === 'create' && keyArg) {
   const text = fs.readFileSync(feed);
   const { version } = JSON.parse(text.toString('utf8')) as { version?: string };
   const locked = fs.readFileSync(path.resolve(keyArg), 'utf8');
-  const privateKey = unlockKey(locked, await askPassword(`Password to sign version ${version}: `));
+  const fromEnv = process.env.MESHSLICE_UPDATE_KEY_PASSWORD;
+  const password = fromEnv ? fromEnv : await askPassword(`Password to sign version ${version}: `);
+  const privateKey = unlockKey(locked, password);
   if (!privateKey) stop('Wrong password, or a damaged key file. Nothing was signed.');
   const signature = signText(text, privateKey);
   if (!feedIsSigned(text, signature))

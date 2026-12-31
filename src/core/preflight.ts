@@ -3,7 +3,7 @@
 // suggested one-click fix.
 import { getKernel } from './kernel';
 import { trianglesOfManifold } from './direct';
-import { analyzeMesh, meshProblemParts } from './repair';
+import { analyzeMesh, meshProblemParts } from './repair-analysis';
 import type { Vec3 } from './types';
 
 export type PreflightKind = 'thin-wall' | 'overhang' | 'sharp-edge' | 'self-intersection' | 'mesh' | 'shells';

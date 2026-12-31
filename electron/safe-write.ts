@@ -9,6 +9,9 @@ const code = (err: unknown): string => (err as NodeJS.ErrnoException | null)?.co
 /** Plain words for the disk errors a person can do something about. */
 export function writeErrorText(err: unknown): string {
   if (code(err) === 'ENOSPC' || code(err) === 'EDQUOT') return 'The disk is full. Free some space and save again.';
+  if (code(err) === 'EACCES' || code(err) === 'EPERM') {
+    return 'You do not have permission to change files in this folder. Pick another folder.';
+  }
   return err instanceof Error ? err.message : String(err);
 }
 
@@ -22,8 +25,7 @@ export async function writeFileSafe(target: string, data: string | Uint8Array): 
   try {
     handle = await fs.open(tmp, 'wx', old ? old.mode & 0o777 : 0o666);
   } catch (err) {
-    // Some folders let a person change a file but not add one.
-    if (old && ['EACCES', 'EPERM'].includes(code(err))) return fs.writeFile(file, data);
+    // Never write straight over the old file: a failure must leave the earlier copy whole.
     throw new Error(writeErrorText(err));
   }
   try {

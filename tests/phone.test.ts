@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { isLocalAddress, PhoneServer, type PhoneHost } from '../electron/phone';
+import { isAllowedPhonePeer, isLocalAddress, isTailscaleAddress, ownAddressesFrom, PhoneServer, type PhoneHost } from '../electron/phone';
 import type { PrinterConfig, PrinterStatus } from '../src/shared/api';
 
 const printer: PrinterConfig = {
@@ -69,7 +69,7 @@ afterEach(async () => {
 test('it is off until it is turned on, and the choice and link survive a restart', async () => {
   const { phone, host } = await setup();
   await phone.restore();
-  expect(phone.info()).toEqual({ on: false, links: [] });
+  expect(phone.info()).toEqual({ on: false, links: [], lanAllowed: false });
   await phone.set(true);
   const { key } = access(phone);
   expect(key.length).toBeGreaterThanOrEqual(22);
@@ -160,4 +160,46 @@ test('a port in use gives a reason, and only local addresses are served', async 
   for (const ip of ['127.0.0.1', '::ffff:192.168.1.4', '10.0.0.1', '172.20.1.1', '100.100.1.1', 'fd00::1', 'fe80::1'])
     expect(isLocalAddress(ip)).toBe(true);
   for (const ip of ['8.8.8.8', '172.32.0.1', '192.169.0.1', '2001:db8::1', '', undefined]) expect(isLocalAddress(ip)).toBe(false);
+});
+
+test('Tailscale addresses are found and plain home-network addresses need an opt-in', () => {
+  expect(isTailscaleAddress('100.64.0.1')).toBe(true);
+  expect(isTailscaleAddress('100.127.255.254')).toBe(true);
+  expect(isTailscaleAddress('::ffff:100.64.1.2')).toBe(true);
+  expect(isTailscaleAddress('100.128.0.1')).toBe(false);
+  expect(isTailscaleAddress('192.168.1.5')).toBe(false);
+});
+
+test('only loopback and Tailscale peers reach the phone view until the user opts in', () => {
+  expect(isAllowedPhonePeer('127.0.0.1', false)).toBe(true);
+  expect(isAllowedPhonePeer('100.64.1.2', false)).toBe(true);
+  expect(isAllowedPhonePeer('192.168.1.20', false)).toBe(false);
+  expect(isAllowedPhonePeer('192.168.1.20', true)).toBe(true);
+  expect(isAllowedPhonePeer('8.8.8.8', true)).toBe(false);
+});
+
+test('the address list hides home-network links by default', () => {
+  const ifaces = {
+    lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1' }],
+    eth: [{ family: 'IPv4', internal: false, address: '192.168.1.20' }],
+    tail: [{ family: 'IPv4', internal: false, address: '100.64.1.2' }],
+  } as unknown as ReturnType<typeof os.networkInterfaces>;
+  expect(ownAddressesFrom(ifaces, false)).toEqual(['100.64.1.2']);
+  expect(ownAddressesFrom(ifaces, true)).toEqual(['192.168.1.20', '100.64.1.2']);
+});
+
+test('the unencrypted option survives a restart', async () => {
+  const { phone, host } = await setup();
+  await phone.set(true);
+  expect(phone.info().lanAllowed).toBe(false);
+  expect(phone.info().links.every((l) => new URL(l).hostname.startsWith('100.'))).toBe(true);
+  await phone.setLan(true);
+  expect(phone.info().lanAllowed).toBe(true);
+  phone.stop();
+  const again = new PhoneServer(host);
+  servers.push(again);
+  await again.restore();
+  expect(again.info().lanAllowed).toBe(true);
+  await again.setLan(false);
+  expect(again.info().lanAllowed).toBe(false);
 });

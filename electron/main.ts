@@ -7,6 +7,7 @@ import { cleanUpdateParts, takeFailedUpdate } from './updater';
 import { logProblem, problemLogFile, startProblemLog } from './problem-log';
 import { clearRecovery } from './recovery';
 import { buildMenuTemplate } from './app-menu';
+import { safeExternalUrl } from './external-links';
 import type { SecretCodec } from './secrets';
 
 import { registerEngineIpc } from './ipc-engines';
@@ -265,7 +266,8 @@ function createWindow(): BrowserWindow {
   }
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url);
+    const safe = safeExternalUrl(url);
+    if (safe) void shell.openExternal(safe);
     return { action: 'deny' };
   });
 

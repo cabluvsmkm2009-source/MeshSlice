@@ -1,0 +1,14 @@
+version: 2
+# Weekly updates for the Bun packages and the actions. Each update comes in its own pull request,
+# so a raised action or package is checked by CI alone.
+updates:
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

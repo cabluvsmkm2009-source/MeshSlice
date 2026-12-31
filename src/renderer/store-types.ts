@@ -921,6 +921,7 @@ export interface AppState {
   resumeIgnoringFailure: (printerId: string) => Promise<void>;
   loadPhone: () => Promise<void>;
   setPhone: (on: boolean) => Promise<void>;
+  setPhoneLan: (allow: boolean) => Promise<void>;
   newPhoneLink: () => Promise<void>;
   /** Reload the local print library from disk. */
   loadLibrary: () => Promise<void>;

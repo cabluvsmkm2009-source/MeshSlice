@@ -2,7 +2,7 @@
 import type { Pt } from './infill';
 import { GcodeWriter, endGcodeLines, f3, f5, printAcceleration, startGcodeLines, toolTemplateValues } from './gcode';
 import type { SliceModel } from './sliceModel';
-import { orderPaths, type PathBuckets, type ToolPath } from './toolpaths';
+import { orderPaths, type PathBuckets, type ToolPath } from './toolpaths-core';
 import type { Feature, PrintSettings } from './types';
 
 /** Size of the prime tower square (mm). Small, so it clears the old color without much waste. */

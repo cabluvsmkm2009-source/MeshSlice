@@ -1,6 +1,7 @@
 // Answers the window about printers: status, control, cameras, the phone view, Obico, Spoolman and saved tokens.
 import { app, ipcMain, nativeImage, shell } from 'electron';
 import path from 'node:path';
+import { safeBambuConnectUrl } from './external-links';
 import type {
   ObicoAction,
   PrinterAction,
@@ -31,6 +32,7 @@ import {
   testPrinter,
 } from './printer';
 import { setBambuHost, syncBambuPrinters } from './bambu';
+import { CertPins } from './cert-pin';
 import { FailureDetector } from './failure-detect';
 import { PictureReader } from './picture-reader';
 import { PhoneAlerts } from './alerts';
@@ -93,9 +95,15 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
     pushHub.stop();
     syncBambuPrinters([]);
   });
+  const certPins = new CertPins(path.join(app.getPath('userData'), 'bambu-certs.json'));
   setBambuHost({
     folder: path.join(app.getPath('userData'), 'bambu-connect'),
-    openExternal: (url) => shell.openExternal(url),
+    openExternal: async (url) => {
+      const safe = safeBambuConnectUrl(url);
+      if (!safe) throw new Error('The Bambu Connect link is not valid.');
+      await shell.openExternal(safe);
+    },
+    pins: certPins,
   });
   ipcMain.handle('printer:clearBed', async (_e, cfg: PrinterConfig): Promise<PrinterActionResult> => clearPrinterBed(cfg));
 
@@ -175,6 +183,10 @@ export function registerPrinterIpc({ toWindow, secretsFile, secretCodec, updateT
   ipcMain.handle('phone:set', async (_e, on: boolean): Promise<PhoneInfo> => {
     await phoneReady;
     return phone.set(on === true);
+  });
+  ipcMain.handle('phone:setLan', async (_e, allow: boolean): Promise<PhoneInfo> => {
+    await phoneReady;
+    return phone.setLan(allow === true);
   });
   ipcMain.handle('phone:newLink', async (): Promise<PhoneInfo> => {
     await phoneReady;

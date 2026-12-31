@@ -11,16 +11,22 @@ MeshSlice Studio prepares 3D models for printing. Import or draw a model, fix an
 
 > The app was tested with simulated printers only, not yet with real ones. Stay at the printer for your first prints.
 
+Before a stable release, each printer type is checked with real hardware. See the [hardware validation checklist](docs/hardware-validation.md).
+
 ## Download
 
-Version 0.8.1 is on the [Releases](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/tag/v0.8.1) page.
+Get the latest build from the [Releases page](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/latest).
 
-- **Windows (x64):** [MeshSlice-0.8.1-win-x64-setup.exe](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-win-x64-setup.exe)
-- **Linux (x64):** [MeshSlice-0.8.1-linux-x64.run](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-linux-x64.run)
-- **macOS (Apple Silicon):** [MeshSlice-0.8.1-mac-arm64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-mac-arm64.dmg)
-- **macOS (Intel):** [MeshSlice-0.8.1-mac-x64.dmg](https://github.com/cabluvsmkm2009-source/MeshSlice/releases/download/v0.8.1/MeshSlice-0.8.1-mac-x64.dmg)
+Pick the file for your computer on that page:
 
-The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
+- **Windows (x64):** `MeshSlice-<version>-win-x64-setup.exe`
+- **Linux (x64):** `MeshSlice-<version>-linux-x64.run`
+- **macOS 13 or later, Apple Silicon:** `MeshSlice-<version>-mac-arm64.dmg`
+- **macOS 13 or later, Intel:** `MeshSlice-<version>-mac-x64.dmg`
+
+The same page has `.zip` files for each system, and a `.tar.gz` file for Linux.
+
+The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). From 0.8.5 on, the app reads an update only when it carries the maker's signature. Older copies still update without that check. The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
 
 ## Build it yourself
 

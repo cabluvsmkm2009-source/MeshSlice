@@ -95,7 +95,12 @@ export function Viewport() {
   }, []);
 
   return (
-    <div className="viewport" ref={ref} role="group" aria-label="3D view of the plate">
+    <div
+      className="viewport"
+      ref={ref}
+      role="group"
+      aria-label="3D view of the plate. Arrow keys turn the view, Shift with the arrow keys moves it, and plus and minus zoom."
+    >
       {failed && (
         <p className="viewport-failed" role="alert">
           This computer cannot show the 3D view. Update the graphics driver, then start MeshSlice Studio again. Slicing, the queue and your

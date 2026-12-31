@@ -231,6 +231,14 @@ async function run(tmp: string): Promise<void> {
     measure('Import', imported.sec, 's', big ? undefined : LIMITS.import500k * slack);
     measureFreeze('during and after the import', imported);
     if (imported.peakGb) measure('Peak memory, import', imported.peakGb, 'GB', LIMITS.memoryGb);
+    const saved = await timed(
+      `await window.__recovery.flush();
+      const savedBytes = await window.__recovery.bytes();
+      if (!(typeof savedBytes === 'string' ? savedBytes.length > 0 : savedBytes.byteLength > 0)) throw new Error('save returned no bytes');`,
+      600,
+    );
+    measureFreeze('during a save and recovery copy', saved);
+    if (saved.peakGb) measure('Peak memory, save and recovery', saved.peakGb, 'GB', LIMITS.memoryGb);
     if (slicer) {
       const sliced = await timed(`await window.__store.getState().sliceNow()`, 500);
       const ok = await evaluate<boolean>(`(window.__store.getState().gcode ?? '').slice(0, 2000).includes('OrcaSlicer')`);

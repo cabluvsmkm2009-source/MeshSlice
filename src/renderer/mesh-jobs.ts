@@ -118,6 +118,26 @@ function swapSolids<T extends { objects: ProjectObjectInput[]; otherPlates?: { o
 export const packSolids = <T extends { objects: ProjectObjectInput[] }>(project: T): T =>
   swapSolids(project, (solid) => plainMesh(solid as Manifold));
 
+/** Like packSolids, but yields to the window after each different solid so a big save stays responsive. */
+export async function packSolidsInSteps<T extends { objects: ProjectObjectInput[]; otherPlates?: { objects: ProjectObjectInput[] }[] }>(
+  project: T,
+  yieldNow: () => Promise<void> = () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+): Promise<T> {
+  const all = [...project.objects, ...(project.otherPlates ?? []).flatMap((plate) => plate.objects)];
+  const unique = new Set<Manifold>();
+  for (const object of all) {
+    for (const solid of [object.manifold, object.base, object.cadSolid]) {
+      if (solid) unique.add(solid);
+    }
+  }
+  const packed = new Map<unknown, SolidMesh>();
+  for (const solid of unique) {
+    packed.set(solid, plainMesh(solid));
+    await yieldNow();
+  }
+  return swapSolids(project, (solid) => packed.get(solid) as SolidMesh);
+}
+
 /** Make solids again from the triangles that packSolids left. */
 export const unpackSolids = <T extends { objects: ProjectObjectInput[] }>(project: T): T =>
   swapSolids(project, (mesh) => lazySolid(mesh as SolidMesh));

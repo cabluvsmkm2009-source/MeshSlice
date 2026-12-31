@@ -13,7 +13,15 @@ import type { PrintSettings } from '../core/types';
 import type { ViewMesh } from '../core/viewMesh';
 import { makeRecoveryText } from '../shared/recovery';
 import { parseModelFile } from './io';
-import { packSolids, solidFromData, unpackSolids, type MeshJob, type MeshResults, type ProjectData, type SolidData } from './mesh-jobs';
+import {
+  packSolidsInSteps,
+  solidFromData,
+  unpackSolids,
+  type MeshJob,
+  type MeshResults,
+  type ProjectData,
+  type SolidData,
+} from './mesh-jobs';
 import { buffersIn, createJobRunner } from './worker-rpc';
 
 const run = createJobRunner<MeshJob>(() => new Worker(new URL('./mesh-worker.ts', import.meta.url)), { wasmUrl });
@@ -99,7 +107,7 @@ export async function checkModels(models: PlateModel[], settings: PreflightSetti
 
 /** Project file bytes. With a recovery name it is the text of the recovery copy. */
 export async function projectBytes({ objects, settings, extra }: ProjectData, recoveryName?: string): Promise<Uint8Array | string> {
-  const packed = packSolids({ objects, otherPlates: extra.otherPlates });
+  const packed = await packSolidsInSteps({ objects, otherPlates: extra.otherPlates });
   const meshes = [packed.objects, ...(packed.otherPlates ?? []).map((p) => p.objects)]
     .flat()
     .flatMap((o) => [o.manifold, o.base, o.cadSolid]);

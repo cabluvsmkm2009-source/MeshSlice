@@ -155,6 +155,19 @@ From 0.8.5 on, the app reads `latest.json` only when `latest.json.sig` next to i
 - **A new key:** add its public half to the list, publish that version signed with the old key, and use the new key from the next version on. **A lost key** cannot be replaced: copies in use then refuse every update, and people have to install the next version by hand.
 - A feed address of your own needs the same signature.
 
+### Publishing a release and rollback
+
+GitHub Actions runs `.github/workflows/release.yml` by hand on the commit to release. It checks the tag against `package.json`, runs `bun audit`, lint, typecheck and the tests, builds the Windows and Linux packages on Ubuntu and the macOS packages on macOS, makes `latest.json` from all four systems, signs it, and makes a **draft** release. It needs two repository secrets: `MESHSLICE_UPDATE_KEY_FILE` (the text of the key file from `bun run update-key create`) and `MESHSLICE_UPDATE_KEY_PASSWORD`.
+
+The job summary lists the SHA-256 of every file. Compare them, try the packages on a clean Mac and a clean Windows PC when the build has changed, then publish the draft on the releases page. Installed copies see a version only after you publish. The build is unsigned until code signing is set up (see **Code signing**).
+
+**Rollback** when a published release is bad:
+
+1. Make the previous good release the latest: `gh release edit v0.8.5 --latest`, or Releases → the good release → **Set as latest**. Copies that have not updated read `releases/latest/download/latest.json`, so they get the old signed feed again. Do not delete the good release or its files.
+2. Copies that already installed the bad version do not go back to a lower version. Fix the problem, raise the version and run the workflow again (for example `0.8.7`).
+3. Delete the bad release only after step 1: `gh release delete v0.8.6 --yes`. A bad draft never reached users; delete it and run the workflow again.
+4. Never change `latest.json` after signing. Sign it again and upload `latest.json` and `latest.json.sig` together.
+
 ## How it works inside
 
 **Slicer programs.** `electron/slicer-download.ts` pins the versions and checksums: OrcaSlicer 2.5.4 on all systems, PrusaSlicer 2.9.8 on Windows and macOS, and PrusaSlicer 2.8.1 on Linux, the last one with a Linux AppImage. Downloads go to `slicers/` in the data folder.

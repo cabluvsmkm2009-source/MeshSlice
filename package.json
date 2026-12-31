@@ -21,7 +21,8 @@
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
     "test": "bun test --timeout 30000",
-    "test:coverage": "bun run scripts/coverage-check.ts"
+    "test:coverage": "bun run scripts/coverage-check.ts",
+    "release-feed": "bun run scripts/release-feed.ts"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",

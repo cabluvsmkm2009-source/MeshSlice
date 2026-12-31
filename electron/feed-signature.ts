@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
  * the owner: see "Signing the update feed" in docs/developer-guide.md. An installed copy trusts only the keys it came
  * with, so a new key has to ship in a release that the old key still signs.
  */
-export const UPDATE_PUBLIC_KEYS: string[] = [];
+export const UPDATE_PUBLIC_KEYS: string[] = ['MCowBQYDK2VwAyEAWAnx58qO+OSjCbZSCovXsxInPypk3Qn6Z93YJt8hacM='];
 
 /** True when the text was signed with the private half of one of the keys. */
 export function feedIsSigned(text: string | Uint8Array, signature: string, keys: string[] = UPDATE_PUBLIC_KEYS): boolean {

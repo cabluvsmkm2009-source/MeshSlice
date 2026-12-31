@@ -1380,6 +1380,11 @@ select {
   inset: 0;
 }
 
+/* The view takes the keys when you click it or tab to it. */
+.viewport:focus-visible {
+  outline-offset: -3px;
+}
+
 .marquee-box {
   position: absolute;
   border: 1px dashed var(--accent-2);

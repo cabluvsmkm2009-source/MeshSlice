@@ -32,6 +32,14 @@ import type { ViewportCallbacks, ViewportState } from './types';
 const RAD2DEG = 180 / Math.PI;
 const DEG2RAD = Math.PI / 180;
 
+/** Arrow keys: x goes right (+) or left (-); y goes up (+) or down (-) on the screen. */
+const ARROW_KEYS: Record<string, [x: number, y: number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+};
+
 function geometryFromManifold(m: Manifold): THREE.BufferGeometry {
   const { positions, normals } = takeViewMesh(m) ?? viewMesh(manifoldPositions(m));
   const geometry = new THREE.BufferGeometry();
@@ -146,6 +154,8 @@ export class Viewport3D {
 
   constructor(container: HTMLElement, callbacks: ViewportCallbacks) {
     this.container = container;
+    // The view takes the keyboard when you click or tab to it: arrow keys turn it, Shift with an arrow moves it, + and - zoom.
+    container.tabIndex = 0;
     this.callbacks = callbacks;
 
     this.scene.background = new THREE.Color(this.colors.background);
@@ -254,6 +264,7 @@ export class Viewport3D {
     dom.addEventListener('pointercancel', this.onPointerCancel);
     dom.addEventListener('pointerleave', this.onPointerLeave);
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    container.addEventListener('keydown', this.onKeyDown);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(container);
@@ -1115,6 +1126,75 @@ export class Viewport3D {
     return this.cutGroup;
   }
 
+  /** Arrow keys turn the view, Shift with an arrow moves it, and + and - zoom. */
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.dragging || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
+    const arrow = ARROW_KEYS[e.key];
+    if (arrow) {
+      if (e.shiftKey) this.panBy(arrow[0], arrow[1]);
+      else this.turnBy(arrow[0], arrow[1]);
+    } else if (e.key === '+' || e.key === '=') {
+      this.zoomBy(0.9);
+    } else if (e.key === '-' || e.key === '_') {
+      this.zoomBy(1.1);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  };
+
+  /** Turn around the target: right (+) or left (-), then up (+) or down (-). Same directions as the mouse drag. */
+  private turnBy(side: number, lift: number): void {
+    const step = Math.PI / 12;
+    const offset = this.camera.position.clone().sub(this.orbit.target);
+    const up = this.camera.up.clone().normalize();
+    if (side !== 0) offset.applyAxisAngle(up, side * step);
+    if (lift !== 0) {
+      this.camera.updateMatrixWorld();
+      const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+      offset.applyAxisAngle(right, -lift * step);
+    }
+    // Keep the camera away from the poles, where up flips.
+    if (Math.abs(offset.clone().normalize().dot(up)) > 0.999) return;
+    this.camera.position.copy(this.orbit.target).add(offset);
+    this.orbit.update();
+    this.needsDraw = true;
+  }
+
+  /** Move the camera and the point it looks at: right (+) or left (-), up (+) or down (-) on the screen. */
+  private panBy(x: number, y: number): void {
+    this.camera.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
+    const step = this.camera.position.distanceTo(this.orbit.target) * 0.06;
+    const move = right.multiplyScalar(x * step).addScaledVector(up, y * step);
+    this.camera.position.add(move);
+    this.orbit.target.add(move);
+    this.orbit.update();
+    this.needsDraw = true;
+  }
+
+  /** Move the camera closer (factor < 1) or farther (factor > 1), within the limits of the view. */
+  private zoomBy(factor: number): void {
+    const offset = this.camera.position.clone().sub(this.orbit.target);
+    const distance = offset.length();
+    if (distance < 1e-6) return;
+    const next = THREE.MathUtils.clamp(distance * factor, this.orbit.minDistance, this.orbit.maxDistance);
+    offset.setLength(next);
+    this.camera.position.copy(this.orbit.target).add(offset);
+    this.orbit.update();
+    this.needsDraw = true;
+  }
+
+  /** The camera pose as plain numbers. The end-to-end check uses it to see the keyboard moves. */
+  viewPose(): { position: [number, number, number]; target: [number, number, number]; distance: number } {
+    const p = this.camera.position;
+    const t = this.orbit.target;
+    return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z], distance: p.distanceTo(t) };
+  }
+
   resetView(): void {
     this.frame();
   }
@@ -1164,6 +1244,7 @@ export class Viewport3D {
     dom.removeEventListener('pointerup', this.onPointerUp);
     dom.removeEventListener('pointercancel', this.onPointerCancel);
     dom.removeEventListener('pointerleave', this.onPointerLeave);
+    this.container.removeEventListener('keydown', this.onKeyDown);
     this.sculptRing.geometry.dispose();
     (this.sculptRing.material as THREE.Material).dispose();
     this.gizmo.detach();

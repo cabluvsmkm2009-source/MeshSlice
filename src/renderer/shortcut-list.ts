@@ -44,6 +44,14 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: 'View',
+    keys: [
+      ['Arrow keys', 'Turn the view'],
+      ['Shift+arrow keys', 'Move the view'],
+      ['+, -', 'Zoom the view in and out'],
+    ],
+  },
+  {
     title: 'Window',
     keys: [
       [withMod('Z'), 'Undo'],

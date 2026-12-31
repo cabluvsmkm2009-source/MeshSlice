@@ -499,7 +499,7 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
 
   const reach = await evaluate<any>(`(async () => {
     const st = window.__store.getState;
-    const said = () => document.querySelector('.stage [role="status"]').textContent;
+    const said = () => document.querySelector('.stage [role="status"]')?.textContent ?? '';
     const quiet = said();
     window.__store.setState({ busy: true, busyText: 'Slicing plate 1' });
     await new Promise((r) => setTimeout(r, 100));
@@ -518,6 +518,70 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
   check(reach.quiet === '' && reach.busy === 'Slicing plate 1', 'a screen reader hears the progress', JSON.stringify(reach));
   check(!!reach.view, 'the 3D view has a name', reach.view);
   check(reach.hits.every(Boolean) && reach.small.length === 0, 'info buttons and checkboxes can be hit in 24 px', JSON.stringify(reach));
+
+  const viewKeys = await evaluate<any>(`(async () => {
+    const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+    const vp = document.querySelector('.viewport');
+    const label = vp.getAttribute('aria-label') || '';
+    vp.focus();
+    const focused = document.activeElement === vp;
+    const view = window.__viewport && window.__viewport();
+    if (!view) return { focused, label, ready: false };
+    const round = (p) => p.map((n) => Math.round(n * 1000) / 1000);
+    const pose = () => { const p = view.viewPose(); return { position: round(p.position), target: round(p.target), distance: p.distance }; };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const press = async (key, more = {}) => {
+      const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more });
+      vp.dispatchEvent(ev);
+      await wait();
+      return ev.defaultPrevented;
+    };
+    view.resetView();
+    await wait(100);
+    const home = pose();
+    const turnKey = await press('ArrowRight');
+    const turned = pose();
+    const tiltKey = await press('ArrowUp');
+    const tilted = pose();
+    const panKey = await press('ArrowRight', { shiftKey: true });
+    const panned = pose();
+    const inKey = await press('+');
+    const closer = pose();
+    const outKey = await press('-');
+    const farther = pose();
+    await press('Home');
+    const back = pose();
+    return {
+      focused, label, ready: true,
+      keysHandled: turnKey && tiltKey && panKey && inKey && outKey,
+      turned: !same(turned.position, home.position) && same(turned.target, home.target) && Math.abs(turned.distance - home.distance) < 0.05,
+      turnedRight: turned.position[0] > home.position[0],
+      tilted: !same(tilted.position, turned.position) && same(tilted.target, turned.target),
+      lifted: tilted.position[2] > turned.position[2],
+      panned: !same(panned.position, tilted.position) && !same(panned.target, tilted.target) && Math.abs(panned.distance - tilted.distance) < 0.05,
+      zoomedIn: closer.distance < panned.distance - 0.01 && same(closer.target, panned.target),
+      zoomedOut: farther.distance > closer.distance + 0.01 && same(farther.target, closer.target),
+      home: same(back.position, home.position) && same(back.target, home.target),
+    };
+  })()`);
+  check(
+    viewKeys.focused && viewKeys.ready === true && /arrow/i.test(viewKeys.label) && /zoom/i.test(viewKeys.label),
+    'the 3D view takes the keyboard and says which keys it uses',
+    JSON.stringify(viewKeys),
+  );
+  check(
+    viewKeys.keysHandled &&
+      viewKeys.turned &&
+      viewKeys.turnedRight &&
+      viewKeys.tilted &&
+      viewKeys.lifted &&
+      viewKeys.panned &&
+      viewKeys.zoomedIn &&
+      viewKeys.zoomedOut &&
+      viewKeys.home,
+    'arrow keys turn and move the view, plus and minus zoom it, and Home resets it',
+    JSON.stringify(viewKeys),
+  );
 
   const search = await evaluate<any>(`(async () => {
     window.__store.getState().setNotice(null);

@@ -53,7 +53,7 @@ Stay at the printer for the first prints. MeshSlice Studio has been tested with 
 - **Bottom bar:** mouse help, the list of shortcuts, and **Preferences**, with the window colors (dark, light, or the same as your computer) and the drag speed. Messages show here too. An error stays until you close it.
 - **File menu:** import, open, save and export. **Help menu:** the version and updates.
 
-In the view, left-drag turns, right-drag pans and the wheel zooms.
+In the view, left-drag turns, right-drag pans and the wheel zooms. Click the view to give it the keyboard. The arrow keys turn the view, Shift with the arrow keys moves it, and **+** and **-** zoom in and out.
 
 In a small window, the left menu closes while you look at the preview.
 
@@ -79,6 +79,8 @@ Press **?** to see all keys in the app. They rest while a window is open or you 
 | Ctrl/Cmd+D | Copy the selected models |
 | Delete | Remove the selected models |
 | F | Show the selected models in full view |
+| Arrow keys, Shift+arrow keys | Turn the view, move the view |
+| +, - | Zoom the view in and out |
 | Shift-click | Add to the selection |
 | Escape | Stop the running tool |
 | Space | Play or pause the print simulation |

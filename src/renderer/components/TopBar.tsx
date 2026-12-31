@@ -86,11 +86,12 @@ export function TopBar(props: {
       </div>
       <div className="spacer" />
       <div className="seg tabs">
-        <button className={`seg-btn ${mode === 'model' ? 'active' : ''}`} onClick={() => setMode('model')}>
+        <button className={`seg-btn ${mode === 'model' ? 'active' : ''}`} aria-pressed={mode === 'model'} onClick={() => setMode('model')}>
           Model
         </button>
         <button
           className={`seg-btn ${mode === 'preview' ? 'active' : ''}`}
+          aria-pressed={mode === 'preview'}
           onClick={() => preview && setMode('preview')}
           disabled={!preview}
           title={preview ? 'Show toolpaths' : 'Slice first'}

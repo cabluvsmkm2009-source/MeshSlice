@@ -56,6 +56,7 @@ GitHub Actions runs `.github/workflows/ci.yml` on every push and pull request:
 - **Windows, Apple Silicon and Intel Macs:** tests and live checks.
 - **Pinned tools:** CI pins Bun by version and the actions by commit. Raise them in a change of their own.
 - **Dependencies:** `bun audit` fails on known problems in the packages. Dependabot (`.github/dependabot.yml`) opens weekly changes for the Bun packages and the GitHub Actions.
+- **Deferred major upgrades:** Vite 8, plugin-react 6, esbuild 0.28, TypeScript 7 and Manifold 4 stay on their current major versions for now. Move each one in its own pull request, because each touches the build or the geometry kernel. Each of those pull requests needs the full live checks: `smoke`, `ui-check`, `path-check` and `speed-check`.
 - **Coverage:** `bun run test:coverage` runs the tests with coverage and fails below 90% of lines or functions, set in `scripts/coverage-check.ts`.
 - **Installed app:** live checks on the copy that the Windows and Linux installers put in place, with a fresh OrcaSlicer download.
 

@@ -206,6 +206,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <h1 className="sr-only">MeshSlice Studio</h1>
       <TopBar setPrintOpen={setPrintOpen} setFarmOpen={setFarmOpen} reviewing={reviewOpen} onReview={() => setReviewOpen((v) => !v)} />
 
       <div className="body">

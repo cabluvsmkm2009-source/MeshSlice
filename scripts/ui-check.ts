@@ -513,9 +513,10 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     const hits = [[-11, 0], [11, 0], [0, -11], [0, 11]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy) === btn);
     const labels = [...document.querySelectorAll('label')].filter((l) => l.offsetParent && l.querySelector(':scope > input[type="checkbox"]'));
     const small = labels.map((l) => Math.round(l.getBoundingClientRect().height)).filter((h) => h < 24);
-    return { quiet, busy, hits, labels: labels.length, small, view: document.querySelector('.viewport').getAttribute('aria-label') };
+    return { quiet, busy, hits, labels: labels.length, small, view: document.querySelector('.viewport').getAttribute('aria-label'), heading: document.querySelector('h1')?.textContent?.trim() || '' };
   })()`);
   check(reach.quiet === '' && reach.busy === 'Slicing plate 1', 'a screen reader hears the progress', JSON.stringify(reach));
+  check(reach.heading === 'MeshSlice Studio', 'the page has a main heading', reach.heading);
   check(!!reach.view, 'the 3D view has a name', reach.view);
   check(reach.hits.every(Boolean) && reach.small.length === 0, 'info buttons and checkboxes can be hit in 24 px', JSON.stringify(reach));
 

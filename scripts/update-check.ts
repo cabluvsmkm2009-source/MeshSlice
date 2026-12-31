@@ -1,7 +1,8 @@
 // Live check of a real update: an installed app downloads a newer version from a feed on this computer, installs it
 // and opens again. It installs into the real place and uses the real settings folder, so it runs only on GitHub.
 // Run: bun run update-check -- --setup <installer to begin with> --next <folder with the newer packages>
-//   --signed   the first installer checks signatures: its key is replaced by a test key, and a wrong signature is tried too
+// A first installer that checks signatures gets a test key in place of the real one.
+//   --signed   it must check them, and a wrong signature is tried too
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -61,13 +62,11 @@ const stillMarked = () =>
   marked.filter((name) => fs.readFileSync(path.join(appDir, name)).subarray(-MARK.length).toString('latin1') === MARK);
 
 const key = makeKey();
-if (signed) {
-  const main = path.join(appDir, 'resources/app/dist-electron/main.cjs');
-  const code = fs.readFileSync(main, 'utf8');
-  const patched = code.replace(/(UPDATE_PUBLIC_KEYS = )\[[^\]]*\]/, `$1[${JSON.stringify(key.publicKey)}]`);
-  if (patched === code) throw new Error('The installed app has no list of keys.');
-  fs.writeFileSync(main, patched);
-}
+const mainFile = path.join(appDir, 'resources/app/dist-electron/main.cjs');
+const code = fs.readFileSync(mainFile, 'utf8');
+const patched = code.replace(/(UPDATE_PUBLIC_KEYS = )\[[^\]]*\]/, `$1[${JSON.stringify(key.publicKey)}]`);
+if (patched !== code) fs.writeFileSync(mainFile, patched);
+else if (signed) throw new Error('The installed app has no list of keys.');
 
 // ---- The feed ----
 

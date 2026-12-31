@@ -28,7 +28,11 @@ The same page has `.zip` files for each system, and a `.tar.gz` file for Linux.
 
 The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
 
-## What is new in 0.8.5
+## What is new in 0.8.6
+
+- **Clean release notes.** The update prompt and the Updates window show the release notes as clean text: bold section names and bullet items, with no `**` or `-` markers. Long notes scroll in a small box.
+
+## What was new in 0.8.5
 
 - **Updates are signed.** From 0.8.5 on, the app reads an update only when it carries the maker's signature. Older copies still update without that check.
 - **Phone view uses Tailscale only by default.** Install [Tailscale](https://tailscale.com) on this computer and your phone, sign in on both, and scan the code. A button in the phone panel allows an unencrypted link on your home network.

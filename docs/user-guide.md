@@ -257,7 +257,7 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 
 ## Updates
 
-MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. This check starts with 0.8.5; older copies still update without it. The Mac app 0.6.0 cannot update itself: install a newer version once by hand. On a Mac, keep the app in Applications.
+MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. The update prompt and the Updates window show the release notes as clean text with bold section names and bullet items; long notes scroll in a small box. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. This check starts with 0.8.5; older copies still update without it. The Mac app 0.6.0 cannot update itself: install a newer version once by hand. On a Mac, keep the app in Applications.
 
 ## Known limits
 

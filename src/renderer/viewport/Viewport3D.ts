@@ -270,25 +270,38 @@ export class Viewport3D {
     this.resizeObs.observe(container);
     this.resize();
 
-    const tick = () => {
-      if (this.disposed) return;
-      this.animId = requestAnimationFrame(tick);
-      const now = performance.now();
-      // Drawing costs a lot without a fast graphics card, so a still picture is drawn once a second only.
-      if (!this.orbit.update() && !this.needsDraw && now - this.drawnAt < 1000) return;
-      this.needsDraw = false;
-      this.drawnAt = now;
-      this.renderer.render(this.scene, this.camera);
-    };
+    document.addEventListener('visibilitychange', this.onVisibility);
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const)
       dom.addEventListener(type, this.redraw, { passive: true });
     this.gizmo.addEventListener('change', this.redraw);
     this.orbit.addEventListener('change', this.redraw);
-    tick();
+    this.tick();
   }
 
   private redraw = (): void => {
     this.needsDraw = true;
+  };
+
+  /** Draw a frame and ask for the next one. A hidden window asks for no frames. */
+  private tick = (): void => {
+    this.animId = 0;
+    if (this.disposed || document.hidden) return;
+    this.animId = requestAnimationFrame(this.tick);
+    const now = performance.now();
+    // Drawing costs a lot without a fast graphics card, so a still picture is drawn once a second only.
+    if (!this.orbit.update() && !this.needsDraw && now - this.drawnAt < 1000) return;
+    this.needsDraw = false;
+    this.drawnAt = now;
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  /** A hidden window rests. A window that shows again draws and starts the loop. */
+  private onVisibility = (): void => {
+    cancelAnimationFrame(this.animId);
+    this.animId = 0;
+    if (this.disposed || document.hidden) return;
+    this.needsDraw = true;
+    this.tick();
   };
 
   private meshOf: MeshLookup = (id) => this.meshes.get(id)?.mesh;
@@ -1188,6 +1201,11 @@ export class Viewport3D {
     this.needsDraw = true;
   }
 
+  /** True while the view asks for frames. The loop rests while the window is hidden. */
+  loopRunning(): boolean {
+    return this.animId !== 0;
+  }
+
   /** The camera pose as plain numbers. The end-to-end check uses it to see the keyboard moves. */
   viewPose(): { position: [number, number, number]; target: [number, number, number]; distance: number } {
     const p = this.camera.position;
@@ -1237,6 +1255,7 @@ export class Viewport3D {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.animId);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.resizeObs.disconnect();
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointerdown', this.onPointerDown);

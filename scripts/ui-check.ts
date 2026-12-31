@@ -584,6 +584,24 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     JSON.stringify(viewKeys),
   );
 
+  const hiddenView = await evaluate<any>(`(() => {
+    const view = window.__viewport && window.__viewport();
+    if (!view) return { ready: false };
+    const wasDrawing = view.loopRunning();
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    const paused = !view.loopRunning();
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const resumed = view.loopRunning();
+    return { ready: true, wasDrawing, paused, resumed };
+  })()`);
+  check(
+    hiddenView.ready && hiddenView.wasDrawing && hiddenView.paused && hiddenView.resumed,
+    'the 3D view rests while the window is hidden',
+    JSON.stringify(hiddenView),
+  );
+
   const search = await evaluate<any>(`(async () => {
     window.__store.getState().setNotice(null);
     const box = document.querySelector('.settings-search');

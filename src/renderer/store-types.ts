@@ -349,6 +349,15 @@ export interface FailureNote {
   frame?: string;
 }
 
+/** A file on its way to a printer. */
+export interface Sending {
+  fileName: string;
+  /** The queued job it belongs to. */
+  jobId?: string;
+  /** That job, once it left the queue and until it is in the history. */
+  job?: QueueJob;
+}
+
 export interface AppState {
   objects: SceneObject[];
   selectedId: string | null;
@@ -414,8 +423,8 @@ export interface AppState {
   seenBusy: Record<string, boolean>;
   /** Jobs waiting in the print queue. */
   printQueue: QueueJob[];
-  /** Queued job on its way to a printer: it left the queue and is not in the history yet. */
-  sendingJob: QueueJob | null;
+  /** The file on its way to each printer, by printer id. One printer gets one file at a time. */
+  sending: Record<string, Sending>;
   /** Start queued jobs by themselves when a printer becomes idle. */
   autoDispatch: boolean;
   /** Beds a person confirmed clear, by printer id. Used up by the next print and never saved. */

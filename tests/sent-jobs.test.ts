@@ -28,6 +28,13 @@ describe('jobs that were sent to a printer', () => {
     expect(list.at(-1)).toBe('job59');
   });
 
+  test('jobs that go to several printers at the same time are all noted', async () => {
+    const dir = await folder();
+    await rememberSentJob(dir, 'old');
+    await Promise.all([rememberSentJob(dir, 'a'), forgetSentJob(dir, 'old'), rememberSentJob(dir, 'b'), rememberSentJob(dir, 'c')]);
+    expect((await sentJobs(dir)).sort()).toEqual(['a', 'b', 'c']);
+  });
+
   test('a job that was held back is taken off the list', async () => {
     const dir = await folder();
     await rememberSentJob(dir, 'a');

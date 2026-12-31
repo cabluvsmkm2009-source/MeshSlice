@@ -10,11 +10,12 @@ export function FarmLibrary() {
   const queue = useStore((s) => s.printQueue);
   const library = useStore((s) => s.printLibrary);
   const busy = useStore((s) => s.busy);
+  const sending = useStore((s) => s.sending);
   const loadLibrary = useStore((s) => s.loadLibrary);
   const sendLibraryFile = useStore((s) => s.sendLibraryFile);
   const deleteLibraryFile = useStore((s) => s.deleteLibraryFile);
+  const printer = printers.find((p) => p.id === activePrinterId) ?? printers[0];
   const onSend = async (file: LibraryFile) => {
-    const printer = printers.find((p) => p.id === activePrinterId) ?? printers[0];
     if (printer && (await confirmStart(printer, file.name))) await sendLibraryFile(file.id, printer.id);
   };
   const queuedFileIds = new Set(queue.map((q) => q.fileId));
@@ -44,7 +45,7 @@ export function FarmLibrary() {
                 {(f.size / 1024).toFixed(0)} kB · {f.grams !== null ? `${f.grams.toFixed(1)} g` : '—'} ·{' '}
                 {f.cost !== null ? `$${f.cost.toFixed(2)}` : '—'}
               </span>
-              <button className="btn small" disabled={busy || printers.length === 0} onClick={() => void onSend(f)}>
+              <button className="btn small" disabled={busy || !printer || !!sending[printer.id]} onClick={() => void onSend(f)}>
                 Send
               </button>
               <button

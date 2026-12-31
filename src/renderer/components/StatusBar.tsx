@@ -1,5 +1,6 @@
 import { useStore } from '../store';
 import { Icon } from '../icons';
+import { sendingText } from '../print-status';
 
 /** Mouse and key help, and how many models there are. A notice takes its place while there is one. */
 export function StatusBar({ onShortcuts, onPreferences }: { onShortcuts: () => void; onPreferences: () => void }) {
@@ -10,6 +11,7 @@ export function StatusBar({ onShortcuts, onPreferences }: { onShortcuts: () => v
   const selectedId = useStore((s) => s.selectedId);
   const selectedCount = useStore((s) => s.selectedIds.length);
   const sketching = useStore((s) => !!s.cadDraft);
+  const sending = useStore(sendingText);
   if (notice) {
     return (
       <footer className={`statusbar notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
@@ -40,6 +42,7 @@ export function StatusBar({ onShortcuts, onPreferences }: { onShortcuts: () => v
         </>
       )}
       <span className="status-right">
+        {sending ? `${sending}… · ` : ''}
         {selectedCount > 1 ? `${selectedCount} selected · ` : ''}
         {objects.length} object{objects.length === 1 ? '' : 's'} on the plate
       </span>

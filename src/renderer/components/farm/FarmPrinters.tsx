@@ -28,6 +28,7 @@ export function FarmPrinters() {
   const bedClear = useStore((s) => s.bedClear);
   const setBedClear = useStore((s) => s.setBedClear);
   const clearing = useStore((s) => s.clearing);
+  const sending = useStore((s) => s.sending);
   const spools = useStore((s) => s.spools);
   const clearBeds = new Set(confirmedBedIds(bedClear, Date.now()));
   const leftIn = (p: PrinterConfig) => gramsLeft(p, spools, statuses[p.id]);
@@ -75,6 +76,7 @@ export function FarmPrinters() {
               {st?.state === 'offline' && st.error && <div className="print-result err">{st.error}</div>}
               {alert && <div className="print-result err">Built-in check: {alert}</div>}
               <FailureNoteBox printerId={p.id} />
+              {sending[p.id] && <div className="muted small">Sending "{sending[p.id].fileName}"…</div>}
               {clearing[p.id] && (
                 <div className="muted small">
                   {clearing[p.id].phase === 'cooling' ? 'Waiting for the bed to cool down before it clears itself.' : 'Clearing the bed.'}

@@ -9,15 +9,15 @@ import type { StoreApi } from './store-core';
 import { gcodeMachine, machineProblem } from '../core/machineMatch';
 import { gramsLeft } from '../core/spools';
 import { SENDING_CUT } from './store-stored';
-import { jobUid, type PrintHelpers } from './store-print-shared';
-
-/** True while a queued job is being sent, so two dispatches cannot start at once. */
-let dispatching = false;
+import { jobUid, stillSending, type PrintHelpers } from './store-print-shared';
 
 /** The look at the jobs that were sent before the app ended. No job starts by itself before it is done. */
 let sentChecked: Promise<void> | null = null;
 
-type QueueTargetState = Pick<AppState, 'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear' | 'clearing'>;
+type QueueTargetState = Pick<
+  AppState,
+  'printers' | 'printerStatuses' | 'printHistory' | 'activePrinterId' | 'bedClear' | 'clearing' | 'sending'
+>;
 
 /** Printer that Start now would use for a job, or the reason why it cannot start. */
 export function queueStartTarget(
@@ -30,6 +30,8 @@ export function queueStartTarget(
     if (!printer) {
       return { printer: null, error: 'The printer for this queued job was removed. Pick another printer or remove the job.' };
     }
+    const now = st.sending[printer.id];
+    if (now && now.jobId !== job.id) return { printer: null, error: stillSending(printer, now, job.fileName) };
     const status = st.printerStatuses[printer.id];
     if (status && (status.state !== 'idle' || status.busy)) {
       return { printer: null, error: `${printer.name} is not idle. The queued job was not started.` };
@@ -44,7 +46,7 @@ export function queueStartTarget(
     }
     return { printer };
   }
-  const open = st.printers.filter((p) => !busy.has(p.id) && (st.clearing[p.id]?.phase ?? 'cooling') === 'cooling');
+  const open = st.printers.filter((p) => !busy.has(p.id) && !st.sending[p.id] && (st.clearing[p.id]?.phase ?? 'cooling') === 'cooling');
   const free = open.filter((p) => !machineProblem(job.madeFor, p, true));
   // Every free printer is the wrong one: say why instead of asking to look for an idle printer.
   if (open.length > 0 && free.length === 0) return { printer: null, error: machineProblem(job.madeFor, open[0], true) };
@@ -64,7 +66,7 @@ export function createQueueActions(
   print: PrintHelpers,
 ): Pick<AppState, 'enqueueCurrent' | 'removeQueueJob' | 'clearQueue' | 'dispatchQueueJob' | 'setAutoDispatch' | 'setBedClear'> {
   const { set, get } = c;
-  const { saveToLibrary, readGcode, deliver } = print;
+  const { saveToLibrary, readGcode, claim, release, report, deliver } = print;
 
   /** A stored queue can still hold a job that was already on its way when the app was killed: mark it. */
   function checkSentJobs(): Promise<void> {
@@ -83,28 +85,18 @@ export function createQueueActions(
    * Start one queued job now, or pick the next job that fits an idle printer.
    * No job starts on a printer whose bed is not confirmed clear. bedClearOn is the
    * printer whose bed the person confirmed for this one start. onlyOn picks a job for just that printer.
+   * Several printers can get a job at the same time, but each printer and each job only once.
    */
   async function startQueuedJob(jobId?: string, bedClearOn?: string, onlyOn?: string): Promise<void> {
     await checkSentJobs();
     const st = get();
-    if (dispatching) {
-      // An automatic start comes again with the next look at the printers. A person must know that the click did nothing.
-      const job = st.printQueue.find((j) => j.id === jobId);
-      const other = st.sendingJob ? `"${st.sendingJob.fileName}"` : 'Another job';
-      if (job) {
-        set({
-          notice: {
-            kind: 'error',
-            text: `${other} is still being sent, so "${job.fileName}" was not started. Start it again in a moment.`,
-          },
-        });
-      }
-      return;
-    }
-    if (st.printQueue.length === 0) return;
+    const claimed = new Set(Object.values(st.sending).map((s) => s.jobId));
+    // A second click on Start now: the job is already on its way.
+    if (jobId && claimed.has(jobId)) return;
+    const waiting = st.printQueue.filter((q) => !claimed.has(q.id));
     let pick: QueuePick | null = null;
     if (jobId) {
-      const job = st.printQueue.find((j) => j.id === jobId);
+      const job = waiting.find((j) => j.id === jobId);
       if (!job) return;
       const target = queueStartTarget(st, job);
       if (!target.printer) {
@@ -121,8 +113,8 @@ export function createQueueActions(
       pick = { job, printer };
     } else {
       pick = pickNextQueueJob(
-        st.printQueue,
-        onlyOn ? st.printers.filter((p) => p.id === onlyOn) : st.printers,
+        waiting,
+        st.printers.filter((p) => (!onlyOn || p.id === onlyOn) && !st.sending[p.id]),
         st.printerStatuses,
         busyPrinterIds(st.printHistory, st.printers),
         confirmedBedIds(st.bedClear, Date.now()),
@@ -150,7 +142,7 @@ export function createQueueActions(
       }
       return clear ? target.printer : null;
     };
-    dispatching = true;
+    if (!claim(pick.printer, { fileName: job.fileName, jobId: job.id })) return;
     try {
       const gcode = await readGcode(job.fileId);
       if (!gcode) {
@@ -180,25 +172,24 @@ export function createQueueActions(
         return;
       }
       // Remove the job before the upload so a poll cannot start it a second time.
-      set((cur) => ({ printQueue: cur.printQueue.filter((q) => q.id !== job.id), sendingJob: job }));
+      set((cur) => ({
+        printQueue: cur.printQueue.filter((q) => q.id !== job.id),
+        sending: { ...cur.sending, [printer.id]: { fileName: job.fileName, jobId: job.id, job } },
+      }));
       const res = await deliver(printer, job.fileName, gcode, get().settings, job.grams, job.cost, job.fileId);
       if (!res.ok) {
+        const error = res.error ?? 'The printer refused the upload.';
+        // Back in the queue in the same step, so that what is saved always holds the job once.
         set((cur) => {
-          const back: QueueJob = { ...job, error: res.error ?? 'The printer refused the upload.' };
-          const idx = Math.min(jobIndexBefore(cur.printQueue, job), cur.printQueue.length);
           const queue = [...cur.printQueue];
-          queue.splice(idx, 0, back);
-          return {
-            printQueue: queue,
-            sendingJob: null,
-            notice: { kind: 'error', text: res.error ?? 'The printer refused the upload.' },
-          };
+          queue.splice(jobIndexBefore(queue, job), 0, { ...job, error });
+          return { printQueue: queue, sending: { ...cur.sending, [printer.id]: { fileName: job.fileName, jobId: job.id } } };
         });
+        report('error', error);
         return;
       }
-      set({ sendingJob: null });
       if (res.handedOff) {
-        set({ notice: { kind: 'info', text: `Opened "${job.fileName}" in Bambu Connect. Start the print there.` } });
+        report('info', `Opened "${job.fileName}" in Bambu Connect. Start the print there.`);
         return;
       }
       const status = get().printerStatuses[printer.id];
@@ -208,11 +199,10 @@ export function createQueueActions(
       set((cur) => ({
         ...(nextStatus ? { printerStatuses: { ...cur.printerStatuses, [printer.id]: nextStatus } } : {}),
         ...(cur.activePrinterId === printer.id && nextStatus ? { printStatus: nextStatus } : {}),
-        notice: { kind: 'info', text: `Started "${job.fileName}" on ${printer.name}.` },
       }));
+      report('info', `Started "${job.fileName}" on ${printer.name}.`);
     } finally {
-      dispatching = false;
-      if (get().sendingJob) set({ sendingJob: null });
+      release(pick.printer.id);
     }
   }
 

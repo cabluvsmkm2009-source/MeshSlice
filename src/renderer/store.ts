@@ -156,7 +156,7 @@ export const useStore = create<AppState>((set, get) => {
     printerStatuses: {},
     seenBusy: {},
     printQueue: stored.printQueue ?? [],
-    sendingJob: null,
+    sending: {},
     autoDispatch: stored.autoDispatch ?? false,
     bedClear: {},
     clearing: {},

@@ -5,6 +5,7 @@ import type { ExternalSlicer } from '../shared/api';
 import { SLICER_NAMES } from '../shared/slicer';
 import { parseProfileFile } from '../core/profile';
 import { isStockEndGcode, isStockStartGcode } from '../core/presets';
+import { sendingText } from './print-status';
 import type { AppState } from './store-types';
 import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
@@ -150,7 +151,17 @@ export function createAppActions(
       const d = get().downloadedUpdate;
       if (!d) return;
       try {
-        // Installing closes MeshSlice Studio: ask first when the plate has unsaved changes.
+        // Installing closes MeshSlice Studio: ask first when a file is on its way or the plate has unsaved changes.
+        const sending = sendingText(get());
+        if (sending) {
+          const ok = await ask({
+            title: 'Stop sending?',
+            text: `${sending} is not finished. MeshSlice Studio closes to install the update, and that cuts the file off.`,
+            action: 'Install anyway',
+            danger: true,
+          });
+          if (!ok) return;
+        }
         if (get().dirty) {
           const ok = await ask({
             title: 'Lose the unsaved changes?',

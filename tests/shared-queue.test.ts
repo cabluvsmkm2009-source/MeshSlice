@@ -157,7 +157,10 @@ describe('three printers of different brands share a queue', () => {
     const order: (keyof typeof MODELS)[] = ['bambu', 'octo', 'octo', 'moon', 'bambu', 'moon', 'octo', 'bambu', 'moon'];
     order.forEach((k, i) => enqueue(`job${i}`, MODELS[k]));
     st().setAutoDispatch(true);
-    for (let round = 0; round < 80 && (st().printQueue.length > 0 || st().printHistory.some((j) => j.state === 'printing')); round++) {
+    // A job on its way to a printer is neither in the queue nor in the history.
+    const working = () =>
+      st().printQueue.length > 0 || Object.keys(st().sending).length > 0 || st().printHistory.some((j) => j.state === 'printing');
+    for (let round = 0; round < 80 && working(); round++) {
       for (const [id, m] of Object.entries(machines)) {
         const status = st().printerStatuses[id];
         const open = st().printHistory.some((j) => j.printerId === id && j.state === 'printing');

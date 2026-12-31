@@ -2,6 +2,7 @@ import { ask, choose } from './ask';
 import { TopBar } from './components/TopBar';
 import { StatusBar } from './components/StatusBar';
 import { useEffect, useRef, useState } from 'react';
+import { sendingText } from './print-status';
 import { useStore } from './store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SketchEditor } from './components/SketchEditor';
@@ -91,6 +92,9 @@ export default function App() {
             ? `MeshSlice Studio keeps watching the printer while it stays in the ${where}. Close it to stop watching.`
             : `Send MeshSlice Studio to the ${where} to leave it open in the background, or close it. Click its icon there, or open the app again, to bring it back.`;
         }
+        // Closing cuts the file off. In the background it goes on.
+        const sending = sendingText(st);
+        if (sending) text = `${sending} is not finished. ${text}`;
         const answer = await choose({
           title: 'Close MeshSlice Studio?',
           text,

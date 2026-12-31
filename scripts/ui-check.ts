@@ -845,10 +845,15 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
     const look = await evaluate<any>(`(async () => {
       window.__store.getState().setNotice(null);
       await new Promise((r) => setTimeout(r, 80));
+      // Switch with no fade, so a slow computer cannot catch the colors half way.
+      const freeze = document.createElement('style');
+      freeze.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+      document.head.appendChild(freeze);
       const pick = document.querySelector('.theme-select');
       pick.value = '${theme}';
       pick.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 300));
+      for (let i = 0; i < 100 && document.documentElement.dataset.theme !== '${theme}'; i++) await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => setTimeout(r, 80));
       const rgb = (c) => (c.match(/[\\d.]+/g) || []).map(Number);
       const lum = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
       const back = (el) => {
@@ -876,6 +881,7 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
         const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         if (ratio < 4.5) faint.push(name + ' ' + ratio.toFixed(1));
       }
+      freeze.remove();
       return { set: document.documentElement.dataset.theme, small, faint };
     })()`);
     check(look.set === theme && look.small.length === 0, `${theme} theme: no text under 12 px`, JSON.stringify(look.small.slice(0, 8)));

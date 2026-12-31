@@ -1,6 +1,6 @@
 /**
- * Runs the tests with coverage and fails when the total is below the limit.
- * `bun run test:coverage`
+ * Runs the tests with coverage and fails when the total, a group or a file is
+ * below its limit. `bun run test:coverage`
  */
 
 import { spawnSync } from 'node:child_process';
@@ -8,30 +8,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-/** Lowest share of lines and functions the tests must touch. */
-const LIMIT = 0.9;
+import { checkCoverage, parseLcov } from './coverage-rules';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function totals(lcov: string): { lines: number; functions: number } {
-  let linesFound = 0;
-  let linesHit = 0;
-  let functionsFound = 0;
-  let functionsHit = 0;
-  for (const line of lcov.split('\n')) {
-    const [key, value] = line.split(':');
-    const count = Number(value);
-    if (key === 'LF') linesFound += count;
-    else if (key === 'LH') linesHit += count;
-    else if (key === 'FNF') functionsFound += count;
-    else if (key === 'FNH') functionsHit += count;
-  }
-  return {
-    lines: linesFound === 0 ? 1 : linesHit / linesFound,
-    functions: functionsFound === 0 ? 1 : functionsHit / functionsFound,
-  };
-}
 
 const percent = (share: number) => `${(share * 100).toFixed(1)}%`;
 const folder = mkdtempSync(path.join(tmpdir(), 'meshslice-coverage-'));
@@ -45,10 +24,21 @@ try {
   if (run.status !== 0) {
     exitCode = run.status ?? 1;
   } else {
-    const { lines, functions } = totals(readFileSync(path.join(folder, 'lcov.info'), 'utf8'));
-    console.log(`Coverage: ${percent(lines)} of lines, ${percent(functions)} of functions (limit ${percent(LIMIT)}).`);
-    if (lines < LIMIT || functions < LIMIT) {
-      console.error(`Coverage is below the limit of ${percent(LIMIT)}. Add tests for the new code.`);
+    const files = parseLcov(readFileSync(path.join(folder, 'lcov.info'), 'utf8'), root);
+    const linesFound = files.reduce((total, item) => total + item.linesFound, 0);
+    const linesHit = files.reduce((total, item) => total + item.linesHit, 0);
+    const functionsFound = files.reduce((total, item) => total + item.functionsFound, 0);
+    const functionsHit = files.reduce((total, item) => total + item.functionsHit, 0);
+    const components = files.filter((item) => item.file.startsWith('src/renderer/components/') && item.linesHit > 0).length;
+    const lines = linesFound === 0 ? 0 : linesHit / linesFound;
+    const functions = functionsFound === 0 ? 0 : functionsHit / functionsFound;
+    console.log(
+      `Coverage: ${percent(lines)} of lines, ${percent(functions)} of functions; ${components} component files with executed lines.`,
+    );
+    const errors = checkCoverage(files);
+    for (const error of errors) console.error(error);
+    if (errors.length > 0) {
+      console.error('Coverage is below the limits. Add tests for the uncovered code.');
       exitCode = 1;
     }
   }

@@ -6,6 +6,7 @@ import { useStore } from './store';
 import { getViewport } from './viewport/instance';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BootError } from './components/BootError';
 import { logPageError, logPageErrors } from './page-errors';
 import './styles.css';
 
@@ -31,10 +32,5 @@ async function boot(): Promise<void> {
 boot().catch((err) => {
   logPageError(err);
   const rootEl = document.getElementById('root');
-  if (rootEl) {
-    rootEl.innerHTML = `<div style="padding:40px;color:#fecaca;font-family:system-ui">
-      <h2>MeshSlice Studio could not start</h2>
-      <pre style="white-space:pre-wrap">${String(err?.stack ?? err)}</pre>
-    </div>`;
-  }
+  if (rootEl) createRoot(rootEl).render(<BootError error={err} />);
 });

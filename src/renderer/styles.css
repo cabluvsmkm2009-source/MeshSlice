@@ -3455,3 +3455,12 @@ label:has(> input[type="checkbox"]) {
   color: var(--warn);
   font-weight: 600;
 }
+
+.boot-error {
+  padding: 40px;
+  color: #fecaca;
+  font-family: system-ui;
+}
+.boot-error pre {
+  white-space: pre-wrap;
+}

@@ -1,6 +1,6 @@
 {
   "name": "meshslice",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "private": true,
   "description": "MeshSlice Studio - repair, reshape, slice, and print from one local app, with no account",
   "main": "dist-electron/main.cjs",
@@ -13,6 +13,8 @@
     "ui-check": "bun run scripts/ui-check.ts",
     "path-check": "bun run scripts/path-check.ts",
     "speed-check": "bun run scripts/speed-check.ts",
+    "update-check": "bun run scripts/update-check.ts",
+    "update-key": "bun run scripts/update-key.ts",
     "batch": "bun run scripts/batch.ts",
     "orca-compare": "bun run scripts/orca-compare.ts",
     "typecheck": "tsc --noEmit",

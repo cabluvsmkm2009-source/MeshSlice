@@ -53,10 +53,11 @@ const rpc = createWorkerRpc<SliceJob, SliceReply>(
 
 /**
  * Slice in a background worker so the window stays responsive.
+ * An aborted signal ends the worker at once.
  * Returns null when no worker can start; throws a real slice error as an Error.
  */
-export async function sliceInWorker(job: SliceJob): Promise<{ gcode: string; stats: SliceStats } | null> {
-  const m = await rpc(job);
+export async function sliceInWorker(job: SliceJob, signal?: AbortSignal): Promise<{ gcode: string; stats: SliceStats } | null> {
+  const m = await rpc(job, signal);
   if (!m) return null;
   if (m.ok && m.gcode && m.stats) return { gcode: m.gcode, stats: m.stats };
   throw new Error(m.error ?? 'Slicing failed.');

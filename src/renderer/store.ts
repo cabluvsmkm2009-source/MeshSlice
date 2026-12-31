@@ -129,6 +129,7 @@ export const useStore = create<AppState>((set, get) => {
     orcaError: '',
     busy: false,
     busyText: '',
+    canCancelSlice: false,
     notice: null,
     detectedSlicers: [],
     slicerDownloads: [],

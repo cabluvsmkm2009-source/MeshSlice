@@ -397,6 +397,8 @@ export interface AppState {
   busy: boolean;
   /** Text shown in the busy overlay while a shape operation runs. Empty for slicing. */
   busyText: string;
+  /** The slice that runs now can be stopped with cancelSlice. */
+  canCancelSlice: boolean;
   notice: Notice | null;
   detectedSlicers: ExternalSlicer[];
   /** Official downloads that work on this system. */
@@ -697,6 +699,8 @@ export interface AppState {
   applyTool: () => void;
   /** Slice the plate, with another engine than the chosen one when given. */
   sliceNow: (engine?: SliceEngine) => Promise<void>;
+  /** Stop the slice that runs now. Plates that are finished stay. */
+  cancelSlice: () => void;
   /** Slice every plate that has models. True when all of them worked. */
   sliceAllPlates: () => Promise<boolean>;
   /** Slice what is still missing, then save one file for each plate. */

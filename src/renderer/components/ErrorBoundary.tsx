@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { logPageError } from '../page-errors';
 import { useStore } from '../store';
 
 interface Props {
@@ -21,6 +22,7 @@ export class ErrorBoundary extends Component<Props, { error: string | null }> {
 
   componentDidCatch(err: unknown, info: ErrorInfo): void {
     console.error(`${this.props.name} stopped working:`, err, info.componentStack);
+    logPageError(err);
   }
 
   componentDidUpdate(prev: Props): void {

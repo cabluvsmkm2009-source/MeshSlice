@@ -48,11 +48,23 @@ export function registerEngineIpc(): void {
 
   ipcMain.handle('slicer:detect', async (): Promise<ExternalSlicer[]> => detectExternalSlicers(app.getPath('userData')));
 
+  const slicing = new Set<AbortController>();
+  const cancelSlicing = () => {
+    for (const run of slicing) run.abort();
+  };
+  ipcMain.on('slicer:cancel', cancelSlicing);
+  // Nobody waits for the file any more.
+  app.on('render-process-gone', cancelSlicing);
+  app.on('will-quit', cancelSlicing);
   ipcMain.handle('slicer:run', async (_e, req: ExternalSliceRequest): Promise<ExternalSliceResponse> => {
+    const run = new AbortController();
+    slicing.add(run);
     try {
-      return await runExternalSlicer(req, app.getPath('userData'), plateWriter(path.join(__dirname, 'plate-worker.cjs')));
+      return await runExternalSlicer(req, app.getPath('userData'), plateWriter(path.join(__dirname, 'plate-worker.cjs')), run.signal);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      slicing.delete(run);
     }
   });
 

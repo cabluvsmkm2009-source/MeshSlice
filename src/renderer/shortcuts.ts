@@ -70,6 +70,11 @@ export function useShortcuts(open: WindowActions): void {
     const onKey = (e: KeyboardEvent) => {
       // An open window has its own keys.
       if (windowOpen()) return;
+      if (e.key === 'Escape' && useStore.getState().canCancelSlice) {
+        e.preventDefault();
+        useStore.getState().cancelSlice();
+        return;
+      }
       const key = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
       // These two also work while the cursor is in a field.

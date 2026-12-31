@@ -9,6 +9,7 @@ import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../
 import { readGcode } from './gcode-client';
 import { thinWalls } from './mesh-client';
 import { plateSolids, printableSolids, sliceErrorText, slicePlate } from './slice-plate';
+import { CANCELED_TEXT, startCancelable } from './slice-cancel';
 import { SIM_OFF, type AppState, type SceneObject } from './store-types';
 import type { StoreApi } from './store-core';
 
@@ -18,9 +19,9 @@ function timelineOf(preview: ParsedGcode | null, stats: SliceStats | null) {
 }
 
 /** One side of a comparison, from the program that also makes the print file. */
-async function externalRow(label: string, objects: SceneObject[], settings: PrintSettings): Promise<CompareRow> {
+async function externalRow(label: string, objects: SceneObject[], settings: PrintSettings, signal: AbortSignal): Promise<CompareRow> {
   try {
-    const res = await slicePlate(objects, settings);
+    const res = await slicePlate(objects, settings, signal);
     return {
       label,
       settings,
@@ -32,6 +33,7 @@ async function externalRow(label: string, objects: SceneObject[], settings: Prin
       warnings: [...res.warnings, ...(await thinWalls(plateSolids(objects).objs, settings).catch(() => []))],
     };
   } catch (err) {
+    if (signal.aborted) throw err;
     const error = await sliceErrorText(err, objects, settings);
     return { label, settings, ok: false, error, stats: null, grams: null, gcodeBytes: 0, segments: 0, warnings: [] };
   }
@@ -62,7 +64,8 @@ export function createPreviewActions(
     runSliceCompare: async (patch: Partial<PrintSettings>, label = 'Alternate') => {
       const st = get();
       if (st.busy) return;
-      set({ busy: true, busyText: 'Comparing slices…', notice: null });
+      const signal = startCancelable();
+      set({ busy: true, busyText: 'Comparing slices…', canCancelSlice: st.settings.engine !== 'builtin', notice: null });
       await new Promise((r) => setTimeout(r, 40));
       try {
         const { objects, settings } = get();
@@ -72,15 +75,18 @@ export function createPreviewActions(
           settings.engine === 'builtin'
             ? compareSlices(objs, blockers, settings, patch, label)
             : {
-                left: await externalRow('Current', objects, settings),
-                right: await externalRow(label, objects, sanitizeSettings({ ...settings, ...patch })),
+                left: await externalRow('Current', objects, settings, signal),
+                right: await externalRow(label, objects, sanitizeSettings({ ...settings, ...patch }), signal),
               };
-        set({ sliceCompare: result, busy: false, busyText: '' });
+        set({ sliceCompare: result, busy: false, busyText: '', canCancelSlice: false });
       } catch (err) {
         set({
           busy: false,
           busyText: '',
-          notice: { kind: 'error', text: err instanceof Error ? err.message : String(err) },
+          canCancelSlice: false,
+          notice: signal.aborted
+            ? { kind: 'info', text: CANCELED_TEXT }
+            : { kind: 'error', text: err instanceof Error ? err.message : String(err) },
         });
       }
     },

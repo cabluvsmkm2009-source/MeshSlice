@@ -127,6 +127,23 @@ Builds are unsigned unless you set the variables below before `bun run package`.
 
 No build has been signed with a real certificate yet, so the first signed release needs a check on a clean Mac and a clean Windows PC.
 
+### Signing in CI
+
+`.github/workflows/release.yml` signs the packages when these repository secrets are present; without them the build stays unsigned. Do not commit certificates or passwords.
+
+- **macOS:** `MESHSLICE_MAC_IDENTITY`, `MESHSLICE_MAC_NOTARY_PROFILE`, `MESHSLICE_MAC_CERT_P12_BASE64`, `MESHSLICE_MAC_CERT_P12_PASSWORD`, `MESHSLICE_NOTARY_APPLE_ID`, `MESHSLICE_NOTARY_TEAM_ID`, `MESHSLICE_NOTARY_PASSWORD`. The workflow imports the `.p12` into a temporary keychain, stores the notary login, packages, and removes the keychain.
+- **Windows:** `MESHSLICE_WIN_CERT_PFX_BASE64` and `MESHSLICE_WIN_CERT_PASSWORD`. The Linux runner decodes the PFX and sets `MESHSLICE_WIN_CERT` for `osslsigncode`.
+
+After mounting the draft DMG on a Mac, or with the Windows installer on a Windows PC, verify the signatures:
+
+```bash
+# macOS, after mounting the draft DMG
+codesign --verify --deep --strict --verbose=2 "/Volumes/MeshSlice Studio/MeshSlice Studio.app"
+spctl -a -vv "/Volumes/MeshSlice Studio/MeshSlice Studio.app"
+# Windows, with signtool in PATH
+signtool verify /pa /v MeshSlice-<version>-win-x64-setup.exe
+```
+
 ## Release and update feed
 
 `latest.json` holds the version from `package.json`, the notes from `MESHSLICE_RELEASE_NOTES`, the publish time, and for each system (`win-x64`, `linux-x64`, `mac-arm64`, `mac-x64`) an address, the size and the SHA-256:
@@ -159,7 +176,15 @@ From 0.8.5 on, the app reads `latest.json` only when `latest.json.sig` next to i
 
 GitHub Actions runs `.github/workflows/release.yml` by hand on the commit to release. It checks the tag against `package.json`, runs `bun audit`, lint, typecheck and the tests, builds the Windows and Linux packages on Ubuntu and the macOS packages on macOS, makes `latest.json` from all four systems, signs it, and makes a **draft** release. It needs two repository secrets: `MESHSLICE_UPDATE_KEY_FILE` (the text of the key file from `bun run update-key create`) and `MESHSLICE_UPDATE_KEY_PASSWORD`.
 
-The job summary lists the SHA-256 of every file. Compare them, try the packages on a clean Mac and a clean Windows PC when the build has changed, then publish the draft on the releases page. Installed copies see a version only after you publish. The build is unsigned until code signing is set up (see **Code signing**).
+The job summary lists the SHA-256 of every file. Compare them, try the packages on a clean Mac and a clean Windows PC when the build has changed, then publish the draft on the releases page. Installed copies see a version only after you publish. The build is signed only when the code-signing secrets are present (see **Code signing** and **Signing in CI**).
+
+Before you publish, check that the draft has the signed feed:
+
+```bash
+gh release view <tag> --json assets --jq '.assets[].name'
+```
+
+The list must include `latest.json`, `latest.json.sig` and the packages. Do not publish a draft without `latest.json.sig`: copies from 0.8.5 on refuse an unsigned feed.
 
 **Rollback** when a published release is bad:
 

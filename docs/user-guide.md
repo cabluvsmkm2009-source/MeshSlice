@@ -257,7 +257,7 @@ MeshSlice Studio looks for a new version when it starts; you can turn that off i
 
 ## Known limits
 
-- **Not tested on real hardware.** Printers, cameras, Obico and Spoolman were simulated.
+- **Not tested on real hardware.** Printers, cameras, Obico and Spoolman were simulated. Before a stable release, each printer type is checked with real hardware; see the [hardware validation checklist](hardware-validation.md).
 - **No vendor clouds.** Elegoo Link and Prusa Connect do not work. MakerBot and UltiMaker need their own software.
 - **Not supported:** belt printers, printers with two independent heads (IDEX, IQEX), 3D mice, and plugins.
 - **Built-in engine:** Arachne walls, Gyroid and Cubic infill, and tree supports are simplified. **One object at a time** does not check that the print head has room.

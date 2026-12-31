@@ -1,0 +1,489 @@
+/*
+ * One look for the whole window:
+ * text 12, 14, 16 and 20 px; space 4, 8, 12, 16 and 24 px; corners 6 px on controls, 10 px on cards, round pills.
+ * Colors come from the names below. Buttons are .btn with .primary, .subtle or .danger, and .small.
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0c0f15;
+  --stage: #101319;
+  --panel: #131926;
+  --panel-rgb: 19 25 38;
+  --panel-2: #1a2233;
+  --panel-2-rgb: 26 34 51;
+  --border: #232d42;
+  --border-2: #2d3a54;
+  --field: #141b28;
+  --btn: #1d2739;
+  --btn-hover: #27344a;
+  --btn-hover-border: #3b4d6e;
+  --text: #e6ecf6;
+  --text-2: #c4d0e3;
+  --strong: #ffffff;
+  --muted: #93a1b8;
+  --link: #93c5fd;
+  --accent: #4f8cff;
+  --accent-2: #38bdf8;
+  --accent-btn: #356be0;
+  --ok: #4ade80;
+  --danger: #f87171;
+  --danger-text: #fecaca;
+  --danger-bg: #2b1a20;
+  --warn: #ffd166;
+  --warn-bg: #2b2313;
+  --ink-rgb: 255 255 255;
+  --veil-rgb: 8 11 17;
+  --overlay: rgba(4, 7, 12, 0.66);
+  --shadow: 1;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef1f6;
+  --stage: #dfe5ee;
+  --panel: #ffffff;
+  --panel-rgb: 255 255 255;
+  --panel-2: #f3f6fa;
+  --panel-2-rgb: 232 238 246;
+  --border: #d5dce7;
+  --border-2: #c0cad9;
+  --field: #ffffff;
+  --btn: #ffffff;
+  --btn-hover: #e4eaf3;
+  --btn-hover-border: #93a3ba;
+  --text: #182132;
+  --text-2: #35425a;
+  --strong: #0d1626;
+  --muted: #566378;
+  --link: #1d5fd0;
+  --accent: #2563eb;
+  --accent-2: #0369a1;
+  --accent-btn: #2563eb;
+  --ok: #15803d;
+  --danger: #c62828;
+  --danger-text: #8f1d1d;
+  --danger-bg: #fdecec;
+  --warn: #855300;
+  --warn-bg: #fff6df;
+  --ink-rgb: 13 22 38;
+  --veil-rgb: 235 239 246;
+  --overlay: rgba(30, 41, 59, 0.45);
+  --shadow: 0.3;
+}
+
+/* ---------- Shared look: focus, scroll bars and list boxes ---------- */
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--btn-hover-border);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+
+/* The arrow is two small triangles, so it takes the color of the theme. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-right: 24px !important;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%) !important;
+  background-position:
+    right 12px center,
+    right 8px center !important;
+  background-size: 4px 4px !important;
+  background-repeat: no-repeat !important;
+  cursor: pointer;
+}
+
+select option,
+select optgroup {
+  background: var(--panel);
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}
+
+/* Every list box looks the same; a class can still change its size. */
+:where(select) {
+  max-width: 100%;
+  padding: 4px 8px;
+  background-color: var(--field);
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* A window takes the focus when it opens; its frame shows that already. */
+.modal-card:focus-visible {
+  outline: none;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ---------- Top bar ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.topbar.mac {
+  padding-left: 84px;
+}
+
+.topbar button,
+.topbar .seg {
+  -webkit-app-region: no-drag;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  margin-right: 8px;
+  background: linear-gradient(90deg, var(--strong), var(--link));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.brand-mark {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex-shrink: 0;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
+  -webkit-text-fill-color: initial;
+}
+
+.about-logo {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex-shrink: 0;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.topbar-group {
+  display: flex;
+  gap: 8px;
+}
+
+.menu-toggle,
+.settings-toggle {
+  padding: 4px 8px;
+}
+
+.menu-toggle svg,
+.settings-toggle svg {
+  display: block;
+}
+
+/* Keep every top bar button (Slice last) inside the window at the smallest window width. */
+@media (max-width: 1320px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .topbar.mac {
+    padding-left: 78px;
+  }
+
+  .topbar .btn {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .topbar .btn.menu-toggle,
+  .topbar .btn.settings-toggle {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .topbar-group {
+    gap: 4px;
+  }
+
+  .brand {
+    margin-right: 2px;
+  }
+}
+
+.spacer {
+  flex: 1;
+}
+
+.slice-btn {
+  min-width: 104px;
+  justify-content: center;
+}
+
+.print-chip {
+  gap: 8px;
+  max-width: 230px;
+}
+.print-chip-name {
+  max-width: 86px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.print-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.print-chip.busy .print-dot {
+  background: #49a6ff;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.print-chip.ok .print-dot {
+  background: #47c98a;
+}
+.print-chip.warn .print-dot {
+  background: #f0ad4e;
+}
+.print-chip.off .print-dot {
+  background: var(--muted);
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: var(--btn);
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--btn-hover);
+  border-color: var(--btn-hover-border);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--btn);
+}
+
+.btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.btn.primary {
+  background: var(--accent-btn);
+  border-color: transparent;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-btn) 88%, white);
+  border-color: transparent;
+}
+
+.btn.wide {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.btn.small {
+  padding: 4px 8px;
+  font-size: 12px;
+  flex: 1;
+}
+
+.btn.subtle {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.icon-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  line-height: 1;
+}
+
+.icon-btn:hover {
+  color: var(--text);
+  background: var(--btn-hover);
+}
+
+.icon-btn.danger:hover {
+  color: var(--danger);
+}
+
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.seg.tabs {
+  margin-right: 2px;
+}
+
+.seg.compact .seg-btn {
+  padding: 4px 12px;
+}
+
+.seg-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.seg-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.seg-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.seg-btn.active {
+  background: var(--btn-hover);
+  color: var(--strong);
+}
+
+.seg-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.boot-error {
+  padding: 40px;
+  color: #fecaca;
+  font-family: system-ui;
+}
+.boot-error pre {
+  white-space: pre-wrap;
+}
+
+.combine-select:focus-visible,
+.printer-search:focus-visible,
+.code-area:focus-visible,
+.field input:focus-visible,
+.field select:focus-visible,
+.tf-axis input:focus-visible,
+.inline-op input[type="number"]:focus-visible,
+.print-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,817 @@
+/* ---------- Stage ---------- */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--stage);
+  overflow: hidden;
+}
+
+/* Transform bar in the top left corner of the view: Move/Rotate/Scale buttons, the fields for the picked button, then the custom Drag speed, all on one level. */
+.transform-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.transform-overlay > * {
+  pointer-events: auto;
+}
+
+/* One control height for the whole bar: the buttons, the position boxes and the Drag speed box match the Drag speed bar. */
+.tf-icons,
+.tf-fields,
+.tf-speed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 4px 4px;
+  background: rgb(var(--panel-rgb) / 0.82);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+}
+
+.tf-icons {
+  gap: 4px;
+  padding: 4px;
+}
+
+.tf-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.tf-btn:hover {
+  background: var(--field);
+  color: var(--text);
+}
+
+.tf-btn.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.tf-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tf-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.tf-btn-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.tf-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tf-speed {
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.tf-speed .tf-axis input {
+  width: 54px;
+}
+
+.tf-axis {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tf-axis input {
+  width: 64px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  text-align: right;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.tf-axis input:focus {
+  border-color: var(--accent);
+}
+
+.tf-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tf-lock:hover {
+  color: var(--text);
+  border-color: var(--btn-hover-border);
+}
+
+.tf-lock.active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.tf-lock:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tf-lock svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.tf-onplate {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(var(--panel-rgb) / 0.7);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.viewport-failed {
+  max-width: 420px;
+  margin: 20vh auto 0;
+  padding: 0 24px;
+  text-align: center;
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+}
+
+/* The view takes the keys when you click it or tab to it. */
+.viewport:focus-visible {
+  outline-offset: -3px;
+}
+
+.marquee-box {
+  position: absolute;
+  border: 1px dashed var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
+  box-shadow: 0 0 0 1px rgb(var(--veil-rgb) / 0.65);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.toolbar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  background: rgb(var(--panel-rgb) / 0.95);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-shadow: 0 12px 34px rgb(0 0 0 / calc(0.5 * var(--shadow)));
+  max-width: calc(100% - 32px);
+  backdrop-filter: blur(8px);
+}
+
+.toolbar-hint {
+  font-size: 14px;
+  color: var(--text-2);
+  max-width: 330px;
+  line-height: 1.35;
+}
+
+/* Beside the view, not over it: the model stays whole. */
+.preview-panel {
+  flex: none;
+  width: 284px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  padding: 12px;
+  font-size: 14px;
+}
+
+.layer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.slider {
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 4px 0 8px;
+}
+
+.layer-btns {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.layer-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--text-2);
+}
+
+.layer-jump label {
+  flex: 1;
+}
+
+.layer-jump input {
+  width: 60px;
+  padding: 4px 4px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.layer-jump input:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.layer-start-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  line-height: 1.35;
+}
+
+.start-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 70%, transparent);
+}
+
+/* ---------- Print simulation controls (Preview panel) ---------- */
+
+.sim-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  background: rgb(var(--veil-rgb) / 0.55);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.sim-idle {
+  gap: 8px;
+}
+
+.sim-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.sim-start svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.sim-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sim-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.sim-clock {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.sim-slider {
+  margin: 0;
+}
+
+.sim-btns {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.sim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 30px;
+  padding: 0 4px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sim-btn:hover {
+  background: var(--btn-hover);
+  border-color: var(--btn-hover-border);
+  color: var(--text);
+}
+
+.sim-btn.primary {
+  flex: 1;
+  min-width: 0;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.sim-btn.primary:hover {
+  background: #5b97ff;
+  border-color: #5b97ff;
+  color: #fff;
+}
+
+.sim-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  flex: none;
+}
+
+.sim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.sim-row select {
+  padding: 2px 4px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.sim-hint {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.check-line input {
+  accent-color: var(--accent);
+}
+
+.legend {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+
+.legend-all {
+  padding: 1px 8px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--link);
+  font: inherit;
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.legend-all:hover {
+  border-color: var(--link);
+}
+
+.legend-toggle {
+  width: 100%;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.legend-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+.legend-toggle.off {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.legend-toggle.off .swatch {
+  opacity: 0.3;
+}
+
+.legend-name {
+  flex: 1;
+}
+
+.legend-eye {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.legend-toggle.off .legend-eye {
+  opacity: 0.5;
+}
+
+.legend-hint {
+  margin: 2px 0 0;
+}
+
+.swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.stats {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat span {
+  color: var(--muted);
+}
+
+.stat b {
+  font-weight: 600;
+  text-align: right;
+}
+
+/* ---------- Empty state ---------- */
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 24px;
+}
+
+.empty-card {
+  pointer-events: auto;
+  background: rgb(var(--panel-rgb) / 0.92);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  padding: 24px 24px;
+  max-width: 400px;
+  text-align: center;
+  box-shadow: 0 18px 50px rgb(0 0 0 / calc(0.45 * var(--shadow)));
+}
+
+.empty-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Overlays ---------- */
+
+.busy-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgb(var(--veil-rgb) / 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  backdrop-filter: blur(2px);
+}
+
+.busy-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgb(var(--panel-rgb) / 0.97);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  padding: 16px 24px;
+  box-shadow: 0 18px 50px rgb(0 0 0 / calc(0.5 * var(--shadow)));
+}
+
+.busy-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgb(var(--ink-rgb) / 0.3);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.spinner.big {
+  width: 22px;
+  height: 22px;
+  border-width: 3px;
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  border-top-color: var(--accent);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Status bar ---------- */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 32px;
+  padding: 0 12px;
+  background: var(--field);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.status-right {
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.statusbar .seg-btn {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.statusbar .theme-select {
+  flex: none;
+  width: auto;
+  margin-left: 0;
+  padding: 2px 24px 2px 8px;
+  font-size: 12px;
+}
+
+/* A notice takes the place of the mouse help, so it never covers the model, the toolbar or a window. */
+.statusbar.notice {
+  position: relative;
+  z-index: 70;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  max-height: 34vh;
+  overflow-y: auto;
+  background: var(--panel-2);
+  border-top-color: var(--accent);
+  color: var(--text);
+  font-size: 14px;
+  white-space: pre-line;
+  user-select: text;
+}
+
+.statusbar.notice.error {
+  background: var(--danger-bg);
+  border-top-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.statusbar.notice .icon-btn {
+  margin-left: auto;
+  color: inherit;
+}
+
+/* New create/edit controls */
+.inline-op .field-input {
+  width: 100%;
+}
+
+.inline-op {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-op .field-input {
+  flex: 1;
+}
+
+.inline-op input[type="number"] {
+  width: 100%;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.inline-op input[type="number"]:focus {
+  border-color: var(--accent);
+}
+
+.panel.left .field select {
+  max-width: 172px;
+}
+
+/* The printer list has long names: keep the drop-down inside the right panel. */
+.panel.right .field select {
+  max-width: 205px;
+  text-overflow: ellipsis;
+}
+
+.toolbar-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.toolbar-field input {
+  width: 56px;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 4px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.toolbar-field input[type="color"] {
+  width: 32px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.swatches {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-2);
+  cursor: pointer;
+}
+
+.swatch.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

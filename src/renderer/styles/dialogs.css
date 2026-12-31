@@ -1,0 +1,997 @@
+/* ---------- Print dialog ---------- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+  padding: 24px;
+}
+
+.modal-card {
+  background: var(--panel);
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / calc(0.55 * var(--shadow)));
+  width: 720px;
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.modal-body {
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.print-section {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.print-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* The global .btn.small rule grows to fill; these small buttons keep their size. */
+.print-section .btn.small,
+.print-section .chips .btn {
+  flex: none;
+}
+
+.print-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.print-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  padding-top: 4px;
+}
+
+.print-form .field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.print-form .field-input {
+  flex: 1;
+}
+
+.print-form .field.wide {
+  grid-column: 1 / -1;
+}
+
+.webcam-shot {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #0b0e14;
+}
+
+.print-form input[type="password"] {
+  width: 100%;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.print-form input[type="password"]:focus {
+  border-color: var(--accent);
+}
+
+.print-result {
+  font-size: 14px;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.print-result.ok {
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-2) 35%, transparent);
+  color: var(--link);
+}
+
+.print-result.err {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger-text);
+}
+
+.print-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px 12px;
+  font-size: 14px;
+}
+
+.print-grid > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px dashed var(--border);
+  padding-bottom: 4px;
+}
+
+.print-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.print-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.print-state {
+  font-weight: 700;
+  font-size: 14px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+}
+
+.print-state.printing {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+}
+
+.print-state.paused {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+
+.print-state.error {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.print-state.offline {
+  color: var(--muted);
+}
+
+.print-file {
+  font-size: 14px;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+.progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.3s ease;
+}
+
+.btn.danger {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  color: var(--danger-text);
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.print-price {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.print-price input {
+  width: 70px;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 4px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.history-row {
+  display: grid;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 4px 4px;
+  background: var(--field);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+/* Each list has its own columns, so every cell and action stays on one line. */
+.history-row.queue-row {
+  grid-template-columns: 24px minmax(120px, 1fr) auto minmax(0, 190px) auto auto;
+  gap: 4px 8px;
+}
+
+.history-row.library-row {
+  grid-template-columns: minmax(140px, 1fr) auto auto auto auto;
+}
+
+.history-row.job-row {
+  grid-template-columns: 58px minmax(100px, 1fr) minmax(0, 165px) auto auto auto;
+  gap: 4px 8px;
+}
+
+.history-row.job-row > span:nth-child(3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-row > span {
+  min-width: 0;
+}
+
+.history-row > span:not(.history-name) {
+  white-space: nowrap;
+}
+
+.history-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-state {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.history-state.completed {
+  color: var(--ok);
+}
+
+.history-state.printing {
+  color: var(--link);
+}
+
+.history-state.cancelled {
+  color: var(--muted);
+}
+
+.history-state.error {
+  color: var(--danger);
+}
+
+/* ---------- Recovery prompt ---------- */
+
+.modal-card.narrow {
+  width: 460px;
+}
+
+.recovery-text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.obico-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.spoolman-box {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.spoolman-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.spool-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border-2);
+  flex: none;
+}
+
+.update-status {
+  margin: 0;
+}
+
+.update-status.err {
+  color: var(--danger);
+  word-break: break-word;
+}
+
+.update-notes {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.update-bar {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.update-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+/* ---------- CAD steps and sketch editor ---------- */
+
+.cad-more > summary {
+  padding: 6px 0;
+  cursor: pointer;
+}
+.cad-steps {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-steps > li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+
+.cad-steps > li.off .cad-step-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.cad-steps > li.bad {
+  border-color: var(--danger);
+}
+
+.cad-step-head {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+}
+
+.cad-step-head .btn {
+  padding: 4px 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.cad-step-name {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.cad-step-name:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.cad-step-body {
+  padding: 4px 8px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.cad-step-error {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--danger);
+}
+
+.body {
+  position: relative;
+}
+
+.sketch-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  background: var(--bg);
+}
+
+.sketch-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sketch-bar {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.sketch-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+
+.sketch-canvas.drawing {
+  cursor: crosshair;
+}
+
+.sketch-canvas path,
+.sketch-canvas line,
+.sketch-canvas polyline,
+.sketch-canvas circle {
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-grid {
+  stroke: var(--strong);
+  stroke-opacity: 0.045;
+  stroke-width: 1;
+}
+
+.sketch-axis {
+  stroke-width: 1.2;
+  stroke-opacity: 0.6;
+}
+
+.sketch-axis.x {
+  stroke: var(--danger);
+}
+
+.sketch-axis.y {
+  stroke: var(--ok);
+}
+
+.sketch-fill {
+  fill: var(--accent);
+  fill-opacity: 0.13;
+}
+
+.sketch-backdrop {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+
+.sketch-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+
+.sketch-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.sketch-line.defined {
+  stroke: var(--text);
+}
+
+.sketch-line.construction {
+  stroke-dasharray: 7 5;
+  stroke-opacity: 0.7;
+}
+
+.sketch-line.picked {
+  stroke: #fb923c;
+  stroke-width: 3;
+}
+
+.sketch-point {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.sketch-point.fixed {
+  fill: var(--accent);
+}
+
+.sketch-point.picked {
+  fill: #fb923c;
+  stroke: #fb923c;
+}
+
+.sketch-ghost {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+
+.sketch-cursor {
+  fill: none;
+  stroke: var(--accent-2);
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+
+.sketch-sign {
+  fill: var(--muted);
+  cursor: pointer;
+}
+
+.sketch-sign.picked {
+  fill: #fb923c;
+}
+
+.sketch-sizes {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sketch-size {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 4px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--warn);
+  font-size: 14px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+input.sketch-size {
+  width: 72px;
+  cursor: text;
+}
+
+.sketch-size.picked {
+  border-color: #fb923c;
+}
+
+.sketch-status {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.sketch-status .ok {
+  color: var(--ok);
+}
+
+.sketch-side {
+  width: 290px;
+  flex-shrink: 0;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+
+.sketch-side h3 {
+  margin: 0 0 8px;
+}
+
+.sketch-finish {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sketch-finish .btn {
+  flex: 1;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.sim-result {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin-top: 8px;
+  font-size: 14px;
+  display: grid;
+  gap: 2px;
+}
+
+.sim-result.ok {
+  border-color: #16a34a;
+}
+
+.sim-result.bad {
+  border-color: #dc2626;
+}
+
+/* ---------- Pre-slice checks ---------- */
+.preflight-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+.preflight-issue {
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--btn-hover-border);
+  border-radius: 6px;
+  padding: 8px 8px;
+  background: var(--field);
+}
+.preflight-issue.thin-wall {
+  border-left-color: #f59e0b;
+}
+.preflight-issue.overhang {
+  border-left-color: #a855f7;
+}
+.preflight-issue.sharp-edge {
+  border-left-color: #22d3ee;
+}
+.preflight-issue.mesh,
+.preflight-issue.self-intersection {
+  border-left-color: #ef4444;
+}
+.preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.pf-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin: 0 2px 0 4px;
+}
+.pf-dot.thin-wall {
+  background: #f59e0b;
+}
+.pf-dot.overhang {
+  background: #a855f7;
+}
+.pf-dot.sharp-edge {
+  background: #22d3ee;
+}
+.pf-dot.bad {
+  background: #ef4444;
+}
+.pf-dot.shells {
+  background: #fb923c;
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---------- Slice Compare ---------- */
+.compare-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.compare-table th,
+.compare-table td {
+  padding: 4px 4px;
+  border-bottom: 1px solid var(--border-2);
+  text-align: right;
+  white-space: nowrap;
+}
+.compare-table th:first-child,
+.compare-table td:first-child {
+  text-align: left;
+  color: var(--muted);
+}
+.compare-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* ---------- Fix this print ---------- */
+.outcomes-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.outcome-record {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  padding: 8px 8px;
+  background: var(--field);
+}
+.outcome-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.outcome-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.outcome-frame {
+  width: 100%;
+  max-height: 150px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--border-2);
+  background: var(--field);
+}
+
+/* ---------- Print farm, queue and controls ---------- */
+.farm-modal {
+  width: min(980px, 94vw);
+}
+.farm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.farm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--field);
+}
+.farm-card.active {
+  border-color: var(--accent);
+}
+.farm-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.printer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.jog-pair {
+  display: inline-flex;
+  gap: 4px;
+}
+.farm-stats {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+/* OrcaSlicer profile picker */
+.orca-picked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.orca-hits {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.orca-hit {
+  background: var(--field);
+  color: var(--text);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orca-hit:last-child {
+  border-bottom: 0;
+}
+
+.orca-hit:hover,
+.orca-hit:focus-visible {
+  background: var(--accent);
+  color: #fff;
+}
+
+.orca-profiles .field-input {
+  min-width: 0;
+}
+
+.orca-profiles .field-input select {
+  width: 100%;
+  max-width: 190px;
+  text-overflow: ellipsis;
+}
+
+.error-text {
+  color: var(--danger-text);
+}
+
+.slice-warnings {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 14px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Spools, phone view and printer extras */
+.history-row.spool-row {
+  grid-template-columns: 14px minmax(120px, 1fr) auto auto auto auto;
+}
+.print-form textarea {
+  width: 100%;
+  background: var(--field);
+  border: 1px solid var(--border-2);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font:
+    13px ui-monospace,
+    monospace;
+  resize: vertical;
+}
+.print-form a {
+  color: var(--link);
+}
+.phone-link {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.phone-link svg {
+  width: 180px;
+  height: 180px;
+  flex: none;
+  border-radius: 6px;
+}
+.phone-link p {
+  margin: 0 0 8px;
+}
+.phone-url {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.queue-reason {
+  grid-column: 2 / -1;
+  color: var(--warn);
+  white-space: normal !important;
+}

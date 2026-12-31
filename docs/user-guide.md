@@ -90,6 +90,8 @@ Press **?** to see all keys in the app. They rest while a window is open or you 
 
 Small mesh problems are repaired on import: holes, flipped triangles and fine cracks. A badly damaged mesh gets a new surface, and the message says how small the lost details are.
 
+MeshSlice Studio refuses model and G-code files larger than 1 GB before it reads them.
+
 - **STL and OBJ** come in as meshes.
 - **3MF** keeps positions and colors. Projects from OrcaSlicer, Bambu Studio and PrusaSlicer also keep paint, object settings, and negative and modifier parts. Your plate and settings stay as they are.
 - **STEP** keeps true curves, so you can go on with the CAD tools. The steps made in the other program are not in the file. Parts keep their names and layout.
@@ -218,6 +220,8 @@ Keys are kept in the keychain of your system, not in the project.
 
 **Bambu Lab.** Slice with the Bambu Lab profile in OrcaSlicer. **Bambu Connect** opens the file in Bambu's own app, where you start it. **Developer Mode** lets MeshSlice Studio start it, but turns off the Bambu cloud on the printer. Prints with several filaments go through Bambu Connect.
 
+The first time MeshSlice Studio connects to a Bambu Lab printer, it saves a fingerprint of the printer's certificate, its digital ID. On each later connection it checks that the certificate is the same. If it changed, the app stops before it sends your access code or a file. Check that the printer is the one on your network. Remove the printer and add it again only if you trust the change.
+
 **Filament spools.** Keep a list of spools with the grams left and link one to a printer. Each print started here is taken off when it ends. A stopped print counts by its progress, which is an estimate. A print that ends while the app is closed is taken off at the next start, if the printer can still tell how it ended. A Spoolman spool can be used instead.
 
 **Obico** (optional) can watch your prints through your own Obico account.
@@ -235,9 +239,9 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 - **Automatic bed clearing** is only for printers with hardware that takes the print off. MeshSlice Studio cannot see if the bed is really empty.
 - **The library** keeps up to 200 sent files, so you can send one again or use **Retry** in the history. Both first ask if the bed is clear. **Clear** and **Clear queue** ask too, because the list cannot be brought back. Retry uses the printer that ran the job. The history keeps 200 jobs.
 
-**Phone view** is a small web page with progress, camera, pause, resume and stop. Turn it on, then scan the code with your phone. At home, the phone must be on the same network, and the connection is not encrypted. The app must be running. **Make a new link** blocks the old one.
+**Phone view** is a small web page with progress, camera, pause, resume and stop. Turn it on, then scan the code with your phone. It works through [Tailscale](https://tailscale.com), a private network for your own devices: install it on this computer and the phone, sign in on both, and pick the address marked **Tailscale**. Tailscale encrypts the connection and works at home and away. The app must be running. **Make a new link** blocks the old one.
 
-**Away from home,** the phone view works through [Tailscale](https://tailscale.com), a private network for your own devices. Install it on this computer and the phone, sign in on both, and pick the address marked **Tailscale**. That connection is encrypted.
+**On your home network,** click **Allow unencrypted link on this network** to get a second address for phones on the same network. That connection is not encrypted, so anyone on that network with the link can pause and stop your prints. Click **Use Tailscale only** to turn this off again.
 
 **Phone alerts** tell you when a print ends, fails or stops, or when maintenance is due. They are off until you turn them on. They go through [ntfy](https://ntfy.sh), a free app, so they leave your network. The alert has no printer or file name unless you allow it. Anyone who knows your topic can read the alerts.
 
@@ -253,7 +257,7 @@ Say what the picture shows, or download the image model once (89 MB) and click *
 
 ## Updates
 
-MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. On a Mac, keep the app in Applications.
+MeshSlice Studio looks for a new version when it starts; you can turn that off in **Help › Check for Updates…**. **Install update** downloads the file, checks it, closes the app, installs and starts the new version. It asks first when you have unsaved work. Each update must carry the signature of the maker of MeshSlice Studio, so an update that someone else put on the download page is refused. This check starts with 0.8.5; older copies still update without it. The Mac app 0.6.0 cannot update itself: install a newer version once by hand. On a Mac, keep the app in Applications.
 
 ## Known limits
 
@@ -271,6 +275,7 @@ MeshSlice Studio looks for a new version when it starts; you can turn that off i
 - **Slicing stops with a message about a mesh.** Select the named model and click **Repair**.
 - **OrcaSlicer or PrusaSlicer fails.** The message shows its own error text. Check the picked printer and the program path under **Printer and engine…**.
 - **A job is refused for a printer.** It was sliced for another model. Pick the right printer and slice again.
+- **The secure connection to a Bambu Lab printer changed.** MeshSlice Studio stops before it sends your access code or a file. Check that the printer is yours on your network. Remove the printer and add it again only if you trust the change.
 - **The printer address sends MeshSlice Studio on to another address.** Enter the address from the message in the printer settings, for example with `https://`.
 - **The plate changed while it was sliced.** The finished file no longer fits the plate, so it is dropped. Slice again.
 - **A command was sent, but the printer did not confirm it.** The printer can still be working on it, for example while it heats. Look at the printer before you send it again. After an Emergency stop without an answer, use the switch on the printer.

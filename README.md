@@ -26,7 +26,15 @@ Pick the file for your computer on that page:
 
 The same page has `.zip` files for each system, and a `.tar.gz` file for Linux.
 
-The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). From 0.8.5 on, the app reads an update only when it carries the maker's signature. Older copies still update without that check. The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
+The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
+
+## What is new in 0.8.5
+
+- **Updates are signed.** From 0.8.5 on, the app reads an update only when it carries the maker's signature. Older copies still update without that check.
+- **Phone view uses Tailscale only by default.** Install [Tailscale](https://tailscale.com) on this computer and your phone, sign in on both, and scan the code. A button in the phone panel allows an unencrypted link on your home network.
+- **Files larger than 1 GB are refused** before the app reads them.
+- **Bambu Lab printers:** the app checks the printer's security certificate before it sends your access code or a file.
+- **Also fixed:** an update download that stops ends with a message, saving keeps the old file when a temporary file cannot be made, only known web links open, and a start-up problem shows a clear message.
 
 ## Build it yourself
 

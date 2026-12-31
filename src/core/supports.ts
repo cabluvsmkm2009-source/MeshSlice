@@ -1,7 +1,7 @@
 import type { CrossSection } from 'manifold-3d';
 import { cloneSection, crossSectionPolygons } from './crossSection';
 import { getKernel } from './kernel';
-import { pointInPolygons } from './toolpaths';
+import { pointInPolygons } from './toolpaths-core';
 import type { Pt } from './infill';
 import type { PrintSettings } from './types';
 

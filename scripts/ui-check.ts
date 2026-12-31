@@ -520,6 +520,8 @@ async function checkEverydayUse(evaluate: <T>(expr: string) => Promise<T>): Prom
   check(!!reach.view, 'the 3D view has a name', reach.view);
   check(reach.hits.every(Boolean) && reach.small.length === 0, 'info buttons and checkboxes can be hit in 24 px', JSON.stringify(reach));
 
+  // The view is made in a React effect after the first paint, and a slow computer paints late.
+  await poll(() => evaluate<boolean>(`!!(window.__viewport && window.__viewport())`), 30000);
   const viewKeys = await evaluate<any>(`(async () => {
     const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
     const vp = document.querySelector('.viewport');

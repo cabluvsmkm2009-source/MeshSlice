@@ -41,14 +41,14 @@ jobs:
         run: xvfb-run -a bun run speed-check -- --no-build --slack 3 --explain
       - name: Upload UI check screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-check-screenshots
           path: ui-check-shots
           if-no-files-found: ignore
       - run: bun run package -- --no-build
       - name: Keep the packages for the installed checks
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: |
@@ -58,7 +58,7 @@ jobs:
       - name: The same app with a higher version, to update to
         run: bun run package -- --no-build --only win-x64,linux-x64 --out release-next --app-version 99.0.0
       - name: Keep it for the update check
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: next-packages
           path: |
@@ -97,7 +97,7 @@ jobs:
         if: ${{ !cancelled() }}
       - name: Upload UI check screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-check-screenshots-${{ matrix.os }}
           path: ui-check-shots

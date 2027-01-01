@@ -129,7 +129,8 @@ async function packageTarget(t: Target): Promise<void> {
   await fsp.cp(path.join(root, 'dist'), path.join(appFolder, 'dist'), { recursive: true });
   await fsp.cp(path.join(root, 'dist-electron'), path.join(appFolder, 'dist-electron'), { recursive: true });
   const appPkg = {
-    // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
+    // productName stays 'MeshSlice': Electron uses it for the app data folder and the keychain key
+    // ('MeshSlice Safe Storage'). The root package.json has the same productName for dev runs.
     name: 'meshslice',
     productName: 'MeshSlice',
     version: pkg.version,
@@ -294,7 +295,8 @@ async function packageMacTarget(t: MacTarget): Promise<void> {
   await fsp.cp(path.join(root, 'dist'), path.join(appFolder, 'dist'), { recursive: true });
   await fsp.cp(path.join(root, 'dist-electron'), path.join(appFolder, 'dist-electron'), { recursive: true });
   const appPkg = {
-    // productName stays 'MeshSlice': Electron uses it for the app data folder, which must not change.
+    // productName stays 'MeshSlice': Electron uses it for the app data folder and the keychain key
+    // ('MeshSlice Safe Storage'). The root package.json has the same productName for dev runs.
     name: 'meshslice',
     productName: 'MeshSlice',
     version: pkg.version,

@@ -115,6 +115,13 @@ describe('printer secrets in the OS keychain store', () => {
     expect(await loadSecrets(file, open)).toEqual({ p1: { apiKey: 'new' } });
   });
 
+  test('dev runs and packaged builds use the same app name, so they share the keychain key', async () => {
+    const pkg = JSON.parse(await fs.readFile(path.join(import.meta.dir, '..', 'package.json'), 'utf8'));
+    expect(pkg.productName).toBe('MeshSlice');
+    const pack = await fs.readFile(path.join(import.meta.dir, '..', 'scripts', 'package.ts'), 'utf8');
+    expect(pack).toContain("productName: 'MeshSlice'");
+  });
+
   test('a damaged file or bad entry is ignored without a crash', async () => {
     const file = await tempSecretFile();
     await fs.writeFile(file, 'not json');

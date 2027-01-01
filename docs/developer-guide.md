@@ -226,7 +226,7 @@ The list must include `latest.json`, `latest.json.sig` and the packages. Do not 
 
 **OrcaSlicer's own settings.** `electron/orca-settings.ts` reads the list from the user's own OrcaSlicer: it slices a tiny block and reads the settings at the end of the G-code. `sanitizeExtra` in `src/core/orcaExtra.ts` drops settings that could run a program or reach a printer.
 
-**Private data.** Printer keys and Obico tokens are sealed with the system keychain (Electron safeStorage). On Linux the plain-text `basic_text` store is refused. A printer key goes only to the printer's own address. A redirect is an error for a command, because following it would turn the command into a plain read.
+**Private data.** Printer keys and Obico tokens are sealed with the system keychain (Electron safeStorage). The keychain entry is named after the app name (`MeshSlice Safe Storage`), so the root `package.json` and the packaged app both set `productName` to `MeshSlice`. With another name in a dev run, the packaged app cannot read keys saved there. On Linux the plain-text `basic_text` store is refused. A printer key goes only to the printer's own address. A redirect is an error for a command, because following it would turn the command into a plain read.
 
 **Files.** A project is JSON with base64 meshes, packed with gzip when that is smaller. Every save writes a new file first and then replaces the old one. Unsaved work goes to `recovery.meshslice` 2.5 seconds after a change, and at least every 10 seconds. A copy that cannot be opened becomes `recovery-failed-<time>.meshslice`.
 

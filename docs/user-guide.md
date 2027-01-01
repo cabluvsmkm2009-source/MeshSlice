@@ -280,6 +280,6 @@ MeshSlice Studio looks for a new version when it starts; you can turn that off i
 - **The plate changed while it was sliced.** The finished file no longer fits the plate, so it is dropped. Slice again.
 - **A command was sent, but the printer did not confirm it.** The printer can still be working on it, for example while it heats. Look at the printer before you send it again. After an Emergency stop without an answer, use the switch on the printer.
 - **Something else went wrong.** **Help > Show Problem Log** opens the folder with the log of errors. It has no printer keys in it, so you can send it along with a report.
-- **The saved keys cannot be read.** The keychain of your system is locked. The keys stay saved: unlock the keychain and start the app again.
+- **The saved keys cannot be read.** The keychain of your system is locked. The keys stay saved: unlock the keychain and start the app again. If the message comes back, save the printer again with the key field empty to remove the old saved key. This works when your printer needs no key, as on many Klipper (Moonraker) setups.
 - **A key cannot be saved.** Unlock the keychain of your system and click **Save** again. On Linux a real keyring is needed.
 - **OctoPrint takes the file but does not print.** The printer is busy or not connected to OctoPrint.

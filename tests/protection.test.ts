@@ -122,6 +122,29 @@ describe('printer secrets in the OS keychain store', () => {
     expect(pack).toContain("productName: 'MeshSlice'");
   });
 
+  test('saving a printer with the key field empty removes a saved key the working keychain cannot open', async () => {
+    const file = await tempSecretFile();
+    const open = fakeCodec();
+    const wrongKey: SecretCodec = { ...open, decrypt: () => null };
+    await savePrinterSecret(file, open, 'p1', { apiKey: 'old' });
+    expect(await loadSecrets(file, wrongKey)).toEqual({ p1: { unreadable: true } });
+    // A Moonraker printer needs no key: saving it with nothing typed drops the stale entry.
+    expect((await savePrinterSecret(file, wrongKey, 'p1', {})).ok).toBe(true);
+    expect(await loadSecrets(file, open)).toEqual({});
+    // Clearing the key field does the same.
+    await savePrinterSecret(file, open, 'p2', { apiKey: 'old' });
+    expect((await savePrinterSecret(file, wrongKey, 'p2', { apiKey: '' })).ok).toBe(true);
+    expect(await loadSecrets(file, open)).toEqual({});
+    // A locked keychain keeps the saved key and says so.
+    await savePrinterSecret(file, open, 'p3', { apiKey: 'kept' });
+    const locked: SecretCodec = { ...open, available: () => false, decrypt: () => null };
+    const res = await savePrinterSecret(file, locked, 'p3', { apiKey: '' });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('keychain');
+    expect(await savePrinterSecret(file, locked, 'p3', {})).toEqual({ ok: true });
+    expect(await loadSecrets(file, open)).toEqual({ p3: { apiKey: 'kept' } });
+  });
+
   test('a damaged file or bad entry is ignored without a crash', async () => {
     const file = await tempSecretFile();
     await fs.writeFile(file, 'not json');

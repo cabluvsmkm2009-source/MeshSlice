@@ -109,30 +109,49 @@ export function savePrinterSecret(file: string, codec: SecretCodec, id: string, 
   return oneAtATime(() => saveNow(file, codec, id, raw));
 }
 
+async function removeEntry(file: string, data: SecretFile, key: string): Promise<SecretSaveResult> {
+  delete data[key];
+  try {
+    await writeFile(file, data);
+  } catch (err) {
+    return { ok: false, error: `The printer token could not be removed: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  return { ok: true };
+}
+
+/** True when the saved entry exists and a working keychain still cannot open it (for example, saved under another app name). */
+async function staleEntry(codec: SecretCodec, entry: SecretFileEntry | undefined): Promise<boolean> {
+  return !!entry && (await codec.available()) && (await openEntry(codec, entry)) === null;
+}
+
 async function saveNow(file: string, codec: SecretCodec, id: string, raw: unknown): Promise<SecretSaveResult> {
   const key = String(id ?? '').trim();
   if (!key) return { ok: false, error: 'The printer has no id.' };
   const given = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const left = (['apiKey', 'obicoToken'] as const).filter((k) => typeof given[k] !== 'string');
-  // Nothing was typed or cleared, so there is nothing to change.
-  if (left.length === 2) return { ok: true };
   const secrets = cleanSecrets(raw);
+  // Nothing was typed or cleared. Keep the saved keys, but drop an entry that the working keychain cannot open,
+  // so its message does not stay forever (for example on Moonraker, where the key is optional).
+  if (left.length === 2) {
+    const data = await readFile(file);
+    if (await staleEntry(codec, data[key])) return removeEntry(file, data, key);
+    return { ok: true };
+  }
   if (left.length > 0) {
-    const entry = (await readFile(file))[key];
+    const data = await readFile(file);
+    const entry = data[key];
     const saved = entry ? await openEntry(codec, entry) : {};
     if (saved) for (const k of left) if (saved[k]) secrets[k] = saved[k];
-    if (!saved && !secrets.apiKey && !secrets.obicoToken) return { ok: false, error: lockedError() };
+    if (!saved && !secrets.apiKey && !secrets.obicoToken) {
+      // The entry cannot be opened and no new key was typed. If the keychain works, the entry is stale and goes
+      // with the cleared key; a locked keychain keeps the saved keys.
+      if (await staleEntry(codec, entry)) return removeEntry(file, data, key);
+      return { ok: false, error: lockedError() };
+    }
   }
   if (!secrets.apiKey && !secrets.obicoToken) {
     const data = await readFile(file);
-    if (data[key]) {
-      delete data[key];
-      try {
-        await writeFile(file, data);
-      } catch (err) {
-        return { ok: false, error: `The printer token could not be removed: ${err instanceof Error ? err.message : String(err)}` };
-      }
-    }
+    if (data[key]) return removeEntry(file, data, key);
     return { ok: true };
   }
   if (!(await codec.available())) return { ok: false, error: unavailableError() };

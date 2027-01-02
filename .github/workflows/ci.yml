@@ -203,8 +203,8 @@ jobs:
           # The app opens again without --no-sandbox, as for a person, so its sandbox has to work here.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           echo "SCREEN=xvfb-run -a" >> "$GITHUB_ENV"
-      - name: From the published version to this code
-        run: $SCREEN bun run update-check -- --setup "$(ls published/*)" --next packages/next-packages
+      - name: From the published version to this code, with a signed feed
+        run: $SCREEN bun run update-check -- --signed --setup "$(ls published/*)" --next packages/next-packages
       - name: From this code to a newer version, with a signed feed
         if: ${{ !cancelled() }}
         run: $SCREEN bun run update-check -- --signed --setup "$(ls packages/packages/*${{ runner.os == 'Windows' && '.exe' || '.run' }})" --next packages/next-packages

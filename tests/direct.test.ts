@@ -830,7 +830,9 @@ describe('store face and edge tool', () => {
     s().startTool({ kind: 'cut' });
     s().setCutKeep('pos');
     s().applyTool();
-    expect(s().notice).toBeNull();
+    // The test box sits at the plate corner, so the live off-plate warning shows; the cut itself is clean.
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.fix?.label).toBe('Move onto plate');
     expect(s().objects.length).toBe(1);
     expect(s().objects[0].name).toBe('Box');
     expect(s().objects[0].color).toBe('#4f8cff');

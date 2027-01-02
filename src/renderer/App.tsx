@@ -43,6 +43,8 @@ export default function App() {
   const busy = useStore((s) => s.busy);
   const canCancel = useStore((s) => s.canCancelSlice);
   const cancelSlice = useStore((s) => s.cancelSlice);
+  const sliceProgress = useStore((s) => s.sliceProgress);
+  const slicePct = sliceProgress && sliceProgress.fraction !== null ? Math.round(sliceProgress.fraction * 100) : null;
   const notice = useStore((s) => s.notice);
   const setNotice = useStore((s) => s.setNotice);
   const [menuOpen, setMenuOpen] = useState(true);
@@ -144,8 +146,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // An error stays until the user closes it.
-    if (!notice || notice.kind === 'error') return;
+    // Errors and warnings stay until the user closes them or the problem is fixed.
+    if (notice?.kind !== 'info') return;
     const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
   }, [notice, setNotice]);
@@ -226,15 +228,35 @@ export default function App() {
             {busy && (
               <div className="busy-overlay">
                 <div className="busy-card" role="status" aria-live="polite" aria-atomic="true">
-                  <span className="spinner big" />
-                  <div aria-hidden="true">
-                    <div className="busy-title">{busyText || 'Slicing the plate…'}</div>
-                    {!busyText && <div className="muted small">Building layers, walls, infill and G-code.</div>}
+                  <div className="busy-row">
+                    <span className="spinner big" />
+                    <div aria-hidden="true">
+                      <div className="busy-title">{busyText || 'Slicing the plate…'}</div>
+                      {!busyText && !sliceProgress && <div className="muted small">Building layers, walls, infill and G-code.</div>}
+                    </div>
+                    {canCancel && (
+                      <button className="btn" onClick={cancelSlice} title="Stop slicing (Esc)">
+                        Cancel
+                      </button>
+                    )}
                   </div>
-                  {canCancel && (
-                    <button className="btn" onClick={cancelSlice} title="Stop slicing (Esc)">
-                      Cancel
-                    </button>
+                  {sliceProgress && (
+                    <div className="busy-progress">
+                      <div
+                        className={`busy-bar ${sliceProgress.fraction === null ? 'indeterminate' : ''}`}
+                        role="progressbar"
+                        aria-label="Slice progress"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={slicePct ?? undefined}
+                      >
+                        <div className="busy-bar-fill" style={slicePct === null ? undefined : { width: `${Math.max(2, slicePct)}%` }} />
+                      </div>
+                      <div className="busy-progress-text muted small">
+                        <span>{sliceProgress.label}</span>
+                        {slicePct !== null && <span>{slicePct}%</span>}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>

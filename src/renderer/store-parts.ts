@@ -1,15 +1,12 @@
 // Store actions for part library, calibration tests, text and fonts, shape ops and alignment.
-import type { Manifold } from 'manifold-3d';
-import { manifoldFromTriangles, manifoldPositions } from '../core/stl';
-import { applyShapeOp, type ShapeOpKind } from '../core/shapeOps';
+import type { ShapeOpKind } from '../core/shapeOps';
 import { buildPart, findPart } from '../core/parts';
 import { buildCalibration, findCalibration } from '../core/calibration';
 import { textToManifold } from '../core/text';
 import { fontTextToManifold } from '../core/textFont';
 import type { Vec3 } from '../core/types';
 import type { FontFile } from '../shared/api';
-import { shapeOpInWorker } from './shape-client';
-import { WORKER_UNAVAILABLE } from './slice-client';
+import { shapeOpWorld } from './shape-client';
 import { objectFromWorld, worldManifold } from './scene';
 import { PALETTE, uid, type AppState, type SceneObject, type TransformUpdate } from './store-types';
 import { ipcMessage } from './store-helpers';
@@ -29,6 +26,7 @@ export function createPartsActions(
   | 'hollow'
   | 'fillet'
   | 'chamfer'
+  | 'thicken'
   | 'alignSelection'
   | 'distributeSelection'
 > {
@@ -91,6 +89,11 @@ export function createPartsActions(
       },
       fillet: { busy: 'Rounding the edges…', done: `Rounded the edges of ${obj.name}.`, fail: 'Round edges failed on this object.' },
       chamfer: { busy: 'Chamfering the edges…', done: `Chamfered the edges of ${obj.name}.`, fail: 'Chamfer failed on this object.' },
+      thicken: {
+        busy: 'Thickening the walls…',
+        done: `${obj.name}: every surface moved out ${Math.round(amount * 1000) / 1000} mm. Thin walls are about ${Math.round(amount * 2000) / 1000} mm thicker, and holes are smaller.`,
+        fail: 'Thickening failed on this object.',
+      },
     };
     const label = labels[kind];
     set({ busy: true, busyText: label.busy, notice: null });
@@ -98,21 +101,12 @@ export function createPartsActions(
     await new Promise((r) => setTimeout(r, 20));
     try {
       const world = worldManifold(obj);
-      let result: Manifold | null = null;
-      try {
-        const { positions, indices } = manifoldPositions(world);
-        const res = await shapeOpInWorker(kind, amount, positions, indices, drain);
-        if (res) {
-          result = manifoldFromTriangles(res.positions, res.indices);
-          if (!result) throw new Error('The result is not a closed solid.');
-        }
-      } catch (err) {
-        if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
-      }
-      if (!result) {
-        result = applyShapeOp(kind, world, amount, drain ? { drainDiameter: drain.diameter, drainCount: drain.count } : undefined);
-      }
-      if (result.isEmpty()) throw new Error('The result is empty. Use a smaller size or wall.');
+      const result = await shapeOpWorld(
+        kind,
+        world,
+        amount,
+        drain ? { drainDiameter: drain.diameter, drainCount: drain.count } : undefined,
+      );
       replaceWorld(id, result);
       set({ busy: false, busyText: '', notice: { kind: 'info', text: label.done } });
     } catch (err) {
@@ -248,6 +242,8 @@ export function createPartsActions(
     fillet: async (id, radius) => runShapeOp('fillet', id, radius),
 
     chamfer: async (id, size) => runShapeOp('chamfer', id, size),
+
+    thicken: async (id, amount) => runShapeOp('thicken', id, amount),
 
     alignSelection: (axis) => {
       const st = get();

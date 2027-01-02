@@ -3,15 +3,27 @@
 /** Error message used when no worker can start; the caller then runs the work on the main thread. */
 export const WORKER_UNAVAILABLE = 'WORKER_UNAVAILABLE';
 
+export interface WorkerProgress {
+  /** Share of the work done, 0 to 1, or null when it cannot be measured. */
+  fraction: number | null;
+  /** What the work does now. */
+  label: string;
+}
+
 export interface WorkerReply {
   id: number;
   ok: boolean;
   error?: string;
+  /** Sent by the worker while the work runs, before the final reply with `ok`. */
+  progress?: WorkerProgress;
 }
+
+type ProgressHandler = (progress: WorkerProgress) => void;
 
 interface Pending<Reply> {
   resolve: (m: Reply) => void;
   reject: (e: Error) => void;
+  onProgress?: ProgressHandler;
 }
 
 /**
@@ -23,7 +35,7 @@ interface Pending<Reply> {
 export function createWorkerRpc<Payload, Reply extends WorkerReply>(
   start: () => Worker,
   pack: (payload: Payload) => { message: Record<string, unknown>; transfer: Transferable[] },
-): (payload: Payload, signal?: AbortSignal) => Promise<Reply | null> {
+): (payload: Payload, signal?: AbortSignal, onProgress?: ProgressHandler) => Promise<Reply | null> {
   let worker: Worker | null = null;
   let broken = false;
   let seq = 0;
@@ -45,6 +57,11 @@ export function createWorkerRpc<Payload, Reply extends WorkerReply>(
         const m = e.data;
         const p = waiting.get(m.id);
         if (!p) return;
+        // A progress message comes while the work runs; the reply with ok ends it.
+        if (m.progress) {
+          p.onProgress?.(m.progress);
+          return;
+        }
         waiting.delete(m.id);
         p.resolve(m);
       };
@@ -56,7 +73,7 @@ export function createWorkerRpc<Payload, Reply extends WorkerReply>(
     }
   };
 
-  return (payload, signal) => {
+  return (payload, signal, onProgress) => {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const w = getWorker();
     if (!w) return Promise.resolve(null);
@@ -81,6 +98,7 @@ export function createWorkerRpc<Payload, Reply extends WorkerReply>(
           resolve(m);
         },
         reject,
+        ...(onProgress ? { onProgress } : {}),
       });
       const { message, transfer } = pack(payload);
       try {

@@ -259,5 +259,9 @@ describe('built-in slicer bridges, gap fill, temperature and thin walls', () => 
     expect(s().notice?.text).toContain('Thin plate has thin walls');
     expect(s().notice?.text).toContain('no lines for this model');
     expect(s().gcode).toBeNull();
+    expect(s().notice?.fix).toEqual({ kind: 'thicken', label: 'Thicken and slice', slice: true });
+    await s().applyNoticeFix();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().gcode).not.toBeNull();
   });
 });

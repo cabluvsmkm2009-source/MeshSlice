@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ParsedGcode } from '../src/core/parseGcode';
-import { pickSimSpeed, SIM_SPEEDS } from '../src/core/simulate';
+import { SIM_SPEEDS, SIM_START_SPEED } from '../src/core/simulate';
 import { useStore } from '../src/renderer/store';
 import { staleSlice } from '../src/renderer/store-helpers';
 import type { AppState } from '../src/renderer/store-types';
@@ -46,17 +46,21 @@ beforeEach(() => {
 });
 
 describe('print simulation controls', () => {
-  test('the starting speed plays a typical print in about 15 to 30 seconds', () => {
+  test('a new simulation starts at 10 times speed', () => {
     expect(SIM_SPEEDS).toEqual([1, 5, 10, 30, 60, 120, 300, 600]);
-    for (const total of [600, 1200, 1929.52, 3600, 14400]) {
-      const play = total / pickSimSpeed(total);
-      expect(play).toBeGreaterThanOrEqual(15);
-      expect(play).toBeLessThanOrEqual(30.0001);
-    }
-    expect(pickSimSpeed(20)).toBe(1);
-    expect(pickSimSpeed(60)).toBe(5);
-    expect(pickSimSpeed(0)).toBe(1);
-    expect(pickSimSpeed(Number.NaN)).toBe(1);
+    expect(SIM_START_SPEED).toBe(10);
+    expect(SIM_SPEEDS).toContain(SIM_START_SPEED);
+    useStore.getState().startSimulation();
+    expect(useStore.getState().simSpeed).toBe(10);
+    // A picked speed lasts for this run; the next simulation starts at 10× again.
+    useStore.getState().setSimSpeed(120);
+    expect(useStore.getState().simSpeed).toBe(120);
+    useStore.getState().stopSimulation();
+    useStore.getState().startSimulation();
+    expect(useStore.getState().simSpeed).toBe(10);
+    // A speed that is not a number falls back to the start speed.
+    useStore.getState().setSimSpeed(Number.NaN);
+    expect(useStore.getState().simSpeed).toBe(10);
   });
 
   test('a simulation starts at the first layer, plays and stops at the end', () => {
@@ -67,18 +71,20 @@ describe('print simulation controls', () => {
     expect(s.simTime).toBe(0);
     expect(s.simTotal).toBeCloseTo(TOTAL, 5);
     expect(s.previewLayer).toBe(0);
-    expect(SIM_SPEEDS).toContain(s.simSpeed);
+    expect(s.simSpeed).toBe(10);
 
-    s.advanceSimulation(0.1);
-    expect(useStore.getState().simTime).toBeCloseTo(0.1, 5);
+    // At 10× a tenth of a real second plays one second of the print.
+    s.advanceSimulation(0.05);
+    expect(useStore.getState().simTime).toBeCloseTo(0.5, 5);
+    expect(useStore.getState().previewLayer).toBe(0);
     s = useStore.getState();
-    s.advanceSimulation(0.8);
+    s.advanceSimulation(0.05);
     s = useStore.getState();
-    expect(s.simTime).toBeCloseTo(0.9, 5);
+    expect(s.simTime).toBeCloseTo(1.0, 5);
     expect(s.previewLayer).toBe(1);
     expect(s.simPlaying).toBe(true);
 
-    s.advanceSimulation(5);
+    s.advanceSimulation(0.2);
     s = useStore.getState();
     expect(s.simTime).toBeCloseTo(TOTAL, 5);
     expect(s.previewLayer).toBe(2);
@@ -188,7 +194,7 @@ describe('print simulation controls', () => {
     const s = useStore.getState();
     expect(s.simulating).toBe(true);
     expect(s.simTotal).toBeCloseTo(42, 5);
-    expect(SIM_SPEEDS).toContain(s.simSpeed);
+    expect(s.simSpeed).toBe(10);
 
     // Non-simulation calls leave the simulation state alone.
     useStore.getState().setMode('preview');

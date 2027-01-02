@@ -2,7 +2,8 @@ import { beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
-import { hollowManifold, filletManifold, chamferManifold } from '../src/core/shapeOps';
+import { hollowManifold, filletManifold, chamferManifold, thickenManifold } from '../src/core/shapeOps';
+import { checkPlate } from '../src/core/plate';
 import { textToManifold } from '../src/core/text';
 import { buildPart, PART_LIBRARY } from '../src/core/parts';
 import { manifoldsToObj, safeExportBaseName } from '../src/core/exporters';
@@ -129,6 +130,15 @@ describe('hollow, round and chamfer', () => {
   test('round edges rejects a radius that is too large', () => {
     expect(() => filletManifold(cube(30), 20)).toThrow(/too large/);
     expect(() => filletManifold(cube(30), 0)).toThrow(/greater than zero/);
+  });
+
+  test('thicken moves every surface out so a thin plate gets thicker', () => {
+    const plate = getKernel().Manifold.cube([30, 20, 0.4], true);
+    const grown = thickenManifold(plate, 0.225);
+    expect(span(grown, 0)).toBeCloseTo(30.45, 1);
+    expect(span(grown, 2)).toBeCloseTo(0.85, 2);
+    expect(grown.volume()).toBeGreaterThan(plate.volume());
+    expect(() => thickenManifold(cube(30), 0)).toThrow(/greater than zero/);
   });
 });
 
@@ -672,6 +682,32 @@ describe('store: create and edit actions', () => {
         .manifold.volume(),
     ).toBe(before);
     expect(s().busy).toBe(false);
+  });
+
+  test('thicken moves every surface out, keeps the model on the bed and reports the change', async () => {
+    s().addShape('box');
+    const id = s().selectedId!;
+    s().updateTransform(id, { scale: [1, 1, 0.02] });
+    const beforeZ = worldManifold(s().objects.find((o) => o.id === id)!).boundingBox().min[2];
+    expect(beforeZ).toBeCloseTo(0, 3);
+    await s().thicken(id, 0.2);
+    const obj = s().objects.find((o) => o.id === id)!;
+    const bb = worldManifold(obj).boundingBox();
+    expect(bb.min[2]).toBeCloseTo(beforeZ, 5);
+    expect(obj.position[2]).toBeCloseTo(beforeZ, 3);
+    expect(bb.max[2] - bb.min[2]).toBeCloseTo(1.0, 1);
+    expect(checkPlate([{ name: obj.name, manifold: worldManifold(obj) }], s().settings.bedX, s().settings.bedY, s().settings.bedZ)).toEqual(
+      [],
+    );
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toMatch(/0\.4 mm thicker/);
+    expect(s().busy).toBe(false);
+    expect(s().busyText).toBe('');
+    // A second thicken keeps the model on the bed as well.
+    await s().thicken(id, 0.2);
+    const again = worldManifold(s().objects.find((o) => o.id === id)!).boundingBox();
+    expect(again.min[2]).toBeCloseTo(beforeZ, 5);
+    expect(again.max[2] - again.min[2]).toBeCloseTo(1.4, 1);
   });
 
   test('hollow with drain holes runs in the worker and reports the holes', async () => {

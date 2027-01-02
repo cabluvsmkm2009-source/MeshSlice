@@ -2,7 +2,7 @@
 import type { PrinterCare } from '../core/maintenance';
 import type { PhoneAlertSettings } from '../shared/api';
 import type { Question } from './ask';
-import type { ResinJob } from './slice-plate';
+import type { ResinJob, SliceProgressInfo } from './slice-plate';
 import type { Theme } from './theme';
 import type { OrcaPrinterEntry, OrcaPrinterOptions } from '../core/orcaCatalog';
 import type { BedClearMap } from '../core/farmQueue';
@@ -16,6 +16,7 @@ import type { SculptBrush } from '../core/sculpt';
 import type { Pt2, Sketch } from '../core/sketch';
 import type { CadPart, FeatureOf, FaceRef, SolidMode } from '../core/cadPart';
 import type { AnalysisMapKind, PreflightKind, PreflightMap, PreflightReport } from '../core/preflight';
+import type { MeshReport, RepairOptions } from '../core/repair';
 import type { CompareResult } from '../core/compare';
 import type { GcodeFileCompare } from '../core/gcodeFile';
 import type { CadOperation } from '../core/cad';
@@ -312,9 +313,66 @@ let counter = 0;
 export const uid = () => `obj_${++counter}_${Math.random().toString(36).slice(2, 7)}`;
 export const plateUid = () => `plate_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
+/** What a notice's one-click fix does. */
+/** A file picked or dropped for import. */
+export interface ImportFile {
+  name: string;
+  ext: string;
+  data: Uint8Array;
+  path?: string;
+  /** Name of the model to add; used when the file is read for slicing. */
+  objectName?: string;
+  /** 3MF objects to import; absent means all objects. Used by Slice anyway. */
+  objectIndices?: number[];
+}
+
+export type NoticeFixKind = 'place-on-bed' | 'arrange' | 'thicken' | 'slice-anyway';
+
+/** State of the mesh check or repair shown in the Repair panel. */
+export interface RepairStatus {
+  /** Object the check is for. */
+  objectId: string;
+  /** Name of the object, or of the anchor object when several models are repaired. */
+  name: string;
+  phase: 'checking' | 'repairing' | 'done' | 'error';
+  /** What happens now, or the result. */
+  label: string;
+  /** Share of the work done, 0 to 1; null when it cannot be measured. */
+  fraction: number | null;
+  /** Last mesh check of the object as it is now. */
+  report?: MeshReport;
+  /** What the last repair changed, line by line. */
+  fixed?: string[];
+  /** True when the last check found nothing to repair. */
+  clean?: boolean;
+}
+
+/** A one-click fix offered inside a notice message, for example move models onto the plate and slice again. */
+export interface NoticeFix {
+  kind: NoticeFixKind;
+  /** Text of the button. */
+  label: string;
+  /** Slice the open plate again after the fix succeeds. */
+  slice?: boolean;
+  /** Slice all plates again after the fix succeeds. */
+  sliceAll?: boolean;
+  /** Engine override of the failed slice, used when slicing again. */
+  engine?: SliceEngine;
+  /** Plate with the problem; empty for the open plate. */
+  plateId?: string;
+  /** Open models to close for slicing when the user chooses Slice anyway. */
+  files?: ImportFile[];
+  /** True when Slice anyway opens a 3MF project again instead of adding models. */
+  replaceProject?: boolean;
+}
+
 export interface Notice {
-  kind: 'info' | 'error';
+  kind: 'info' | 'warning' | 'error';
   text: string;
+  /** Optional one-click fix shown as a button inside the message. */
+  fix?: NoticeFix;
+  /** Set when the notice is the live warning about models off the print plate or too big for the bed. */
+  source?: 'off-plate';
 }
 
 /** A pre-slice warning point in world space, shown on the model. */
@@ -399,7 +457,11 @@ export interface AppState {
   busyText: string;
   /** The slice that runs now can be stopped with cancelSlice. */
   canCancelSlice: boolean;
+  /** Progress of the slice that runs now; null when none runs. */
+  sliceProgress: SliceProgressInfo | null;
   notice: Notice | null;
+  /** True after the user closes the plate warning; the next move shows it again. */
+  plateWarningDismissed: boolean;
   detectedSlicers: ExternalSlicer[];
   /** Official downloads that work on this system. */
   slicerDownloads: SlicerDownloadInfo[];
@@ -504,6 +566,10 @@ export interface AppState {
   preflightMap: AnalysisMapKind | 'none';
   /** Colored triangles of the active analysis map. */
   preflightMapData: PreflightMap | null;
+  /** Height of the Checks layer view in layers (1-based), or null when the whole model shows. */
+  checkLayer: number | null;
+  /** Mesh check or repair of the selected model, shown in the Repair panel. */
+  repairStatus: RepairStatus | null;
   /** Answer of the last Slice Compare: current settings next to an alternate settings set. */
   sliceCompare: CompareResult | null;
   /** Answer of the last G-code file comparison: two files from any slicer. */
@@ -634,9 +700,9 @@ export interface AppState {
   /** Switch the Select tool between objects, faces and edges. */
   setSelectMode: (mode: SelectMode) => void;
   addShape: (kind: ShapeKind) => void;
-  importFiles: (files: { name: string; ext: string; data: Uint8Array; path?: string }[]) => Promise<void>;
+  importFiles: (files: ImportFile[], opts?: { forSlice?: boolean }) => Promise<void>;
   /** Open a 3MF project file (plates, colors, paint and settings) as the current project. */
-  import3mfProject: (file: { name: string; data: Uint8Array }, parsed?: ThreeMfImport) => Promise<void>;
+  import3mfProject: (file: { name: string; data: Uint8Array }, parsed?: ThreeMfImport, opts?: { forSlice?: boolean }) => Promise<void>;
   /** Import an SVG logo as one extruded solid, scaled to the given width and thickness in mm. */
   importSvg: (file: { name: string; data: Uint8Array }, width: number, depth: number) => Promise<void>;
   updateTransform: (id: string, patch: Partial<Pick<SceneObject, 'position' | 'rotation' | 'scale'>>) => void;
@@ -651,8 +717,14 @@ export interface AppState {
   autoArrange: () => void;
   smooth: (id: string) => void;
   simplify: (id: string) => void;
-  /** Check the mesh and repair it: close holes, fix flipped normals, remove bad triangles. */
-  repairMesh: (id: string) => Promise<void>;
+  /** Check the mesh of one model and show the result in the Repair panel. */
+  checkRepairMesh: (id: string) => Promise<void>;
+  /** Check the mesh and repair it: close holes, fix flipped normals, remove bad triangles. Options weld fine cracks first or build a new surface. */
+  repairMesh: (id: string, options?: RepairOptions) => Promise<void>;
+  /** Repair every visible model of the plate that fails its mesh check. */
+  repairAllMeshes: (options?: RepairOptions) => Promise<void>;
+  /** Run the one-click fix of the current notice, for example move models onto the plate and slice again. */
+  applyNoticeFix: () => Promise<void>;
   /** Check visible models before slicing: thin walls, overhangs, sharp edges, self-intersections and mesh defects. */
   runPreflight: () => Promise<void>;
   /** Turn the model so the face with the least overhang area rests on the bed. */
@@ -736,6 +808,8 @@ export interface AppState {
   hollow: (id: string, wall: number, drain?: { diameter: number; count?: number }) => Promise<void>;
   fillet: (id: string, radius: number) => Promise<void>;
   chamfer: (id: string, size: number) => Promise<void>;
+  /** Move every surface outward by the amount (mm) so thin walls get thicker. */
+  thicken: (id: string, amount: number) => Promise<void>;
   layFlat: (id: string, normal: Vec3) => void;
   addMeasurePoint: (point: Vec3) => void;
   clearMeasure: () => void;
@@ -756,6 +830,8 @@ export interface AppState {
   setCutJointSize: (v: number) => void;
   /** Show an overhang map, a wall-thickness map, or no map over the models. */
   setPreflightMap: (kind: AnalysisMapKind | 'none') => void;
+  /** Cut the models at a layer height in the Checks panel (1-based), or null to show the whole models. */
+  setCheckLayer: (layer: number | null) => void;
   /** Change what an object is: a printed model, a negative volume or a modifier part. */
   setObjectRole: (id: string, role: 'model' | 'negative' | 'modifier') => void;
   /** Auto-orient, split to fit the bed with snap connectors and lay the parts out on the plate. */

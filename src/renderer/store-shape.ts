@@ -1,18 +1,15 @@
-// Store actions that check and repair a mesh or change its surface.
+// Store actions that change the surface of a mesh and check models before slicing.
 import { Vector3 } from 'three';
 import type { Vec3 } from '../core/types';
 import { changeSupportPaint } from '../core/paint';
-import { trianglesOfManifold } from '../core/direct';
-import { meshProblemParts } from '../core/repair';
-import { checkModels, closeMeshes, meshReports } from './mesh-client';
-import { repairSummary } from './store-helpers';
+import { checkModels } from './mesh-client';
 import { mat4For, worldManifold, worldTrianglePositions } from './scene';
 import type { AppState, SceneObject } from './store-types';
 import type { StoreApi } from './store-core';
 
 export function createShapeActions(
   c: StoreApi,
-): Pick<AppState, 'smooth' | 'simplify' | 'repairMesh' | 'runPreflight' | 'setPreflightMap' | 'makeOverhangsPrintable'> {
+): Pick<AppState, 'smooth' | 'simplify' | 'runPreflight' | 'setPreflightMap' | 'setCheckLayer' | 'makeOverhangsPrintable'> {
   const { set, get, editObjects, replaceWorld } = c;
   const selectedObject = (): SceneObject | undefined => {
     const st = get();
@@ -43,39 +40,6 @@ export function createShapeActions(
       replaceWorld(id, res);
     },
 
-    repairMesh: async (id) => {
-      const obj = selectedObject();
-      if (!obj || obj.id !== id || obj.blocker) return;
-      const world = worldManifold(obj);
-      const [report] = await meshReports([world]);
-      const solid = report.ok ? null : (await closeMeshes([trianglesOfManifold(world)]))[0];
-      // The model was changed or removed while its mesh was checked.
-      if (get().objects.find((o) => o.id === id) !== obj) return;
-      if (report.ok) {
-        const pieces = `${report.shells} ${report.shells === 1 ? 'piece' : 'pieces'}`;
-        set({
-          notice: {
-            kind: 'info',
-            text: `${obj.name}: mesh is watertight (${report.triangles} triangles, ${pieces}). No repair needed.`,
-          },
-        });
-        return;
-      }
-      if (!solid) {
-        const parts = meshProblemParts(report);
-        set({
-          notice: {
-            kind: 'error',
-            text: `${obj.name}: cannot repair the mesh${parts.length ? ` (${parts.join(', ')})` : ''}. Try Simplify or a mesh repair tool for serious damage.`,
-          },
-        });
-        return;
-      }
-      const summary = repairSummary(solid) || meshProblemParts(report).join(', ');
-      replaceWorld(id, solid.manifold);
-      set({ notice: { kind: 'info', text: `${obj.name}: mesh repaired — ${summary}.` } });
-    },
-
     runPreflight: async () => {
       const st = get();
       const models = st.objects
@@ -100,6 +64,8 @@ export function createShapeActions(
       set({ preflightMap: kind, preflightMapData: null });
       if (kind !== 'none') void get().runPreflight();
     },
+
+    setCheckLayer: (layer) => set({ checkLayer: layer }),
 
     makeOverhangsPrintable: (id) =>
       set((st) => {

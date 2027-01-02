@@ -10,6 +10,7 @@ import { buildPlate, VIEW_COLORS, type PlateColors } from './plate';
 import { ObjectMeshes } from './objects';
 import { ToolMeshes } from './tools';
 import { Gizmo, type AttachedKind } from './gizmo';
+import { CUT_EPSILON, LayerCaps } from './layerCaps';
 import { ViewportPointer } from './pointer';
 import { DEG2RAD, RAD2DEG, sameVec } from './math';
 import type { ViewportCallbacks, ViewportState } from './types';
@@ -30,11 +31,14 @@ export class Viewport3D {
   private previewGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
   private objects = new ObjectMeshes();
+  private caps = new LayerCaps();
   private view: ViewCamera;
   private tools: ToolMeshes;
   private gizmo: Gizmo;
   private pointer: ViewportPointer;
   private selectionBox: THREE.Box3Helper;
+  private clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  private clipped = false;
   private resizeObs: ResizeObserver;
   private colors: PlateColors = VIEW_COLORS.dark;
   private bedX = 0;
@@ -53,6 +57,7 @@ export class Viewport3D {
     this.scene.background = new THREE.Color(this.colors.background);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -67,6 +72,7 @@ export class Viewport3D {
 
     this.scene.add(this.plateGroup);
     this.scene.add(this.objects.group);
+    this.scene.add(this.caps.group);
     this.scene.add(this.previewGroup);
     this.previewGroup.visible = false;
     this.scene.add(this.overlayGroup);
@@ -166,6 +172,20 @@ export class Viewport3D {
     const isModel = state.mode === 'model';
     this.objects.group.visible = isModel;
     this.previewGroup.visible = !isModel;
+    // Layer view in the Checks panel: cut the models at the chosen layer height.
+    // The cut sits 0.001 mm above the layer, so a face exactly on it keeps all its pixels.
+    // Only the models and their paint take the plane, so the gizmo stays whole and shadows are cut too.
+    const clipZ = isModel && state.checkLayerZ !== null ? state.checkLayerZ + CUT_EPSILON : null;
+    if (clipZ !== null) {
+      this.clipPlane.constant = clipZ;
+      if (!this.clipped) {
+        this.objects.setClipping([this.clipPlane]);
+        this.clipped = true;
+      }
+    } else if (this.clipped) {
+      this.objects.setClipping(null);
+      this.clipped = false;
+    }
     // With the paint tool, left-drag paints instead of turning the view. Right-drag pans and scroll zooms.
     // With sculpt, left-drag sculpts, right-drag turns the view, middle-drag pans and scroll zooms.
     const paintTool = state.tool?.kind === 'paint';
@@ -181,6 +201,8 @@ export class Viewport3D {
       attached: this.gizmo.target,
       groupDragIds: this.gizmo.heldIds,
     });
+    // Layer view: fill the cross-section at the cut height, so a cut model looks solid.
+    this.caps.sync(state.objects, clipZ, state.selectedIds);
 
     // Selection box: one box around all selected objects.
     const selectedMesh = state.selectedId ? this.objects.mesh(state.selectedId) : undefined;
@@ -190,8 +212,14 @@ export class Viewport3D {
       if (mesh?.visible) union.expandByObject(mesh);
     }
     if (isModel && !union.isEmpty()) {
-      this.selectionBox.box.copy(union);
-      this.selectionBox.visible = true;
+      // In layer view the box stops at the cut height, like the model does.
+      if (clipZ !== null) union.max.z = Math.min(union.max.z, clipZ);
+      if (!union.isEmpty()) {
+        this.selectionBox.box.copy(union);
+        this.selectionBox.visible = true;
+      } else {
+        this.selectionBox.visible = false;
+      }
     } else {
       this.selectionBox.visible = false;
     }
@@ -344,6 +372,7 @@ export class Viewport3D {
     this.tools.dispose();
     this.view.dispose();
     this.objects.dispose();
+    this.caps.dispose();
     this.renderer.dispose();
     dom.remove();
   }

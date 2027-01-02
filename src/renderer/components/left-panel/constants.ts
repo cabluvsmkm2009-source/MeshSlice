@@ -1,7 +1,7 @@
 import type { BoolOp, ShapeKind, Tool } from '../../store';
 import type { ToolIconName } from '../../tool-icons';
 
-export type ModelAction = 'hollow' | 'edges' | 'combine' | 'pattern' | 'bedfit';
+export type ModelAction = 'hollow' | 'edges' | 'combine' | 'pattern' | 'bedfit' | 'repair';
 
 /** Icon tiles in the Edit model grid that open a small settings box below the grid. */
 export const MODEL_ACTIONS: { id: ModelAction; label: string; title: string; icon: ToolIconName }[] = [

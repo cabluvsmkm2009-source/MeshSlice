@@ -8,6 +8,7 @@ import type { CadFeature, SolidMode } from '../src/core/cadPart';
 import { setKernel } from '../src/core/kernel';
 import { rectangleSketch } from '../src/core/sketch';
 import { DEFAULT_SETTINGS } from '../src/core/types';
+import type { MeshReport } from '../src/core/repair';
 import type { PrinterConfig } from '../src/shared/api';
 import { useStore } from '../src/renderer/store';
 import type { AppState, CadDraft } from '../src/renderer/store-types';
@@ -25,6 +26,7 @@ import { HistorySection } from '../src/renderer/components/print/HistorySection'
 import { OutcomesSection } from '../src/renderer/components/left-panel/OutcomesSection';
 import { PreflightSection } from '../src/renderer/components/left-panel/PreflightSection';
 import { PaintSettings } from '../src/renderer/components/left-panel/PaintSettings';
+import { RepairPanel } from '../src/renderer/components/left-panel/RepairPanel';
 import { SupportSection } from '../src/renderer/components/left-panel/SupportSection';
 import { ShapeSection, TextSection, SvgSection, PartsSection, CalibrationSection } from '../src/renderer/components/left-panel/AddSections';
 import { OpenScadSection } from '../src/renderer/components/left-panel/OpenScadSection';
@@ -99,6 +101,18 @@ function fireHandlers() {
 
 const base = { ...useStore.getState() };
 
+// Firing every button must not start a real slice: it outlives the test and changes the store shared with other test files.
+let sliceCalls = 0;
+const noSlice = {
+  sliceNow: async () => {
+    sliceCalls += 1;
+  },
+  sliceAllPlates: async () => {
+    sliceCalls += 1;
+    return false;
+  },
+};
+
 /** Server rendering reads the initial state; keep it equal to the state under test. */
 function setStore(patch: Partial<AppState> = {}) {
   const next = {
@@ -146,6 +160,8 @@ function setStore(patch: Partial<AppState> = {}) {
     updateDownloading: false,
     updateProgress: null,
     ...patch,
+    sliceNow: noSlice.sliceNow,
+    sliceAllPlates: noSlice.sliceAllPlates,
   } as AppState;
   useStore.setState(next, true);
   const initial = useStore.getInitialState() as unknown as Record<string, unknown>;
@@ -229,6 +245,10 @@ beforeAll(async () => {
 
 afterAll(() => {
   setStore();
+  // Other test files share this store: give them the real slice actions again, in the live state and the SSR snapshot.
+  const realSlice = { sliceNow: base.sliceNow, sliceAllPlates: base.sliceAllPlates };
+  useStore.setState(realSlice);
+  Object.assign(useStore.getInitialState() as unknown as Record<string, unknown>, realSlice);
   if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
   else delete (globalThis as { window?: unknown }).window;
 });
@@ -255,6 +275,39 @@ describe('renderer components render static markup', () => {
     render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'on the plate');
     setStore({ notice: { kind: 'error', text: 'Something failed' }, objects: [makeObject('Box', basePrimitive('box'))], selectedIds: ['Box-id'] });
     render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'Something failed');
+    setStore({ notice: { kind: 'error', text: 'Box is outside the bed.', fix: { kind: 'place-on-bed', label: 'Move onto bed' } } });
+    render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'Move onto bed');
+    setStore({
+      objects: [{ ...makeObject('Box', basePrimitive('box')), position: [250, 110, 0] }],
+      notice: {
+        kind: 'warning',
+        text: 'Box is off the print plate (220 × 220 × 250 mm).',
+        source: 'off-plate',
+        fix: { kind: 'place-on-bed', label: 'Move onto plate' },
+      },
+    });
+    const offPlate = render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'off the print plate');
+    expect(offPlate).toContain('statusbar notice warning');
+    expect(offPlate).toContain('Move onto plate');
+    setStore({
+      notice: { kind: 'error', text: 'Box is outside the bed.', fix: { kind: 'place-on-bed', label: 'Move onto bed' } },
+      busy: true,
+      busyText: 'Moving the model…',
+    });
+    const fixing = render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'Moving the model…');
+    expect(fixing).toContain('disabled=""');
+    expect(fixing).not.toContain('Move onto bed');
+    setStore({
+      notice: null,
+      busy: true,
+      busyText: '',
+      canCancelSlice: true,
+      sliceProgress: { fraction: 0.42, label: 'Slicing layer 21 of 50' },
+    });
+    const slicing = render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'Slicing layer 21 of 50');
+    expect(slicing).toContain('role="progressbar"');
+    expect(slicing).toContain('42%');
+    setStore({ busy: false, canCancelSlice: false, sliceProgress: null });
     setStore({ cadDraft: { objectId: null, edit: false, backdrop: [], step: featureBase } as CadDraft });
     render('StatusBar', <StatusBar onShortcuts={() => {}} onPreferences={() => {}} />, 'Drag the empty area');
     render('TransformOverlay', <TransformOverlay />, 'Transform');
@@ -268,6 +321,56 @@ describe('renderer components render static markup', () => {
     setStore({ objects: [box], selectedId: box.id, selectedIds: [box.id], tool: { kind: 'cut' }, gizmoMode: 'scale' });
     render('TransformOverlay', <TransformOverlay />, 'Size (mm)');
     expect(() => renderToStaticMarkup(<DropFiles />)).not.toThrow();
+  });
+
+  test('repair panel shows the status bar, check list and repair options', () => {
+    const box = makeObject('Box', basePrimitive('box'));
+    const report: MeshReport = {
+      triangles: 12,
+      vertices: 8,
+      boundaryEdges: 0,
+      holes: 0,
+      nonManifoldEdges: 0,
+      selfIntersections: 0,
+      duplicateTriangles: 0,
+      degenerateTriangles: 0,
+      inconsistentEdges: 0,
+      shells: 1,
+      insideOut: false,
+      watertight: true,
+      normalsOk: true,
+      ok: true,
+    };
+    setStore({
+      objects: [box],
+      selectedId: box.id,
+      selectedIds: [box.id],
+      repairStatus: {
+        objectId: box.id,
+        name: 'Box',
+        phase: 'done',
+        label: 'Mesh repaired.',
+        fraction: 1,
+        report,
+        fixed: ['Holes filled: 2'],
+      },
+    });
+    const html = render('RepairPanel', <RepairPanel open />, 'Repair mesh');
+    expect(html).toContain('Mesh repaired.');
+    expect(html).toContain('Holes filled: 2');
+    expect(html).toContain('Closed surface');
+    expect(html).toContain('Self-intersections');
+    expect(html).toContain('Weld cracks');
+    expect(html).toContain('Rebuild surface');
+    setStore({
+      objects: [box],
+      selectedId: box.id,
+      selectedIds: [box.id],
+      repairStatus: { objectId: box.id, name: 'Box', phase: 'repairing', label: 'Repairing Box…', fraction: 0.5, report },
+    });
+    const running = render('RepairPanel', <RepairPanel open />, 'role="progressbar"');
+    expect(running).toContain('50%');
+    setStore({ repairStatus: null });
   });
 
   test('phone panels show the safe default and alert settings', () => {
@@ -336,6 +439,15 @@ describe('renderer components render static markup', () => {
   test('left-panel sections render in their active state', () => {
     render('OutcomesSection', <OutcomesSection active />, 'Fix this print');
     render('PreflightSection', <PreflightSection active />, 'Run checks');
+    const layerBox = makeObject('Box', basePrimitive('box'));
+    setStore({ objects: [layerBox], selectedId: null, selectedIds: [], mode: 'model', checkLayer: 50 });
+    let layerHtml = render('PreflightSection', <PreflightSection active />, 'Whole model');
+    expect(layerHtml).toContain('Z 10.00 mm');
+    expect(layerHtml).toContain('Layer view height');
+    setStore({ objects: [layerBox], selectedId: null, selectedIds: [], mode: 'preview', checkLayer: 50 });
+    layerHtml = render('PreflightSection', <PreflightSection active />, 'Layer view is available in Model mode.');
+    expect(layerHtml).not.toContain('Whole model');
+    setStore();
     render('PaintSettings', <PaintSettings />, 'Brush radius');
     setStore({ paintFeature: 'seam', paintSupport: null, paintErase: false });
     render('PaintSettings', <PaintSettings />, 'Seam paint moves');
@@ -395,7 +507,7 @@ describe('renderer components render static markup', () => {
       simPlaying: true,
       simTime: 10,
       simTotal: 100,
-      simSpeed: 60,
+      simSpeed: 10,
       showGhost: true,
     });
     render('PreviewPanel', <PreviewPanel />, 'Print simulation');
@@ -404,8 +516,10 @@ describe('renderer components render static markup', () => {
   });
 
   test('preview, settings and tool bars render', () => {
-    setStore({ preview, previewLayer: 0, sliceStats: null, gcode: null, sliceWarnings: [] });
-    render('PreviewPanel', <PreviewPanel />, 'Preview');
+    setStore({ preview, previewLayer: 0, sliceStats: null, gcode: null, sliceWarnings: [], simulating: false });
+    const idle = render('PreviewPanel', <PreviewPanel />, 'Preview');
+    expect(idle).toContain('Starts at 10× speed.');
+    expect(idle).toContain('Simulate print');
     setStore({ setupOpen: true, recovery: null });
     render('SlicerSetup', <SlicerSetup />, 'Set up slicing');
     setStore({
@@ -562,7 +676,11 @@ describe('renderer components render static markup', () => {
     render('TemperatureGroup', <TemperatureGroup active />, 'Temperature');
     render('ColorSettings', <ColorSettings />, 'Print sequence');
     render('AdvancedGroup', <AdvancedGroup active />, 'Advanced');
+    const slicesBefore = sliceCalls;
     render('ResinGroup', <ResinGroup active />, 'Resin');
+    // The Slice resin job button calls the test stub, so no real slice can outlive this test.
+    expect(sliceCalls).toBe(slicesBefore + 1);
+    expect(useStore.getState().busy).toBe(false);
     for (const part of ['quality', 'strength', 'support', 'speed', 'temperature', 'advanced'] as const) {
       expect(typeof renderToStaticMarkup(<OrcaExtras part={part} />)).toBe('string');
     }

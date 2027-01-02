@@ -21,6 +21,7 @@ export function TopBar(props: {
   const setMode = useStore((s) => s.setMode);
   const preview = useStore((s) => s.preview);
   const busy = useStore((s) => s.busy);
+  const slicing = useStore((s) => s.sliceProgress !== null);
   const printers = useStore((s) => s.printers);
   const activePrinterId = useStore((s) => s.activePrinterId);
   const printStatus = useStore((s) => s.printStatus);
@@ -138,7 +139,7 @@ export function TopBar(props: {
       >
         {busy ? (
           <>
-            <span className="spinner" /> {busyText ? 'Working…' : 'Slicing…'}
+            <span className="spinner" /> {slicing || !busyText ? 'Slicing…' : 'Working…'}
           </>
         ) : (
           'Slice'

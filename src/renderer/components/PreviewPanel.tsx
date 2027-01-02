@@ -1,7 +1,7 @@
 import { SimulationControls } from './preview/SimulationControls';
 import { PreviewLegend } from './preview/PreviewLegend';
 import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
-import { getPrintTimeline } from '../../core/simulate';
+import { getPrintTimeline, SIM_START_SPEED } from '../../core/simulate';
 import { clampLayerIndex, layerStartPoint, parseLayerJump } from '../../core/layers';
 import { filamentGrams } from '../../core/printInfo';
 import { useStore } from '../store';
@@ -223,7 +223,9 @@ export function PreviewPanel() {
             <SimIcon name="play" />
             Simulate print
           </button>
-          <p className="muted small">Plays the print layer by layer. Pause, rewind or fast forward at any time.</p>
+          <p className="muted small">
+            Starts at {SIM_START_SPEED}× speed. Plays the print layer by layer; pause, rewind or fast forward at any time.
+          </p>
         </div>
       )}
 

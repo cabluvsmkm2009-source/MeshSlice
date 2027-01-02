@@ -1,6 +1,8 @@
 // MeshSlice store: initial state, action groups and start-up wiring.
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS } from '../core/types';
+import { isPlateWarning, plateWarningNotice } from './plate-warning';
+import { SIM_START_SPEED } from '../core/simulate';
 import { MATERIAL_PRESETS, PRINTER_PRESETS } from '../core/presets';
 import { slicerBusyText } from '../shared/slicer';
 import { DEFAULT_UPDATE_FEED_URL } from '../shared/update';
@@ -22,6 +24,8 @@ import { createPaintActions } from './store-paint';
 import { createCopyActions } from './store-copy';
 import { createSplitActions } from './store-split';
 import { createShapeActions } from './store-shape';
+import { createRepairActions } from './store-repair';
+import { createNoticeFixActions } from './store-notice-fix';
 import { createToolsActions } from './store-tools';
 import { createSculptActions, createSculptLayerActions } from './store-sculpt';
 import { createDirectPickActions } from './store-direct-pick';
@@ -108,7 +112,7 @@ export const useStore = create<AppState>((set, get) => {
     hiddenFeatures: [],
     showGhost: true,
     ...SIM_OFF,
-    simSpeed: 60,
+    simSpeed: SIM_START_SPEED,
     gcode: null,
     plateSlices: {},
     question: null,
@@ -130,7 +134,9 @@ export const useStore = create<AppState>((set, get) => {
     busy: false,
     busyText: '',
     canCancelSlice: false,
+    sliceProgress: null,
     notice: null,
+    plateWarningDismissed: false,
     detectedSlicers: [],
     slicerDownloads: [],
     slicerProgress: null,
@@ -192,6 +198,8 @@ export const useStore = create<AppState>((set, get) => {
     preflightMarkers: [],
     preflightMap: 'none',
     preflightMapData: null,
+    checkLayer: null,
+    repairStatus: null,
     sliceCompare: null,
     gcodeCompare: null,
     sketchPoints: [],
@@ -242,6 +250,8 @@ export const useStore = create<AppState>((set, get) => {
     ...createCopyActions(core),
     ...createSplitActions(core),
     ...createShapeActions(core),
+    ...createRepairActions(core),
+    ...createNoticeFixActions(core),
     ...createToolsActions(core),
     ...createSculptActions(core),
     ...createSculptLayerActions(core),
@@ -278,6 +288,29 @@ useStore.subscribe((s, prev) => {
   }
   if (s.sliceCompare && (s.objects !== prev.objects || s.settings !== prev.settings)) {
     useStore.setState({ sliceCompare: null, gcodeCompare: null });
+  }
+});
+
+// Warn at once when a model is moved off the print plate, and clear the warning when the models fit again.
+useStore.subscribe((s, prev) => {
+  const moved = s.objects !== prev.objects || s.settings !== prev.settings;
+  const warning = isPlateWarning(s.notice);
+  if (!moved) {
+    // After another message closes, show the plate warning again if it still applies and was not closed by the user.
+    if (s.notice !== null || prev.notice === null || isPlateWarning(prev.notice) || s.plateWarningDismissed) return;
+    const next = plateWarningNotice(s.objects, s.settings);
+    if (next) useStore.setState({ notice: next });
+    return;
+  }
+  if (s.plateWarningDismissed) useStore.setState({ plateWarningDismissed: false });
+  const next = plateWarningNotice(s.objects, s.settings);
+  if (warning) {
+    if (!next) useStore.setState({ notice: null });
+    else if (next.text !== s.notice?.text) useStore.setState({ notice: next });
+  } else if (next && (!s.notice || s.notice === prev.notice)) {
+    // Show the warning at once and replace an old message that no longer applies. A message
+    // that an action set together with the moved model (for example Auto-arrange) stays on top.
+    useStore.setState({ notice: next });
   }
 });
 

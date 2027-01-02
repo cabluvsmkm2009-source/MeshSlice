@@ -19,6 +19,22 @@ type StoreGet = Parameters<CreateFn>[1];
 
 export type StoreApi = ReturnType<typeof createStoreCore>;
 
+/** An object with a new world-space solid in its place: centered on X/Y, the bottom at the solid's lowest point. Old paint no longer fits and is removed. */
+export function seatedObject(o: SceneObject, world: Manifold): SceneObject {
+  const bb = world.boundingBox();
+  const cx = (bb.min[0] + bb.max[0]) / 2;
+  const cy = (bb.min[1] + bb.max[1]) / 2;
+  const minZ = bb.min[2];
+  const { paint: _paint, supportPaint: _supportPaint, base: _base, features: _features, featureOrigin: _origin, ...rest } = o;
+  return {
+    ...rest,
+    manifold: world.translate([-cx, -cy, -minZ]),
+    position: [cx, cy, minZ] as Vec3,
+    rotation: [0, 0, 0] as Vec3,
+    scale: [1, 1, 1] as Vec3,
+  };
+}
+
 export function createStoreCore(set: StoreSet, get: StoreGet) {
   // ---- Undo history ----
   // Snapshots share Manifold objects: every model edit makes a new solid.
@@ -120,6 +136,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
     cadDraft: null,
     cadError: null,
     mode: 'model',
+    checkLayer: null,
+    repairStatus: null,
   });
 
   /**
@@ -137,20 +155,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       directSelection: null,
       objects: st.objects.map((o) => {
         if (o.id !== id) return o;
-        const bb = world.boundingBox();
-        const cx = (bb.min[0] + bb.max[0]) / 2;
-        const cy = (bb.min[1] + bb.max[1]) / 2;
-        const minZ = bb.min[2];
-        // The geometry changed shape, so old painted areas no longer fit it.
-        const { paint: _paint, supportPaint: _supportPaint, base: _base, features: _features, featureOrigin: _origin, ...rest } = o;
-        return {
-          ...rest,
-          manifold: world.translate([-cx, -cy, -minZ]),
-          position: [cx, cy, minZ] as Vec3,
-          rotation: [0, 0, 0] as Vec3,
-          scale: [1, 1, 1] as Vec3,
-          ...(keep ? { base: keep.base, features: keep.features, featureOrigin: keep.origin } : {}),
-        };
+        const placed = seatedObject(o, world);
+        return keep ? { ...placed, base: keep.base, features: keep.features, featureOrigin: keep.origin } : placed;
       }),
     }));
   };
@@ -200,6 +206,8 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       tool: null,
       directSelection: null,
       mode: 'model',
+      checkLayer: null,
+      repairStatus: null,
       preview: null,
       previewLayer: 0,
       ...SIM_OFF,
@@ -210,10 +218,12 @@ export function createStoreCore(set: StoreSet, get: StoreGet) {
       sliceWarnings: [],
       busy: false,
       busyText: '',
+      sliceProgress: null,
       dirty: info.dirty,
       projectName: info.projectName,
       recentProjects: info.recentPath ? addRecent(get().recentProjects, info.recentPath) : get().recentProjects,
       recovery: null,
+      plateWarningDismissed: false,
       notice: { kind: 'info', text: info.notice },
     });
   };

@@ -1,9 +1,14 @@
+import { useEffect } from 'react';
 import { useStore } from '../../store';
+import { layerViewCut } from '../../scene';
+import { thickenAmount } from '../../../core/shapeOps';
 import type { PreflightIssue } from '../../../core/preflight';
+import { REPAIR_MESH_ACTION } from './repair-copy';
 
 /**
  * Pre-slice checks for visible models. Runs again in the background after a model or
  * print-setting change. Warning dots show on the model and each issue has one fix button.
+ * Layer view cuts the models at a layer height so each layer can be checked on its own.
  */
 export function PreflightSection({ active }: { active: boolean }) {
   const objects = useStore((s) => s.objects);
@@ -18,11 +23,22 @@ export function PreflightSection({ active }: { active: boolean }) {
   const preflightMap = useStore((s) => s.preflightMap);
   const preflightMapData = useStore((s) => s.preflightMapData);
   const setPreflightMap = useStore((s) => s.setPreflightMap);
+  const thicken = useStore((s) => s.thicken);
+  const checkLayer = useStore((s) => s.checkLayer);
+  const setCheckLayer = useStore((s) => s.setCheckLayer);
+  const mode = useStore((s) => s.mode);
+
+  // The layer view belongs to this panel: close it when the tab or panel closes.
+  useEffect(() => {
+    if (!active) return;
+    return () => setCheckLayer(null);
+  }, [active, setCheckLayer]);
 
   if (!active) return null;
 
   const visible = objects.filter((o) => o.visible && !o.blocker && !o.negative && !o.modifier);
   const multiple = visible.length > 1;
+  const { layer: shownLayer, layerCount, layerZ } = layerViewCut(visible, settings.layerHeight, checkLayer);
 
   const applyFix = (issue: PreflightIssue) => {
     const targetId = issue.objectId ?? selectedId;
@@ -30,9 +46,9 @@ export function PreflightSection({ active }: { active: boolean }) {
       case 'repair':
         if (targetId) {
           if (targetId !== selectedId) select(targetId);
-          void repairMesh(targetId);
+          void repairMesh(targetId).then(() => runPreflight());
         }
-        break;
+        return;
       case 'supports':
         setSettings({ support: true });
         break;
@@ -45,6 +61,12 @@ export function PreflightSection({ active }: { active: boolean }) {
       case 'brim':
         setSettings({ adhesion: 'brim', brimWidth: Math.max(settings.brimWidth, 5) });
         break;
+      case 'thicken':
+        if (targetId) {
+          if (targetId !== selectedId) select(targetId);
+          void thicken(targetId, thickenAmount(settings.lineWidth)).then(() => runPreflight());
+        }
+        return;
     }
     // Check again after the state change lands.
     setTimeout(() => void runPreflight(), 100);
@@ -87,6 +109,60 @@ export function PreflightSection({ active }: { active: boolean }) {
         </div>
       )}
       {preflightMap !== 'none' && !preflightMapData && visible.length > 0 && <p className="muted small">Building map…</p>}
+      {mode === 'model' && <div className="row-label">Layer view</div>}
+      {mode === 'model' && (
+        <div className="row-actions">
+          <button
+            type="button"
+            className="btn small"
+            aria-pressed={checkLayer !== null}
+            disabled={visible.length === 0}
+            title="Cut the models at a layer height and look through them layer by layer. Warning dots above the height are hidden."
+            onClick={() => setCheckLayer(checkLayer === null ? layerCount : null)}
+          >
+            {checkLayer === null ? 'Show layers' : 'Whole model'}
+          </button>
+        </div>
+      )}
+      {mode !== 'model' && <p className="muted small">Layer view is available in Model mode.</p>}
+      {mode === 'model' && checkLayer !== null && (
+        <>
+          <div className="layer-head">
+            <span>
+              Layer <b>{shownLayer}</b> / {layerCount}
+            </span>
+            <span className="muted">Z {layerZ.toFixed(2)} mm</span>
+          </div>
+          <input
+            className="slider"
+            type="range"
+            min={1}
+            max={layerCount}
+            step={1}
+            value={shownLayer}
+            onChange={(e) => setCheckLayer(Number(e.target.value))}
+            aria-label="Layer view height"
+          />
+          <div className="layer-btns">
+            <button type="button" className="btn small" onClick={() => setCheckLayer(1)}>
+              First
+            </button>
+            <button type="button" className="btn small" onClick={() => setCheckLayer(Math.max(1, shownLayer - 1))}>
+              −
+            </button>
+            <button type="button" className="btn small" onClick={() => setCheckLayer(Math.min(layerCount, shownLayer + 1))}>
+              +
+            </button>
+            <button type="button" className="btn small" onClick={() => setCheckLayer(layerCount)}>
+              Last
+            </button>
+          </div>
+          <p className="muted small">
+            The view cuts the models at this height, so warning dots above it are hidden. Turn on the Overhang map to color the overhang
+            faces, then drag down from the top layer to check one layer at a time.
+          </p>
+        </>
+      )}
       {visible.length === 0 && <p className="muted small">Add a visible model to check it before slicing.</p>}
       {visible.length > 0 && !preflight && <p className="muted small">Checking the plate…</p>}
       {preflight && visible.length > 0 && preflight.ok && (
@@ -110,7 +186,18 @@ export function PreflightSection({ active }: { active: boolean }) {
                     {multiple && issue.objectName ? ` · ${issue.objectName}` : ''}
                   </strong>
                   {issue.fix && issue.fixLabel && (
-                    <button type="button" className="btn small" onClick={() => applyFix(issue)}>
+                    <button
+                      type="button"
+                      className="btn small"
+                      title={
+                        issue.fix === 'repair'
+                          ? `${REPAIR_MESH_ACTION}. Same as Repair mesh in Edit.`
+                          : issue.fix === 'thicken'
+                            ? 'Move every surface out by one line width. Walls get about two line widths thicker, holes get smaller and edges get round. You can undo it.'
+                            : undefined
+                      }
+                      onClick={() => applyFix(issue)}
+                    >
                       {issue.fixLabel}
                     </button>
                   )}

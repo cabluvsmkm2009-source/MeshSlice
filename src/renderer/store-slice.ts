@@ -5,8 +5,8 @@ import { allPrinterPresets } from '../core/presets';
 import { resinSummary } from '../core/resin';
 import { CANCELED_TEXT, cancelRunningSlice, startCancelable } from './slice-cancel';
 import { staleSlice } from './store-helpers';
-import { resinPlate, sliceErrorText, slicePlate } from './slice-plate';
-import { SIM_OFF, type AppState, type PlateRecord, type PlateSlice } from './store-types';
+import { resinPlate, sliceErrorText, sliceFixFor, slicePlate, type SliceProgressInfo } from './slice-plate';
+import { SIM_OFF, type AppState, type NoticeFix, type PlateRecord, type PlateSlice } from './store-types';
 import type { StoreApi } from './store-core';
 
 /** Every plate of the project in name order, the open one included. */
@@ -64,18 +64,23 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'ca
     return true;
   };
 
-  const runPlate = async (plate: PlateRecord, signal: AbortSignal): Promise<PlateSlice & { notes: string[] }> => {
+  const runPlate = async (
+    plate: PlateRecord,
+    signal: AbortSignal,
+    onProgress?: (progress: SliceProgressInfo) => void,
+  ): Promise<PlateSlice & { notes: string[] }> => {
     // Another plate can be older than the slicer program of this computer.
     const settings = plate.settings.externalPath ? plate.settings : { ...plate.settings, externalPath: get().settings.externalPath };
     const base = { objects: plate.objects, settings: plate.settings };
     if (settings.printerType === 'resin') {
+      onProgress?.({ fraction: 0, label: 'Making the resin job…' });
       const resinJob = resinPlate(plate.objects, settings, settings.printerName || get().projectName || 'plate');
       const notes = [`Resin job ready: ${resinSummary(resinJob.stats)}. Open Resin and click Save resin job (.zip).`];
       return { ...base, resinJob, gcode: null, preview: null, stats: null, source: null, warnings: [], grams: null, notes };
     }
     // Read before the slice: the printer can be changed while it runs, and the file is not for that one.
     const machine = machineOf(get(), settings);
-    const res = await slicePlate(plate.objects, settings, signal);
+    const res = await slicePlate(plate.objects, settings, signal, onProgress);
     const gcode = stampMachine(res.gcode, machine);
     return { ...base, ...res, gcode, resinJob: null, grams: filamentGrams(gcode, res.stats, settings.filamentDiameter) };
   };
@@ -92,14 +97,22 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'ca
       const signal = startCancelable();
       // Resin layers are made in this window, which cannot react to a click meanwhile.
       const canCancelSlice = settings.printerType !== 'resin';
-      set((cur) => ({ busy: true, busyText: '', canCancelSlice, notice: null, plateSlices: freshSlices(cur) }));
+      set((cur) => ({
+        busy: true,
+        busyText: '',
+        canCancelSlice,
+        sliceProgress: { fraction: 0, label: 'Preparing the plate…' },
+        notice: null,
+        plateSlices: freshSlices(cur),
+      }));
       await new Promise((r) => setTimeout(r, 40));
       const from = get();
       const plate = { ...open(), settings: engine ? { ...from.settings, engine } : from.settings };
+      const report = (progress: SliceProgressInfo) => set({ sliceProgress: progress });
       try {
-        const { notes, ...result } = await runPlate(plate, signal);
+        const { notes, ...result } = await runPlate(plate, signal, report);
         set((cur) => {
-          const done = { busy: false, busyText: '', canCancelSlice: false };
+          const done = { busy: false, busyText: '', canCancelSlice: false, sliceProgress: null };
           // Something changed while the slicer ran, so this file is not for what is on the plate now.
           if (cur.activePlateId !== from.activePlateId || cur.objects !== from.objects || cur.settings !== from.settings) {
             const text = 'The plate or its settings changed while it was sliced. Slice again.';
@@ -114,10 +127,19 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'ca
           };
         });
       } catch (err) {
-        const notice = signal.aborted
-          ? ({ kind: 'info', text: CANCELED_TEXT } as const)
-          : ({ kind: 'error', text: await sliceErrorText(err, plate.objects, plate.settings) } as const);
-        set({ busy: false, busyText: '', canCancelSlice: false, notice });
+        if (signal.aborted) {
+          set({ busy: false, busyText: '', canCancelSlice: false, sliceProgress: null, notice: { kind: 'info', text: CANCELED_TEXT } });
+          return;
+        }
+        const text = await sliceErrorText(err, plate.objects, plate.settings);
+        const fix = sliceFixFor(text, engine);
+        set({
+          busy: false,
+          busyText: '',
+          canCancelSlice: false,
+          sliceProgress: null,
+          notice: fix ? { kind: 'error', text, fix } : { kind: 'error', text },
+        });
       }
     },
 
@@ -130,22 +152,39 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'ca
       }
       if (await missingSlicer(plates)) return false;
       const signal = startCancelable();
-      set((cur) => ({ busy: true, busyText: 'Slicing all plates…', canCancelSlice: true, notice: null, plateSlices: freshSlices(cur) }));
+      set((cur) => ({
+        busy: true,
+        busyText: 'Slicing all plates…',
+        canCancelSlice: true,
+        sliceProgress: { fraction: 0, label: 'Preparing the plates…' },
+        notice: null,
+        plateSlices: freshSlices(cur),
+      }));
       const problems: string[] = [];
+      const failedFixes: NoticeFix[] = [];
       for (const [i, p] of plates.entries()) {
-        set({ busyText: `Slicing ${p.name} (${i + 1} of ${plates.length})…` });
         await new Promise((r) => setTimeout(r, 40));
         if (signal.aborted) break;
         // The setup can change the settings of the open plate while it looks for the slicer.
         const plate = allPlates(get()).find((x) => x.id === p.id) ?? p;
         if (plateSliceOf(get().plateSlices, plate)) continue;
+        const progress = (prog: SliceProgressInfo) => {
+          const fraction = prog.fraction === null ? null : (i + prog.fraction) / plates.length;
+          set({ sliceProgress: { fraction, label: `${prog.label} — ${p.name} (${i + 1} of ${plates.length})` } });
+        };
         try {
-          const { notes, ...result } = await runPlate(plate, signal);
+          const { notes, ...result } = await runPlate(plate, signal, progress);
           if (result.warnings.length) problems.push(`${p.name}: ${notes.join(' ')}`);
           set((cur) => ({ plateSlices: { ...cur.plateSlices, [p.id]: result } }));
         } catch (err) {
           if (signal.aborted) break;
-          problems.push(`${p.name} was not sliced: ${await sliceErrorText(err, plate.objects, plate.settings)}`);
+          const text = await sliceErrorText(err, plate.objects, plate.settings);
+          problems.push(`${p.name} was not sliced: ${text}`);
+          const fix = sliceFixFor(text);
+          if (fix) {
+            const { slice: _slice, engine: _engine, ...rest } = fix;
+            failedFixes.push({ ...rest, sliceAll: true, plateId: plate.id });
+          }
         }
       }
       // A plate that changed after its slice began has no result that fits it.
@@ -162,11 +201,13 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'ca
       const grams = done.reduce((n, s) => n + (s.grams ?? 0), 0);
       const open = freshOf(get().activePlateId);
       const all = done.length === plates.length;
+      const fix = !signal.aborted && failedFixes.length === 1 ? failedFixes[0] : undefined;
       set({
         ...(open ? showSlice(open) : {}),
         busy: false,
         busyText: '',
         canCancelSlice: false,
+        sliceProgress: null,
         notice: {
           kind: all || signal.aborted ? 'info' : 'error',
           text: [
@@ -174,6 +215,7 @@ export function createSliceActions(c: StoreApi): Pick<AppState, 'sliceNow' | 'ca
             `Sliced ${done.length} of ${plates.length} plates: ${formatDuration(sec)}${grams > 0 ? `, ${grams.toFixed(1)} g` : ''}.`,
             ...problems,
           ].join(' '),
+          ...(fix ? { fix } : {}),
         },
       });
       return all;

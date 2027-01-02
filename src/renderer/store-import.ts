@@ -1,12 +1,13 @@
 // Store actions for importing model files.
 import type { Manifold } from 'manifold-3d';
 import { isStepExt, type StepPart } from '../core/step';
+import type { PrintSettings } from '../core/types';
 import { isScadExt } from '../core/scad';
 import { SVG_DEFAULT_DEPTH, SVG_DEFAULT_WIDTH, svgToManifold } from '../core/svg';
 import { objectSettingsFrom, type ObjectSettings } from '../core/types';
 import { closeMeshes, read3mf, readModelFile, type Read3mf } from './mesh-client';
 import { objectFromWorld, worldManifold } from './scene';
-import { PALETTE, uid, type AppState, type Notice, type SceneObject } from './store-types';
+import { PALETTE, uid, type AppState, type ImportFile, type Notice, type NoticeFix, type SceneObject } from './store-types';
 import { repairSummary, sceneObjectFrom3mf } from './store-helpers';
 import { exactParts, linkPart } from './cad-objects';
 import type { CadPart } from '../core/cadPart';
@@ -42,23 +43,128 @@ export async function whileReading<T>(c: StoreApi, work: () => Promise<T>): Prom
   }
 }
 
+interface PlateBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface GroupBounds {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+}
+
+function plateBox(o: SceneObject): PlateBox {
+  const b = worldManifold(o).boundingBox();
+  return { x0: b.min[0], y0: b.min[1], x1: b.max[0], y1: b.max[1] };
+}
+
+function boxesOverlap(a: PlateBox, b: PlateBox): boolean {
+  return a.x0 < b.x1 - 1e-6 && a.x1 > b.x0 + 1e-6 && a.y0 < b.y1 - 1e-6 && a.y1 > b.y0 + 1e-6;
+}
+
+/** Boxes of the models already on the plate that a new model must not overlap. */
+function occupiedBoxes(objects: SceneObject[]): PlateBox[] {
+  return objects.filter((o) => o.visible && !o.blocker && !o.negative && !o.modifier).map(plateBox);
+}
+
+/** Bounds of a group of objects as they sit in the plate now. */
+function groupBounds(objects: SceneObject[]): GroupBounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const o of objects) {
+    const bb = worldManifold(o).boundingBox();
+    minX = Math.min(minX, bb.min[0]);
+    maxX = Math.max(maxX, bb.max[0]);
+    minY = Math.min(minY, bb.min[1]);
+    maxY = Math.max(maxY, bb.max[1]);
+    minZ = Math.min(minZ, bb.min[2]);
+  }
+  return { minX, minY, minZ, maxX, maxY };
+}
+
+/** First free spot in rows for a group of the given size, or null when it does not fit. */
+function freeSpot(
+  w: number,
+  d: number,
+  occupied: PlateBox[],
+  settings: Pick<PrintSettings, 'bedX' | 'bedY'>,
+): { x: number; y: number } | null {
+  const margin = 8;
+  const gap = 8;
+  for (let y = margin; y + d <= settings.bedY - margin + 1e-6; y += d + gap) {
+    for (let x = margin; x + w <= settings.bedX - margin + 1e-6; x += w + gap) {
+      const box = { x0: x, y0: y, x1: x + w, y1: y + d };
+      if (occupied.some((q) => boxesOverlap(box, q))) continue;
+      return { x, y };
+    }
+  }
+  return null;
+}
+
+/** Put a group of objects on a spot at its top-left corner, keeping their spacing, with the lowest point on the bed. */
+function placeGroupAt(objects: SceneObject[], bounds: GroupBounds, spot: { x: number; y: number }): PlateBox {
+  const dx = spot.x - bounds.minX;
+  const dy = spot.y - bounds.minY;
+  const dz = -bounds.minZ;
+  for (const o of objects) o.position = [o.position[0] + dx, o.position[1] + dy, o.position[2] + dz];
+  return { x0: spot.x, y0: spot.y, x1: spot.x + (bounds.maxX - bounds.minX), y1: spot.y + (bounds.maxY - bounds.minY) };
+}
+
+/** Place groups of objects in free spots, one after another, so they do not overlap each other or the plate. */
+function placeGroups(
+  groups: SceneObject[][],
+  existing: SceneObject[],
+  settings: Pick<PrintSettings, 'bedX' | 'bedY'>,
+  centerFirstWhenEmpty: boolean,
+): void {
+  const occupied = occupiedBoxes(existing);
+  for (const [i, objs] of groups.entries()) {
+    if (objs.length === 0) continue;
+    const bounds = groupBounds(objs);
+    const w = bounds.maxX - bounds.minX;
+    const d = bounds.maxY - bounds.minY;
+    const centered = { x: settings.bedX / 2 - w / 2, y: settings.bedY / 2 - d / 2 };
+    const spot = centerFirstWhenEmpty && i === 0 && occupied.length === 0 ? centered : (freeSpot(w, d, occupied, settings) ?? centered);
+    occupied.push(placeGroupAt(objs, bounds, spot));
+  }
+}
+
 export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> {
   const { set, get, addObjects } = c;
 
   return {
-    importFiles: (files) =>
+    importFiles: (files, opts) =>
       whileReading(c, async () => {
         const st = get();
         const added: SceneObject[] = [];
         const errors: string[] = [];
         const repairedNotes: string[] = [];
         const noteParts: string[] = [];
+        /** Open models that failed to close, kept for the Slice anyway option. */
+        const openFiles: ImportFile[] = [];
+        /** Groups of copies added by Slice anyway that still need a free spot on the plate. */
+        const sliceGroups: SceneObject[][] = [];
+        const forSlice = opts?.forSlice === true;
         /** Import one triangle mesh with the shared repair, size and placement checks. */
-        const importMesh = async (sourceName: string, objectName: string, bytes: Uint8Array, ext: string) => {
+        const importMesh = async (sourceName: string, objectName: string, bytes: Uint8Array, ext: string, source?: { path?: string }) => {
           try {
-            const solid = await readModelFile({ name: sourceName, ext, data: bytes });
+            const solid = await readModelFile({ name: sourceName, ext, data: bytes }, forSlice ? { forSlice: true } : undefined);
             if (!solid) {
-              errors.push(`${sourceName}: not a closed solid (the mesh has holes that could not be repaired)`);
+              errors.push(
+                forSlice
+                  ? `${sourceName}: could not make a closed solid to slice (the mesh has holes that cannot be closed)`
+                  : `${sourceName}: not a closed solid (the mesh has holes that could not be repaired)`,
+              );
+              if (!forSlice)
+                openFiles.push({ name: sourceName, ext, data: bytes, ...(source?.path ? { path: source.path } : {}), objectName });
               return;
             }
             const fix = repairSummary(solid);
@@ -81,6 +187,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> 
             const obj: SceneObject = objectFromWorld(objectName, m, color, uid());
             obj.position = [live.settings.bedX / 2, live.settings.bedY / 2, 0];
             added.push(obj);
+            if (forSlice) sliceGroups.push([obj]);
           } catch (err) {
             errors.push(`${sourceName}: ${err instanceof Error ? err.message : String(err)}`);
           }
@@ -90,7 +197,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> 
         for (const f of files) {
           if (f.ext.toLowerCase() !== '3mf') continue;
           try {
-            parsed3mf.set(f, await read3mf(f));
+            parsed3mf.set(f, await read3mf(f, forSlice ? { forSlice: true } : undefined));
           } catch (err) {
             errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
           }
@@ -108,10 +215,23 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> 
             let paints = 0;
             let supports = 0;
             for (const [i, o] of parsed.objects.entries()) {
+              if (forSlice && f.objectIndices && !f.objectIndices.includes(i)) continue;
               try {
                 const solid = read.solids[i];
                 if (!solid) {
-                  errors.push(`${f.name}: ${o.name || 'Object'} is not a closed solid (the mesh has holes that could not be repaired)`);
+                  errors.push(
+                    forSlice
+                      ? `${f.name}: ${o.name || 'Object'} could not make a closed solid to slice (the mesh has holes that cannot be closed)`
+                      : `${f.name}: ${o.name || 'Object'} is not a closed solid (the mesh has holes that could not be repaired)`,
+                  );
+                  if (!forSlice) {
+                    let pending = openFiles.find((x) => x.name === f.name && x.ext === '3mf' && x.data === f.data);
+                    if (!pending) {
+                      pending = { name: f.name, ext: '3mf', data: f.data, ...(f.path ? { path: f.path } : {}), objectIndices: [] };
+                      openFiles.push(pending);
+                    }
+                    pending.objectIndices!.push(i);
+                  }
                   continue;
                 }
                 const fix = repairSummary(solid);
@@ -143,51 +263,17 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> 
             }
             link3mfHosts(hostEntries);
             if (objs.length) {
-              // Put the imported models on the plate as one group, keeping their spacing. An empty plate gets the
-              // group in the middle; when models are already there, the group goes to the first free spot in rows.
-              let minX = Infinity;
-              let minY = Infinity;
-              let minZ = Infinity;
-              let maxX = -Infinity;
-              let maxY = -Infinity;
-              for (const o of objs) {
-                const bb = o.manifold.boundingBox();
-                minX = Math.min(minX, bb.min[0] + o.position[0]);
-                maxX = Math.max(maxX, bb.max[0] + o.position[0]);
-                minY = Math.min(minY, bb.min[1] + o.position[1]);
-                maxY = Math.max(maxY, bb.max[1] + o.position[1]);
-                minZ = Math.min(minZ, bb.min[2] + o.position[2]);
+              if (forSlice) {
+                // Slice anyway places every new group in one pass after all files are read.
+                added.push(...objs);
+                sliceGroups.push(objs);
+              } else {
+                // Put the imported models on the plate as one group, keeping their spacing. An empty plate gets the
+                // group in the middle; when models are already there, the group goes to the first free spot in rows.
+                const live = get();
+                placeGroups([objs], [...live.objects, ...added], live.settings, true);
+                added.push(...objs);
               }
-              const live = get();
-              const groupW = maxX - minX;
-              const groupD = maxY - minY;
-              let dx = live.settings.bedX / 2 - (minX + maxX) / 2;
-              let dy = live.settings.bedY / 2 - (minY + maxY) / 2;
-              if (live.objects.length > 0) {
-                const gap = 8;
-                const margin = 8;
-                const occupied = live.objects.map((o) => worldManifold(o).boundingBox());
-                let found = false;
-                for (let y = margin; !found && y + groupD <= live.settings.bedY - margin + 1e-6; y += groupD + gap) {
-                  for (let x = margin; x + groupW <= live.settings.bedX - margin + 1e-6; x += groupW + gap) {
-                    const box = { minX: x, maxX: x + groupW, minY: y, maxY: y + groupD };
-                    const hit = occupied.some(
-                      (bb) =>
-                        box.minX < bb.max[0] - 1e-6 &&
-                        box.maxX > bb.min[0] + 1e-6 &&
-                        box.minY < bb.max[1] - 1e-6 &&
-                        box.maxY > bb.min[1] + 1e-6,
-                    );
-                    if (hit) continue;
-                    dx = x - minX;
-                    dy = y - minY;
-                    found = true;
-                    break;
-                  }
-                }
-              }
-              for (const o of objs) o.position = [o.position[0] + dx, o.position[1] + dy, o.position[2] - minZ];
-              added.push(...objs);
               if (parsed.kind === 'project') noteParts.push('models added to the current plate');
               if (paints > 0) noteParts.push(`${paints} paint color${paints === 1 ? '' : 's'} kept`);
               if (supports > 0) noteParts.push(`${supports} support paint area${supports === 1 ? '' : 's'} kept`);
@@ -217,7 +303,7 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> 
             }
             continue;
           }
-          await importMesh(f.name, f.name.replace(/\.[^.]+$/, ''), f.data, ext);
+          await importMesh(f.name, f.objectName ?? f.name.replace(/\.[^.]+$/, ''), f.data, ext, f);
         }
         // STEP files: the CAD reader is async. Each solid body becomes one object.
         for (const f of files) {
@@ -304,16 +390,22 @@ export function createImportActions(c: StoreApi): Pick<AppState, 'importFiles'> 
             });
             if (!res.ok || !res.stl) throw new Error(res.error || 'OpenSCAD did not make a mesh.');
             const bytes = res.stl instanceof Uint8Array ? res.stl : new Uint8Array(res.stl);
-            await importMesh(f.name, f.name.replace(/\.scad$/i, ''), bytes, 'stl');
+            await importMesh(f.name, f.name.replace(/\.scad$/i, ''), bytes, 'stl', f);
           } catch (err) {
             errors.push(`${f.name}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
+        if (forSlice && sliceGroups.length > 0) {
+          const live = get();
+          placeGroups(sliceGroups, live.objects, live.settings, false);
+        }
         const info = repairedNotes.length
           ? `Repaired on import — ${repairedNotes.join('; ')}${noteParts.length ? `; ${noteParts.join('; ')}` : ''}`
           : noteParts.join('; ');
+        const fix: NoticeFix | undefined =
+          !forSlice && openFiles.length > 0 ? { kind: 'slice-anyway', label: 'Slice anyway', slice: true, files: openFiles } : undefined;
         const notice: Notice | null = errors.length
-          ? { kind: 'error', text: [...errors, ...(info ? [info] : [])].join('\n') }
+          ? { kind: 'error', text: [...errors, ...(info ? [info] : [])].join('\n'), ...(fix ? { fix } : {}) }
           : info
             ? { kind: 'info', text: info }
             : null;

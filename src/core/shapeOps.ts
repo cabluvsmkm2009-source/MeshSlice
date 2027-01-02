@@ -164,11 +164,43 @@ export function chamferManifold(solid: Manifold, size: number): Manifold {
   }
 }
 
-export type ShapeOpKind = 'hollow' | 'fillet' | 'chamfer';
+/**
+ * Move every surface outward by the given distance with a ball. Walls get about twice the distance
+ * thicker, holes get about twice the distance smaller, and outer edges get rounded.
+ */
+/**
+ * How far each surface moves out for the Thin walls fix. One line width on each side makes
+ * any wall under two line widths (the check limit) at least two line widths thick.
+ */
+export function thickenAmount(lineWidth: number): number {
+  return Math.max(0.05, Number.isFinite(lineWidth) ? lineWidth : 0.45);
+}
+
+export function thickenManifold(solid: Manifold, grow: number): Manifold {
+  checkPositive(grow, 'Thicken amount');
+  const { Manifold } = getKernel();
+  const ball = Manifold.sphere(grow, 20);
+  let grown: Manifold | null = null;
+  try {
+    grown = solid.minkowskiSum(ball);
+  } catch {
+    grown = null;
+  } finally {
+    ball.delete();
+  }
+  if (!grown || grown.isEmpty()) {
+    grown?.delete();
+    throw new Error('Thickening failed on this object. Try a smaller amount.');
+  }
+  return grown;
+}
+
+export type ShapeOpKind = 'hollow' | 'fillet' | 'chamfer' | 'thicken';
 
 /** Run one shape operation by name. */
 export function applyShapeOp(kind: ShapeOpKind, solid: Manifold, amount: number, drain?: HollowOptions): Manifold {
   if (kind === 'hollow') return hollowManifold(solid, amount, drain);
+  if (kind === 'thicken') return thickenManifold(solid, amount);
   if (kind === 'fillet') return filletManifold(solid, amount);
   return chamferManifold(solid, amount);
 }

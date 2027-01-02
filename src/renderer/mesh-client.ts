@@ -6,7 +6,15 @@ import { meshKey } from '../core/lazySolid';
 import { thinWallWarnings } from '../core/plate';
 import { checkPlateModels, type AnalysisMapKind, type PlateCheck, type PlateModel, type PreflightSettings } from '../core/preflight';
 import { deserializeProject, serializeProject, type LoadedProject } from '../core/project';
-import { analyzeMesh, solidFromTriangles, type MeshReport, type RepairInfo } from '../core/repair';
+import {
+  analyzeMesh,
+  closeForSlice,
+  repairTriangles,
+  solidFromTriangles,
+  type MeshReport,
+  type RepairInfo,
+  type RepairOptions,
+} from '../core/repair';
 import { parse3mf, type ThreeMfImport } from '../core/threemf';
 import { manifoldPositions } from '../core/stl';
 import type { PrintSettings } from '../core/types';
@@ -52,9 +60,20 @@ function keep(data: SolidData | null): RepairInfo | null {
 }
 
 /** Read an STL or OBJ file and close its mesh. Null when it does not enclose anything. */
-export async function readModelFile(file: { name: string; ext: string; data: Uint8Array }): Promise<RepairInfo | null> {
-  const done = await inWorker({ kind: 'file', name: file.name, ext: file.ext, data: file.data });
-  return done ? keep(done.result) : solidFromTriangles(parseModelFile(file));
+export async function readModelFile(
+  file: { name: string; ext: string; data: Uint8Array },
+  opts?: { forSlice?: boolean },
+): Promise<RepairInfo | null> {
+  const done = await inWorker({
+    kind: 'file',
+    name: file.name,
+    ext: file.ext,
+    data: file.data,
+    ...(opts?.forSlice ? { forSlice: true } : {}),
+  });
+  if (done) return keep(done.result);
+  const soup = parseModelFile(file);
+  return opts?.forSlice ? closeForSlice(soup) : solidFromTriangles(soup);
 }
 
 export interface Read3mf {
@@ -63,21 +82,33 @@ export interface Read3mf {
   solids: (RepairInfo | null)[];
 }
 
-export async function read3mf(file: { name: string; data: Uint8Array }): Promise<Read3mf> {
-  const done = await inWorker({ kind: '3mf', name: file.name, data: file.data });
+export async function read3mf(file: { name: string; data: Uint8Array }, opts?: { forSlice?: boolean }): Promise<Read3mf> {
+  const done = await inWorker({ kind: '3mf', name: file.name, data: file.data, ...(opts?.forSlice ? { forSlice: true } : {}) });
   if (done) return { file: done.result.file, solids: done.result.solids.map(keep) };
   const parsed = parse3mf(file.data, file.name);
-  return solidsOf3mf(parsed);
+  return solidsOf3mf(parsed, opts);
 }
 
-export async function solidsOf3mf(file: ThreeMfImport): Promise<Read3mf> {
-  return { file, solids: await closeMeshes(file.objects.map((o) => o.positions)) };
+export async function solidsOf3mf(file: ThreeMfImport, opts?: { forSlice?: boolean }): Promise<Read3mf> {
+  return {
+    file,
+    solids: await closeMeshes(
+      file.objects.map((o) => o.positions),
+      opts,
+    ),
+  };
 }
 
 /** Close triangle meshes, one solid for each. */
-export async function closeMeshes(soups: Float32Array[]): Promise<(RepairInfo | null)[]> {
-  const done = await inWorker({ kind: 'solids', soups });
-  return done ? done.result.map(keep) : soups.map(solidFromTriangles);
+export async function closeMeshes(soups: Float32Array[], opts?: { forSlice?: boolean }): Promise<(RepairInfo | null)[]> {
+  const done = await inWorker({ kind: 'solids', soups, ...(opts?.forSlice ? { forSlice: true } : {}) });
+  return done ? done.result.map(keep) : soups.map((soup) => repairTriangles(soup, opts));
+}
+
+/** Repair triangle meshes with options: weld fine cracks or build a new surface. */
+export async function repairMeshes(soups: Float32Array[], options?: RepairOptions): Promise<(RepairInfo | null)[]> {
+  const done = await inWorker({ kind: 'repair', soups, ...(options ? { options } : {}) });
+  return done ? done.result.map(keep) : soups.map((soup) => repairTriangles(soup, options));
 }
 
 /** Mesh checks of solids. A solid that did not change is not checked again. */

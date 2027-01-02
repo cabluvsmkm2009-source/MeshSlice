@@ -8,17 +8,52 @@ export interface PlateSolid {
 }
 
 export interface PlateIssue {
-  kind: 'off-bed' | 'overlap';
+  kind: 'off-bed' | 'too-big' | 'overlap';
   text: string;
 }
 
-/** Bed edge tolerance and minimum box overlap; touching faces do not count as an overlap. */
-const EPS = 0.01;
+/** End of the slice-stop message for a model outside the bed. The UI looks for this text to offer a fix button. */
+export const OFF_BED_HINT = 'Move it inside the bed or pick a larger printer.';
+/** End of the slice-stop message for a model that is larger than the build volume. */
+export const TOO_BIG_HINT = 'Scale it down or pick a larger printer.';
+/** End of the slice-stop message for two overlapping models. The UI looks for this text to offer a fix button. */
+export const OVERLAP_HINT = 'Move one of them apart.';
 
-/** True when the two bounding boxes overlap by more than EPS on all three axes. */
+/** Bed edge tolerance and minimum box overlap; touching faces do not count as an overlap. */
+export const BED_EPS = 0.01;
+
+/** The part of the print settings that gives the size of the build volume. */
+export type BedSize = Pick<PrintSettings, 'bedX' | 'bedY' | 'bedZ'>;
+
+/** True when a box sticks out of the build volume on any side. */
+export function outsideBed(b: { min: ArrayLike<number>; max: ArrayLike<number> }, bed: BedSize): boolean {
+  return (
+    b.min[0] < -BED_EPS ||
+    b.min[1] < -BED_EPS ||
+    b.min[2] < -BED_EPS ||
+    b.max[0] > bed.bedX + BED_EPS ||
+    b.max[1] > bed.bedY + BED_EPS ||
+    b.max[2] > bed.bedZ + BED_EPS
+  );
+}
+
+/** True when a box is larger than the build volume on any axis. */
+export function biggerThanBed(b: { min: ArrayLike<number>; max: ArrayLike<number> }, bed: BedSize): boolean {
+  return b.max[0] - b.min[0] > bed.bedX + BED_EPS || b.max[1] - b.min[1] > bed.bedY + BED_EPS || b.max[2] - b.min[2] > bed.bedZ + BED_EPS;
+}
+
+/** Where a box sits: inside the bed, off the bed but small enough to move in, or too big to fit. */
+export type BedFit = 'inside' | 'off' | 'big';
+
+export function bedFit(b: { min: ArrayLike<number>; max: ArrayLike<number> }, bed: BedSize): BedFit {
+  if (biggerThanBed(b, bed)) return 'big';
+  return outsideBed(b, bed) ? 'off' : 'inside';
+}
+
+/** True when the two bounding boxes overlap by more than BED_EPS on all three axes. */
 function boxesOverlap(a: Box, b: Box): boolean {
   for (let k = 0; k < 3; k++) {
-    if (Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) <= EPS) return false;
+    if (Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) <= BED_EPS) return false;
   }
   return true;
 }
@@ -33,14 +68,16 @@ function boxesOverlap(a: Box, b: Box): boolean {
 export function checkPlate(solids: PlateSolid[], bedX: number, bedY: number, bedZ: number): PlateIssue[] {
   const issues: PlateIssue[] = [];
   const boxes = solids.map((s) => s.manifold.boundingBox());
+  const bed = { bedX, bedY, bedZ };
   for (let i = 0; i < solids.length; i++) {
-    const b = boxes[i];
-    if (b.min[0] < -EPS || b.min[1] < -EPS || b.min[2] < -EPS || b.max[0] > bedX + EPS || b.max[1] > bedY + EPS || b.max[2] > bedZ + EPS) {
-      issues.push({
-        kind: 'off-bed',
-        text: `${solids[i].name} is outside the bed (${bedX} × ${bedY} × ${bedZ} mm). Move it inside the bed or pick a larger printer.`,
-      });
-    }
+    const fit = bedFit(boxes[i], bed);
+    if (fit === 'inside') continue;
+    const dims = `${bedX} × ${bedY} × ${bedZ} mm`;
+    issues.push(
+      fit === 'big'
+        ? { kind: 'too-big', text: `${solids[i].name} is too big for the build volume (${dims}). ${TOO_BIG_HINT}` }
+        : { kind: 'off-bed', text: `${solids[i].name} is outside the bed (${dims}). ${OFF_BED_HINT}` },
+    );
   }
   for (let i = 0; i < solids.length; i++) {
     for (let j = i + 1; j < solids.length; j++) {
@@ -49,7 +86,7 @@ export function checkPlate(solids: PlateSolid[], bedX: number, bedY: number, bed
       const overlaps = !hit.isEmpty();
       hit.delete();
       if (overlaps) {
-        issues.push({ kind: 'overlap', text: `${solids[i].name} and ${solids[j].name} overlap. Move one of them apart.` });
+        issues.push({ kind: 'overlap', text: `${solids[i].name} and ${solids[j].name} overlap. ${OVERLAP_HINT}` });
       }
     }
   }

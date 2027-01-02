@@ -225,6 +225,16 @@ label:has(> input[type="checkbox"]) {
   min-width: 0;
 }
 
+/* A changed row in a narrow panel: the control moves under the name instead of covering it. */
+.field.changed {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.field.changed > :not(.field-name) {
+  margin-left: auto;
+}
+
 .field.changed .field-label {
   font-weight: 600;
   color: var(--strong);

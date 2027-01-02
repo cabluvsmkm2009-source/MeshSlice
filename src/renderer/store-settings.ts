@@ -7,6 +7,7 @@ import { activeSculptGrid, activeSculptLayers, clearSculptSession, sculptHistory
 import { sculptMaskedCount } from '../core/sculpt';
 import { staleSlice, withLayerClamp } from './store-helpers';
 import { worldManifold } from './scene';
+import { isPlateWarning } from './plate-warning';
 import type { StoreApi } from './store-core';
 
 export function createSettingsActions(
@@ -47,9 +48,14 @@ export function createSettingsActions(
     sculptLayers: activeSculptLayers(),
     sculptMasked: activeSculptGrid() ? sculptMaskedCount(activeSculptGrid()!) : 0,
     notice: null,
+    // The object may have changed: the Repair panel checks it again when it has no status.
+    repairStatus: null,
   });
   return {
-    setNotice: (notice) => set({ notice }),
+    setNotice: (notice) => {
+      const dismissed = notice === null && isPlateWarning(get().notice);
+      set({ notice, ...(dismissed ? { plateWarningDismissed: true } : {}) });
+    },
 
     setSettings: (patch) => {
       set((st) => ({ ...hist(st, 'settings'), ...staleSlice(st), settings: withLayerClamp({ ...st.settings, ...patch }) }));

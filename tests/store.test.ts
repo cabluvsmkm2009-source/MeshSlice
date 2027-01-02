@@ -3,6 +3,9 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { getKernel, setKernel } from '../src/core/kernel';
 import { DEFAULT_SETTINGS } from '../src/core/types';
+import { trianglesOfManifold } from '../src/core/direct';
+import { analyzeMesh, meshIssues, repairTriangleSoup } from '../src/core/repair';
+import { manifoldFromTriangles, trianglesToBinarySTL } from '../src/core/stl';
 import { useStore, worldManifold } from '../src/renderer/store';
 import { loadStoredState, saveStoredState } from '../src/renderer/persist';
 
@@ -13,6 +16,37 @@ beforeAll(async () => {
   wasm.setup();
   setKernel(wasm);
 });
+
+/** Small cylinder with 55% of its faces missing, some flipped: open, and strict repair refuses it. */
+function damagedCylinder(): Float32Array {
+  const src = trianglesOfManifold(getKernel().Manifold.cylinder(2, 0.8, 0.8, 24));
+  let state = 2 * 31 + src.length / 9;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const out: number[] = [];
+  for (let o = 0; o < src.length; o += 9) {
+    if (rand() < 0.55) continue;
+    const t = [...src.slice(o, o + 9)];
+    if (rand() < 0.08) out.push(...t.slice(3, 6), ...t.slice(0, 3), ...t.slice(6));
+    else out.push(...t);
+  }
+  return new Float32Array(out);
+}
+
+/** Sphere with 25% of its faces missing, some flipped, as in a damaged mesh. */
+function damagedSphere(seed: number): Float32Array {
+  const src = trianglesOfManifold(getKernel().Manifold.sphere(10, 24));
+  let state = seed * 31 + src.length / 9;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const out: number[] = [];
+  for (let o = 0; o < src.length; o += 9) {
+    if (rand() < 0.25) continue;
+    const t = [...src.slice(o, o + 9)];
+    if (rand() < 0.05) out.push(...t.slice(3, 6), ...t.slice(0, 3), ...t.slice(6));
+    else if (rand() < 0.01) out.push(t[3], t[4], t[5], t[0], t[1], t[2], t[6], t[7], t[8]);
+    else out.push(...t);
+  }
+  return new Float32Array(out);
+}
 
 beforeEach(() => {
   useStore.setState({
@@ -496,6 +530,144 @@ describe('slice checks', () => {
     expect(s().gcode).not.toBeNull();
   });
 
+  test('an external slicer slices a folded mesh the geometry engine accepts without mesh repair', async () => {
+    const s = () => useStore.getState();
+    const folded = getKernel()
+      .Manifold.cube([10, 10, 10], true)
+      .warp((v) => {
+        if (v[0] > 4 && v[1] > 4) {
+          v[0] = -2;
+          v[1] = -2;
+        }
+      });
+    let slicerCalls = 0;
+    const savedWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      api: {
+        runSlicer: async () => {
+          slicerCalls++;
+          return { ok: true, gcode: 'G92 E0\n;LAYER_CHANGE\n;Z:0.2\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n' };
+        },
+      },
+    };
+    try {
+      s().addShape('box');
+      const obj = s().objects[0];
+      useStore.setState({
+        objects: [{ ...obj, manifold: folded, position: [110, 110, 10], rotation: [0, 0, 0], scale: [1, 1, 1] }],
+        selectedId: obj.id,
+        selectedIds: [obj.id],
+        settings: { ...DEFAULT_SETTINGS, engine: 'orca', externalPath: '/opt/orca' },
+      });
+      await s().sliceNow();
+      expect(slicerCalls).toBe(1);
+      expect(s().notice?.kind).not.toBe('error');
+      expect(s().gcode).not.toBeNull();
+      expect(s().busy).toBe(false);
+      expect(analyzeMesh(trianglesOfManifold(worldManifold(s().objects[0]))).ok).toBe(false);
+    } finally {
+      (globalThis as { window?: unknown }).window = savedWindow;
+    }
+  });
+
+  test('a folded mesh the geometry engine accepts slices without repair', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const obj = s().objects[0];
+    const folded = getKernel()
+      .Manifold.cube([10, 10, 10], true)
+      .warp((v) => {
+        if (v[0] > 4 && v[1] > 4) {
+          v[0] = -2;
+          v[1] = -2;
+        }
+      });
+    useStore.setState({
+      objects: [{ ...obj, manifold: folded, position: [110, 110, 10], rotation: [0, 0, 0], scale: [1, 1, 1] }],
+      selectedId: obj.id,
+      selectedIds: [obj.id],
+    });
+    await s().sliceNow();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().gcode).not.toBeNull();
+    expect(s().gcode).toContain(';TYPE:');
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+  });
+
+  test('a slice error about a model too big for the bed offers no move fix', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { scale: [10, 10, 10] });
+    await s().sliceNow();
+    expect(s().gcode).toBeNull();
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toContain('too big for the build volume');
+    expect(s().notice?.fix).toBeUndefined();
+  });
+
+  test('a slice error about a model outside the bed offers a button that moves it in and slices', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [-20, 110, 0] });
+    await s().sliceNow();
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toContain('outside the bed');
+    expect(s().notice?.fix).toEqual({ kind: 'place-on-bed', label: 'Move onto bed and slice', slice: true });
+    await s().applyNoticeFix();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().gcode).not.toBeNull();
+  });
+
+  test('a slice error about overlapping models offers a button that arranges them and slices', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    s().addShape('box');
+    const [a, b] = s().objects;
+    s().updateTransform(b.id, { position: [a.position[0], a.position[1], 0] });
+    await s().sliceNow();
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toContain('overlap');
+    expect(s().notice?.fix).toEqual({ kind: 'arrange', label: 'Arrange and slice', slice: true });
+    await s().applyNoticeFix();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().gcode).not.toBeNull();
+  });
+
+  test('an arrange fix that cannot fit every model leaves the models unchanged and does not slice', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    s().addShape('box');
+    const [a, b] = s().objects;
+    s().updateTransforms([
+      { id: a.id, position: [80, 80, 0], scale: [8, 1, 1] },
+      { id: b.id, position: [80, 80, 0], scale: [8, 1, 1] },
+    ]);
+    useStore.setState({
+      notice: { kind: 'error', text: 'Box and Box overlap.', fix: { kind: 'arrange', label: 'Arrange and slice', slice: true } },
+    });
+    const before = s().objects;
+    await s().applyNoticeFix();
+    expect(s().objects).toBe(before);
+    expect(s().notice?.text).toBe('Not all objects fit on the plate. Move them by hand or remove some.');
+    expect(s().gcode).toBeNull();
+  });
+
+  test('a thicken fix keeps the base height of the model', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [110, 110, 15] });
+    useStore.setState({
+      notice: { kind: 'error', text: 'Thin walls.', fix: { kind: 'thicken', label: 'Thicken and slice', slice: true } },
+    });
+    await s().applyNoticeFix();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().objects[0].position[2]).toBeCloseTo(15, 3);
+    expect(s().gcode).not.toBeNull();
+  });
+
   test('slicing goes on when a turned bar is near a box without touching', async () => {
     const s = () => useStore.getState();
     s().addShape('box');
@@ -509,6 +681,419 @@ describe('slice checks', () => {
     expect(s().notice?.kind).not.toBe('error');
     expect(s().gcode).not.toBeNull();
     expect(s().preview?.layers.length).toBeGreaterThan(0);
+  });
+});
+
+describe('off plate warning', () => {
+  const s = () => useStore.getState();
+
+  test('moving a model off the print plate warns at once and offers a fix that moves it back', async () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    expect(s().notice).toBeNull();
+    s().updateTransform(id, { position: [250, 110, 0] });
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.source).toBe('off-plate');
+    expect(s().notice?.text).toContain('Box is off the print plate');
+    expect(s().notice?.fix).toEqual({ kind: 'place-on-bed', label: 'Move onto plate' });
+    await s().applyNoticeFix();
+    expect(s().notice).toBeNull();
+    const bb = worldManifold(s().objects[0]).boundingBox();
+    expect(bb.min[0]).toBeGreaterThanOrEqual(-0.01);
+    expect(bb.max[0]).toBeLessThanOrEqual(s().settings.bedX + 0.01);
+  });
+
+  test('a closed warning stays hidden when another message closes, until the next move', () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [250, 110, 0] });
+    expect(s().notice?.source).toBe('off-plate');
+    s().setNotice(null);
+    expect(s().notice).toBeNull();
+    s().setNotice({ kind: 'info', text: 'Saved the project.' });
+    s().setNotice(null);
+    expect(s().notice).toBeNull();
+    s().updateTransform(id, { position: [240, 110, 0] });
+    expect(s().notice?.source).toBe('off-plate');
+  });
+
+  test('the warning clears when the model is back inside, and a closed warning returns on the next move', () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { position: [250, 110, 0] });
+    expect(s().notice?.source).toBe('off-plate');
+    s().updateTransform(id, { position: [110, 110, 0] });
+    expect(s().notice).toBeNull();
+    s().updateTransform(id, { position: [230, 110, 0] });
+    expect(s().notice?.source).toBe('off-plate');
+    s().setNotice(null);
+    expect(s().notice).toBeNull();
+    s().updateTransform(id, { position: [240, 110, 0] });
+    expect(s().notice?.source).toBe('off-plate');
+  });
+
+  test('a model too big for the bed warns without a move button', () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().updateTransform(id, { scale: [10, 10, 10] });
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('too big for the build volume');
+    expect(s().notice?.text).toContain('Scale it down');
+    expect(s().notice?.fix).toBeUndefined();
+  });
+
+  test('the move fix moves off-plate models and leaves a model that is too big where it is', async () => {
+    s().addShape('box');
+    s().addShape('cylinder');
+    const [big, off] = s().objects;
+    s().updateTransforms([
+      { id: big.id, position: [110, 110, 0], scale: [10, 10, 10] },
+      { id: off.id, position: [250, 110, 0] },
+    ]);
+    expect(s().notice?.text).toContain('Cylinder is off the print plate');
+    expect(s().notice?.text).toContain('Box is too big for the build volume');
+    expect(s().notice?.fix?.label).toBe('Move onto plate');
+    const bigPosition = s().objects.find((o) => o.id === big.id)!.position;
+    await s().applyNoticeFix();
+    expect(s().objects.find((o) => o.id === big.id)!.position).toEqual(bigPosition);
+    const bb = worldManifold(s().objects.find((o) => o.id === off.id)!).boundingBox();
+    expect(bb.min[0]).toBeGreaterThanOrEqual(-0.01);
+    expect(bb.max[0]).toBeLessThanOrEqual(s().settings.bedX + 0.01);
+    expect(s().notice?.text).toContain('Box is too big for the build volume');
+    expect(s().notice?.text).not.toContain('off the print plate');
+    expect(s().notice?.fix).toBeUndefined();
+  });
+
+  test('an old message gives way to the plate warning when the model moves', () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().setNotice({ kind: 'error', text: 'Box and Cylinder overlap. Move one of them apart.' });
+    s().updateTransform(id, { position: [250, 110, 0] });
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('Box is off the print plate');
+  });
+
+  test('an old slice error gives way to the plate warning when the model moves off the plate', async () => {
+    s().addShape('box');
+    s().addShape('box');
+    const [a, b] = s().objects;
+    s().updateTransform(b.id, { position: [...a.position] as [number, number, number] });
+    await s().sliceNow();
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.fix?.kind).toBe('arrange');
+    s().updateTransform(b.id, { position: [250, 110, 0] });
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('Box is off the print plate');
+  });
+
+  test('a message set together with a move stays until it closes, then the plate warning shows', () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    useStore.setState({
+      objects: s().objects.map((o) => (o.id === id ? { ...o, position: [250, 110, 0] as [number, number, number] } : o)),
+      notice: { kind: 'info', text: 'Saved the project.' },
+    });
+    expect(s().notice?.text).toBe('Saved the project.');
+    s().setNotice(null);
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('Box is off the print plate');
+  });
+
+  test('hidden models and turned models that stay inside the bed do not warn', () => {
+    s().addShape('box');
+    s().updateTransform(s().objects[0].id, { position: [250, 110, 0] });
+    expect(s().notice?.source).toBe('off-plate');
+    s().toggleVisible(s().objects[0].id);
+    expect(s().notice).toBeNull();
+
+    s().addShape('sphere');
+    const sphere = s().objects[1];
+    // A 30 mm sphere at x = 200 spans 185 to 215. Its box corners cross the edge when
+    // turned 45°, but the sphere itself stays inside.
+    s().updateTransform(sphere.id, { position: [200, 110, 0], rotation: [0, 0, 45] });
+    expect(s().notice).toBeNull();
+  });
+
+  test('the warning updates for each model and follows a smaller printer size', () => {
+    s().addShape('box');
+    s().addShape('cylinder');
+    const [box, cylinder] = s().objects;
+    s().updateTransform(box.id, { position: [250, 110, 0] });
+    expect(s().notice?.text).toContain('Box is off the print plate (220 × 220 × 250 mm)');
+    s().updateTransform(cylinder.id, { position: [-40, 110, 0] });
+    expect(s().notice?.text).toContain('2 models are off the print plate (220 × 220 × 250 mm): Box, Cylinder');
+    expect(s().notice?.fix?.label).toBe('Move onto plate');
+    s().updateTransform(box.id, { position: [60, 60, 0] });
+    expect(s().notice?.text).toContain('Cylinder is off the print plate (220 × 220 × 250 mm)');
+    expect(s().notice?.text).not.toContain('Box');
+    s().updateTransform(cylinder.id, { position: [150, 110, 0] });
+    expect(s().notice).toBeNull();
+    s().setSettings({ bedX: 120, bedY: 120 });
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('Cylinder is off the print plate (120 × 120 × 250 mm)');
+  });
+
+  test('several models with the same name get a count instead of a repeated list', () => {
+    for (let i = 0; i < 3; i++) s().addShape('box');
+    s().updateTransforms(s().objects.map((o) => ({ id: o.id, position: [250, 110, 0] as [number, number, number] })));
+    expect(s().notice?.text).toContain('3 models are off the print plate');
+    expect(s().notice?.text).toContain('3 × Box');
+  });
+
+  test('a negative part moves with its host, and a model above the build height drops to the bed', async () => {
+    s().addShape('box');
+    s().addShape('box');
+    const [host, child] = s().objects;
+    s().updateTransforms([
+      { id: host.id, position: [110, 110, 0] },
+      { id: child.id, position: [110, 110, 0] },
+    ]);
+    s().setObjectRole(child.id, 'negative');
+    const before = s().objects.find((o) => o.id === child.id)!.position;
+    expect(s().objects.find((o) => o.id === child.id)?.hostId).toBe(host.id);
+    s().updateTransform(host.id, { position: [250, 110, 0] });
+    await s().applyNoticeFix();
+    const afterHost = s().objects.find((o) => o.id === host.id)!.position;
+    const afterChild = s().objects.find((o) => o.id === child.id)!.position;
+    expect(afterHost[0]).toBeCloseTo(205, 3);
+    expect(afterChild[0] - before[0]).toBeCloseTo(afterHost[0] - 250, 3);
+    expect(s().notice).toBeNull();
+
+    s().updateTransform(host.id, { position: [110, 110, 240] });
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('Box is off the print plate (220 × 220 × 250 mm)');
+    await s().applyNoticeFix();
+    expect(s().objects.find((o) => o.id === host.id)!.position[2]).toBeCloseTo(0, 3);
+  });
+});
+
+describe('repair options and slice progress', () => {
+  const s = () => useStore.getState();
+  const folded = () =>
+    getKernel()
+      .Manifold.cube([10, 10, 10], true)
+      .warp((v) => {
+        if (v[0] > 4 && v[1] > 4) {
+          v[0] = -2;
+          v[1] = -2;
+        }
+      });
+
+  test('checking a clean mesh fills the repair status', async () => {
+    s().addShape('box');
+    const obj = s().objects[0];
+    s().select(obj.id);
+    await s().checkRepairMesh(obj.id);
+    const status = s().repairStatus;
+    expect(status?.objectId).toBe(obj.id);
+    expect(status?.phase).toBe('done');
+    expect(status?.clean).toBe(true);
+    expect(status?.report?.ok).toBe(true);
+    expect(status?.label).toContain('clean');
+    expect(status?.fixed).toBeUndefined();
+  });
+
+  test('repair status lists problems before and fixes after, for each repair option', async () => {
+    s().addShape('box');
+    const obj = s().objects[0];
+    s().select(obj.id);
+    useStore.setState({ objects: [{ ...obj, manifold: folded() }], repairStatus: null });
+    await s().checkRepairMesh(obj.id);
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.clean).toBeUndefined();
+    expect(s().repairStatus?.report?.selfIntersections).toBeGreaterThan(0);
+    expect(s().repairStatus?.label).toContain('Problems found');
+
+    await s().repairMesh(obj.id);
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.report?.ok).toBe(true);
+    expect(s().repairStatus?.fixed?.some((line) => line.startsWith('Self-intersections removed'))).toBe(true);
+    expect(s().notice?.text).toContain('mesh repaired');
+
+    // Weld cracks first: the same broken mesh is repaired after welding.
+    const current = s().objects[0];
+    useStore.setState({ objects: [{ ...current, manifold: folded() }], repairStatus: null });
+    await s().repairMesh(obj.id, { weld: 0.05 });
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.report?.ok).toBe(true);
+    expect(s().repairStatus?.fixed?.length).toBeGreaterThan(0);
+
+    // Build a new surface: the status says which detail size was lost.
+    const again = s().objects[0];
+    useStore.setState({ objects: [{ ...again, manifold: folded() }], repairStatus: null });
+    await s().repairMesh(obj.id, { rebuild: true });
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.label).toContain('Mesh repaired');
+    expect(s().repairStatus?.report).toBeDefined();
+    expect(s().repairStatus?.fixed?.[0]).toContain('Surface built again');
+  });
+
+  test('repair all models fixes the broken ones, keeps the clean ones and shows progress', async () => {
+    s().addShape('box');
+    s().addShape('box');
+    s().addShape('box');
+    const objs = s().objects;
+    useStore.setState({
+      objects: [{ ...objs[0], manifold: folded() }, { ...objs[1], manifold: folded() }, objs[2]],
+      selectedId: objs[2].id,
+      selectedIds: [objs[2].id],
+      repairStatus: null,
+    });
+    const fractions: number[] = [];
+    const unsub = useStore.subscribe((st) => {
+      if (st.repairStatus?.fraction !== null && st.repairStatus?.fraction !== undefined) {
+        fractions.push(st.repairStatus.fraction);
+      }
+    });
+    await s().repairAllMeshes();
+    unsub();
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.label).toContain('Repaired 2 of 3');
+    expect(s().repairStatus?.label).toContain('1 already clean');
+    expect(s().repairStatus?.report?.ok).toBe(true);
+    expect(s().repairStatus?.fixed?.length).toBe(2);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('Mesh repaired');
+    expect(s().objects[2].manifold).toBe(objs[2].manifold);
+    expect(fractions.some((f) => f > 0.1 && f < 0.9)).toBe(true);
+  });
+
+  test('slice progress reaches the store and is cleared when the slice ends', async () => {
+    s().addShape('box');
+    useStore.setState({ sliceProgress: null });
+    const seen: { fraction: number | null; label: string }[] = [];
+    const unsub = useStore.subscribe((st) => {
+      if (st.sliceProgress) seen.push(st.sliceProgress);
+    });
+    await s().sliceNow();
+    unsub();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().busy).toBe(false);
+    expect(s().sliceProgress).toBeNull();
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.some((p) => p.label.startsWith('Slicing layer'))).toBe(true);
+    expect(seen.some((p) => p.fraction !== null && p.fraction > 0 && p.fraction < 1)).toBe(true);
+    expect(seen.some((p) => p.label === 'Slice ready.')).toBe(true);
+  });
+
+  test('a model change during a check or repair settles the repair status', async () => {
+    s().addShape('box');
+    const obj = s().objects[0];
+    s().select(obj.id);
+    useStore.setState({ repairStatus: null });
+    const check = s().checkRepairMesh(obj.id);
+    s().updateTransform(obj.id, { position: [100, 100, 0] });
+    await check;
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.label).toContain('changed');
+    expect(s().repairStatus?.label).not.toContain('Checking');
+
+    const moved = s().objects[0];
+    useStore.setState({ repairStatus: null });
+    const repair = s().repairMesh(moved.id);
+    s().updateTransform(moved.id, { position: [90, 90, 0] });
+    await repair;
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.label).toContain('changed');
+  });
+
+  test('a clean repair status clears after a geometry edit, and a newer check wins over an older repair', async () => {
+    s().addShape('box');
+    const obj = s().objects[0];
+    s().select(obj.id);
+    await s().checkRepairMesh(obj.id);
+    expect(s().repairStatus?.label).toContain('clean');
+    s().mirror(obj.id, 0);
+    expect(s().repairStatus).toBeNull();
+
+    s().addShape('box');
+    const [a, b] = s().objects;
+    s().select(a.id);
+    const oldRepair = s().repairMesh(a.id);
+    s().select(b.id);
+    const freshCheck = s().checkRepairMesh(b.id);
+    await Promise.all([oldRepair, freshCheck]);
+    expect(s().repairStatus?.objectId).toBe(b.id);
+    expect(s().repairStatus?.label).toContain('clean');
+  });
+
+  test('rebuild runs on a clean mesh when the user asks for it', async () => {
+    s().addShape('box');
+    const id = s().objects[0].id;
+    s().select(id);
+    s().updateTransform(id, { scale: [1 / 3, 1 / 3, 1 / 3] });
+    const before = s().objects[0].manifold;
+    await s().repairMesh(id, { rebuild: true });
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.fixed?.[0]).toContain('Surface built again');
+    expect(s().notice?.text).toContain('surface built again');
+    expect(s().objects[0].manifold).not.toBe(before);
+  });
+
+  test('repair joins touching shells and verifies the result before it swaps the mesh', async () => {
+    s().addShape('box');
+    const obj = s().objects[0];
+    const a = getKernel().Manifold.cube([10, 10, 10], true);
+    const b = getKernel().Manifold.cube([10, 10, 10], true).translate([10, 0, 0]);
+    const soup = new Float32Array([...trianglesOfManifold(a), ...trianglesOfManifold(b)]);
+    const touching = manifoldFromTriangles(soup);
+    expect(touching).not.toBeNull();
+    expect(analyzeMesh(soup).ok).toBe(false);
+    useStore.setState({
+      objects: [{ ...obj, manifold: touching!, position: [110, 110, 10], rotation: [0, 0, 0], scale: [1, 1, 1] }],
+      selectedId: obj.id,
+      selectedIds: [obj.id],
+      repairStatus: null,
+    });
+    await s().repairMesh(obj.id);
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.label).toBe('Mesh repaired.');
+    expect(s().repairStatus?.report?.ok).toBe(true);
+    expect(s().repairStatus?.fixed?.length ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.kind).toBe('info');
+    expect(s().notice?.text).toContain('mesh repaired');
+    expect(s().notice?.text).not.toContain('non-manifold');
+    expect(worldManifold(s().objects[0]).volume()).toBeCloseTo(2000, 1);
+    expect(meshIssues('Box', trianglesOfManifold(worldManifold(s().objects[0])))).toEqual([]);
+  });
+
+  test('repair cleans the damaged sphere and reports a clean result before slicing', async () => {
+    const s = () => useStore.getState();
+    s().addShape('box');
+    const obj = s().objects[0];
+    const closed = repairTriangleSoup(damagedSphere(3))!;
+    const old = manifoldFromTriangles(closed.positions)!;
+    expect(analyzeMesh(trianglesOfManifold(old))).toMatchObject({
+      ok: false,
+      nonManifoldEdges: 1,
+      selfIntersections: 2,
+    });
+    useStore.setState({
+      objects: [{ ...obj, manifold: old, position: [110, 110, 10], rotation: [0, 0, 0], scale: [1, 1, 1] }],
+      selectedId: obj.id,
+      selectedIds: [obj.id],
+      repairStatus: null,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        engine: 'builtin',
+        layerHeight: 1,
+        firstLayerHeight: 1,
+        adhesion: 'none',
+        support: false,
+        infillDensity: 0,
+        topLayers: 1,
+        bottomLayers: 1,
+        perimeters: 1,
+      },
+    });
+    await s().repairMesh(obj.id);
+    expect(s().repairStatus?.phase).toBe('done');
+    expect(s().repairStatus?.label).toBe('Mesh repaired.');
+    expect(s().repairStatus?.report?.ok).toBe(true);
+    expect(analyzeMesh(trianglesOfManifold(worldManifold(s().objects[0]))).ok).toBe(true);
+    await s().sliceNow();
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().gcode).not.toBeNull();
   });
 });
 
@@ -551,6 +1136,92 @@ describe('import repair and unsaved state', () => {
     expect(s().objects.length).toBe(1);
     expect(s().notice?.kind).toBe('error');
     expect(s().notice?.text).toContain('not a closed solid');
+  });
+
+  test('Slice anyway closes a copy of an open model, slices it and warns in the preview', async () => {
+    const s = () => useStore.getState();
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, engine: 'builtin', lineWidth: 0.1, layerHeight: 0.1, firstLayerHeight: 0.1 },
+    });
+    const stl = trianglesToBinarySTL(damagedCylinder());
+    await s().importFiles([{ name: 'open-cylinder.stl', ext: 'stl', data: stl }]);
+    expect(s().objects.length).toBe(0);
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toContain('not a closed solid');
+    expect(s().notice?.fix?.kind).toBe('slice-anyway');
+    expect(s().notice?.fix?.label).toBe('Slice anyway');
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(1);
+    expect(s().gcode).not.toBeNull();
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.kind).not.toBe('error');
+    expect(s().busy).toBe(false);
+    expect(analyzeMesh(trianglesOfManifold(worldManifold(s().objects[0]))).ok).toBe(false);
+    expect(s().sliceWarnings.some((w) => w.includes('mesh problems') && w.includes('Sliced anyway'))).toBe(true);
+  });
+
+  test('Slice anyway places several open models apart and slices with a model already on the plate', async () => {
+    const s = () => useStore.getState();
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, engine: 'builtin', lineWidth: 0.1, layerHeight: 0.1, firstLayerHeight: 0.1 },
+    });
+    s().addShape('box');
+    const a = trianglesToBinarySTL(damagedCylinder());
+    const b = trianglesToBinarySTL(damagedCylinder());
+    await s().importFiles([
+      { name: 'open-a.stl', ext: 'stl', data: a },
+      { name: 'open-b.stl', ext: 'stl', data: b },
+    ]);
+    expect(s().objects.length).toBe(1);
+    expect(s().notice?.fix?.files?.length).toBe(2);
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(3);
+    expect(s().gcode).not.toBeNull();
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.text ?? '').not.toContain('overlap');
+    const boxes = s().objects.map((o) => worldManifold(o).boundingBox());
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const overlap =
+          a.min[0] < b.max[0] - 1e-6 && a.max[0] > b.min[0] + 1e-6 && a.min[1] < b.max[1] - 1e-6 && a.max[1] > b.min[1] + 1e-6;
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+
+  test('Slice anyway slices the copies that closed when another file cannot be closed', async () => {
+    const s = () => useStore.getState();
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, engine: 'builtin', lineWidth: 0.1, layerHeight: 0.1, firstLayerHeight: 0.1 },
+    });
+    const open = trianglesToBinarySTL(damagedCylinder());
+    const sheet = trianglesToBinarySTL(new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]));
+    await s().importFiles([
+      { name: 'open-ok.stl', ext: 'stl', data: open },
+      { name: 'sheet.stl', ext: 'stl', data: sheet },
+    ]);
+    expect(s().notice?.fix?.files?.length).toBe(2);
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(1);
+    expect(s().gcode).not.toBeNull();
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('sheet.stl');
+  });
+
+  test('Slice anyway refuses a flat mesh that cannot become a closed solid', async () => {
+    const s = () => useStore.getState();
+    const sheet = new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]);
+    await s().importFiles([{ name: 'sheet.stl', ext: 'stl', data: trianglesToBinarySTL(sheet) }]);
+    expect(s().notice?.fix?.kind).toBe('slice-anyway');
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(0);
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.text).toContain('could not make a closed solid to slice');
+    expect(s().notice?.fix).toBeUndefined();
+    expect(s().busy).toBe(false);
   });
 
   test('editing marks the project as changed and undo keeps it changed', () => {

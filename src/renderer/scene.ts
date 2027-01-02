@@ -381,8 +381,11 @@ export function formatDims(m: Manifold): string {
   return `${(b.max[0] - b.min[0]).toFixed(1)} × ${(b.max[1] - b.min[1]).toFixed(1)} × ${(b.max[2] - b.min[2]).toFixed(1)} mm`;
 }
 
-/** Bounding-box size of an object in plate coordinates (after its position, rotation and scale). */
-export function worldDims(obj: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3 }): Vec3 {
+/**
+ * Fast box around the transformed local box of an object. It can be larger than a turned solid;
+ * use worldManifold(obj).boundingBox() when the exact box is needed.
+ */
+export function worldBox(obj: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3 }): { min: Vec3; max: Vec3 } {
   const bb = obj.manifold.boundingBox();
   const m = mat4For(obj);
   const min: Vec3 = [Infinity, Infinity, Infinity];
@@ -401,5 +404,33 @@ export function worldDims(obj: { manifold: Manifold; position: Vec3; rotation: V
       }
     }
   }
+  return { min, max };
+}
+
+/** Bounding-box size of an object in plate coordinates (after its position, rotation and scale). */
+export function worldDims(obj: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3 }): Vec3 {
+  const { min, max } = worldBox(obj);
   return [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+}
+
+/** Highest point of an object in plate coordinates (after its position, rotation and scale). */
+export function worldTop(obj: { manifold: Manifold; position: Vec3; rotation: Vec3; scale: Vec3 }): number {
+  return worldBox(obj).max[2];
+}
+
+/** Cut height of the Checks layer view, clamped to the height of the visible models. */
+export function layerViewCut(
+  objects: (PlateObject & { blocker?: boolean; negative?: boolean; modifier?: boolean })[],
+  layerHeightInput: number,
+  checkLayer: number | null,
+): { layer: number; layerCount: number; layerZ: number } {
+  const layerHeight = Math.max(0.02, layerHeightInput);
+  let top = 0;
+  for (const o of objects) {
+    if (!o.visible || o.blocker || o.negative || o.modifier) continue;
+    top = Math.max(top, worldTop(o));
+  }
+  const layerCount = Math.max(1, Math.ceil((top - 1e-6) / layerHeight));
+  const layer = checkLayer === null ? 0 : Math.min(checkLayer, layerCount);
+  return { layer, layerCount, layerZ: layer * layerHeight };
 }

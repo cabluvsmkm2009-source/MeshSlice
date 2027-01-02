@@ -2,18 +2,12 @@
 // their colors, their sections, the supports, and where a layer needs a solid surface.
 import type { CrossSection, Manifold } from 'manifold-3d';
 import { cloneSection, unionAll } from './crossSection';
-import { trianglesOfManifold } from './direct';
 import { getKernel } from './kernel';
 import { EPS, planLayers } from './layerPlan';
 import { normalizeHex, type PaintTriangles, type SupportPaintGroup } from './paint';
-import { analyzeMesh, meshIssueText } from './repair-analysis';
-import type { MeshReport } from './repair-types';
 import { PaintSurface } from './slicePaint';
 import { planSupports, type SupportModifiers } from './supports';
 import type { HeightRange, ObjectSettings, PrintSettings } from './types';
-
-/** Watertight reports, cached per solid so a new slice does not analyze the same mesh again. */
-const meshReportCache = new WeakMap<Manifold, MeshReport>();
 
 export interface SliceObject {
   id: string;
@@ -185,20 +179,6 @@ function splitVolumes(objects: SliceObject[]) {
     while (modelOf.length < objs.length) modelOf.push(bi);
   }
   return { objs, modelOf };
-}
-
-/** Watertight check for every mesh. The report is cached per solid and shared across slices. */
-function checkMeshes(objs: SliceObject[]): void {
-  const meshErrors: string[] = [];
-  for (const o of objs) {
-    let report = meshReportCache.get(o.manifold);
-    if (!report) {
-      report = analyzeMesh(trianglesOfManifold(o.manifold));
-      meshReportCache.set(o.manifold, report);
-    }
-    meshErrors.push(...meshIssueText(o.name, report));
-  }
-  if (meshErrors.length) throw new Error(meshErrors.join(' '));
 }
 
 /**
@@ -488,7 +468,7 @@ export type SliceModel = ReturnType<typeof prepareModel>;
 export function prepareModel(objects: SliceObject[], s: PrintSettings, blockers: Manifold[]) {
   const { objs, modelOf } = splitVolumes(objects);
   if (objs.length === 0) throw new Error('Nothing to slice: the plate is empty.');
-  checkMeshes(objs);
+  // Every object here is a solid the geometry engine accepts: the engine decides if it can be sliced.
   const tools = planTools(objs);
 
   // Raft: dense layers under the whole plate. The model then starts at raftZ;

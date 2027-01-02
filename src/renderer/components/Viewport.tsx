@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, type AppState } from '../store';
+import { layerViewCut } from '../scene';
 import { Viewport3D } from '../viewport/Viewport3D';
 import type { ViewportCallbacks, ViewportState } from '../viewport/types';
 import { setViewport } from '../viewport/instance';
 
 function snapshot(st: AppState): ViewportState {
+  const layerCut = st.mode === 'model' && st.checkLayer !== null ? layerViewCut(st.objects, st.settings.layerHeight, st.checkLayer) : null;
   return {
     objects: st.objects,
     selectedId: st.selectedId,
@@ -27,6 +29,7 @@ function snapshot(st: AppState): ViewportState {
     measurePoints: st.measurePoints,
     preflightMarkers: st.preflightMarkers,
     preflightMap: st.preflightMapData,
+    checkLayerZ: layerCut ? layerCut.layerZ : null,
     sketchPoints: st.sketchPoints,
     paintColor: st.paintColor,
     paintSupport: st.paintSupport,

@@ -2,7 +2,7 @@ import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import type { SliceStats } from '../core/slicer';
 import type { HeightRange, ObjectSettings, PrintSettings } from '../core/types';
 import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
-import { createWorkerRpc, WORKER_UNAVAILABLE, type WorkerReply } from './worker-rpc';
+import { createWorkerRpc, WORKER_UNAVAILABLE, type WorkerProgress, type WorkerReply } from './worker-rpc';
 
 export { WORKER_UNAVAILABLE };
 
@@ -56,8 +56,12 @@ const rpc = createWorkerRpc<SliceJob, SliceReply>(
  * An aborted signal ends the worker at once.
  * Returns null when no worker can start; throws a real slice error as an Error.
  */
-export async function sliceInWorker(job: SliceJob, signal?: AbortSignal): Promise<{ gcode: string; stats: SliceStats } | null> {
-  const m = await rpc(job, signal);
+export async function sliceInWorker(
+  job: SliceJob,
+  signal?: AbortSignal,
+  onProgress?: (progress: WorkerProgress) => void,
+): Promise<{ gcode: string; stats: SliceStats } | null> {
+  const m = await rpc(job, signal, onProgress);
   if (!m) return null;
   if (m.ok && m.gcode && m.stats) return { gcode: m.gcode, stats: m.stats };
   throw new Error(m.error ?? 'Slicing failed.');

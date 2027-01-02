@@ -50,7 +50,7 @@ Stay at the printer for the first prints. MeshSlice Studio has been tested with 
 - **Top bar:** Import, Save, Undo, Redo, recent projects, Model and Preview, the printer status, Farm, Print, Checks and Slice. **Emergency stop** shows there while an OctoPrint or Klipper printer is busy.
 - **Left menu:** the plates and models are always at the top. Below them are four tiles, **Add**, **Arrange**, **Edit** and **CAD**. Click a tile to see its items. The tab at the edge hides the menu.
 - **Right menu:** the slicer settings. The common ones are always in view; the rest are in six groups, one tile each. Type a name in **Search settings** to find one in any group.
-- **Bottom bar:** mouse help, the list of shortcuts, and **Preferences**, with the window colors (dark, light, or the same as your computer) and the drag speed. Messages show here too. An error stays until you close it.
+- **Bottom bar:** mouse help, the list of shortcuts, and **Preferences**, with the window colors (dark, light, or the same as your computer) and the drag speed. Messages show here too. An error or a warning stays until you close it or the problem is fixed.
 - **File menu:** import, open, save and export. **Help menu:** the version and updates.
 
 In the view, left-drag turns, right-drag pans and the wheel zooms. Click the view to give it the keyboard. The arrow keys turn the view, Shift with the arrow keys moves it, and **+** and **-** zoom in and out.
@@ -88,7 +88,7 @@ Press **?** to see all keys in the app. They rest while a window is open or you 
 
 ## Bring in a model
 
-Small mesh problems are repaired on import: holes, flipped triangles and fine cracks. A badly damaged mesh gets a new surface, and the message says how small the lost details are.
+Small mesh problems are repaired on import: holes, flipped triangles and fine cracks. A badly damaged mesh gets a new surface, and the message says how small the lost details are. An open mesh that cannot be repaired on import shows an error with a **Slice anyway** button. It closes a copy for slicing (fills holes, then builds a new surface if needed) when the geometry engine accepts it; Preview shows a warning about the remaining mesh faults. A flat mesh that cannot become a closed solid is refused.
 
 MeshSlice Studio refuses model and G-code files larger than 1 GB before it reads them.
 
@@ -105,6 +105,7 @@ The **Add** group also has simple shapes, a part library, text with your own fon
 - **Select** one model with a click, more with Shift-click, or drag a box with the **Select** tool.
 - **Drag speed**, in **Preferences**, sets how far a drag moves the model. In **Scale**, the lock keeps the sizes in proportion.
 - **Auto-arrange**, **Center**, **Drop to bed**, **Lay flat** (click the face that goes down) and **Auto-orient** (least overhang) place models for you.
+- If a model is off the print plate or too big for the build volume, a warning shows at the bottom and follows the model. It clears when the models fit again. **Move onto plate** moves the models that fit back inside. A model that is too big or too tall cannot be moved inside: scale it down or pick a larger printer. Close the warning to hide it until the next move.
 - **Align** and **Space evenly** are under **Arrange** too.
 - **Pattern**, under **Edit**, makes a row or a circle of copies.
 - A project can have several **plates**, each with its own models and settings. **Slice all plates** slices them one after the other.
@@ -117,7 +118,7 @@ The **Add** group also has simple shapes, a part library, text with your own fon
 
 These are under **Edit**. A change that rebuilds the shape can remove paint; the message says so.
 
-- **Repair** closes holes, fixes triangle directions and cleans self-intersections.
+- **Repair mesh** runs the same repair as the **Repair mesh** button in the **Checks** panel: it closes holes, fixes face directions, removes bad triangles and cleans self-intersections. It opens a panel below the Shape tiles that shows the mesh checks (closed surface, face directions, bad triangles, self-intersections and separate pieces), the repair status and the fixes that were applied. The **Repair mesh** button in the panel runs the repair again. **Weld cracks** joins points closer than the weld distance, then repairs. **Rebuild surface** builds a new closed surface from a grid for badly damaged meshes; details smaller than the grid are lost and the result says which size. With more than one visible model, **Repair all** fixes every broken model on the plate and keeps the clean ones.
 - **Split parts**, **Smooth**, **Simplify** and **Mirror** work with one click.
 - **Hollow** keeps a wall and can add 1 to 6 drain holes. **Round** and **Chamfer** work on all sharp outer edges.
 - **Combine** joins, cuts or intersects with a shape or a second model.
@@ -154,7 +155,7 @@ The CAD group also has ready-made threaded rods and nuts, joints between models,
 
 ## Check before slicing
 
-The **Checks** panel marks thin walls, overhangs, sharp edges, separate shells and mesh faults on the model, and offers fixes. Two color maps show overhangs and wall thickness. They are guides, not measurements. Some checks are skipped above 30,000 triangles.
+The **Checks** panel marks thin walls, overhangs, sharp edges, separate shells and mesh faults on the model, and offers fixes. For mesh faults, **Repair mesh** runs the same repair as **Repair mesh** under **Edit**. For thin walls it offers gap fill, a brim, and **Thicken walls**: every surface moves out by one line width, so walls get about two line widths thicker, holes get smaller and edges get round. You can undo it. Two color maps show overhangs and wall thickness. **Show layers** cuts the models at a layer height so you can drag through them layer by layer; warning dots above the height are hidden. They are guides, not measurements. Some checks are skipped above 30,000 triangles. When a slice stops on a problem the app can fix, the message at the bottom has a button that fixes the problem and slices again: **Move onto bed and slice** for a model that is outside the bed but fits it, **Arrange and slice** for overlapping models, and **Thicken and slice** for walls thinner than the line width. Slice goes ahead when the geometry engine accepts the solid; mesh faults that remain appear as warnings in Preview. **Repair mesh** checks its result and retries with a new surface if the mesh still fails the check. Use **Repair mesh** under **Edit** or **Checks** to clean a mesh before slicing. This also works for **Slice all plates** when one plate stops on a fixable problem.
 
 Open it with **Checks** in the top bar. It has two more tabs, **Compare** and **Fix this print**.
 
@@ -162,7 +163,7 @@ Open it with **Checks** in the top bar. It has two more tabs, **Compare** and **
 
 ## Slice
 
-**Cancel** stops a slice that takes too long; Escape does the same. When you slice all plates, the finished ones stay. A resin plate cannot be canceled.
+A progress bar shows how far the slice has got: on the busy card, and at the bottom status bar with the current layer and a percent. An external slicer shows the stage without a percent. **Cancel** stops a slice that takes too long; Escape does the same. When you slice all plates, the finished ones stay. A resin plate cannot be canceled.
 
 **OrcaSlicer** is the default. Pick your printer from its own list of about 1,200, then its quality and filament. The settings you change afterwards replace the values of that profile. The profiles are downloaded once.
 
@@ -193,7 +194,7 @@ Settings worth knowing:
 
 Move through the layers with the slider, or type a layer number. Click a line type in the list to hide or show it. White dots show seams, and a green dot shows where the layer starts.
 
-**Simulate print** plays the print, up to 600 times faster. **File › Open G-code…** shows a file from any slicer.
+**Simulate print** plays the print. It starts at 10× speed. Pick another speed from 1× to 600× in the **Speed** list. **File › Open G-code…** shows a file from any slicer.
 
 **File › Export** writes G-code, also of all plates at once, STL, OBJ, 3MF and STEP. CAD parts keep true curves in STEP; other models get flat faces.
 
@@ -271,8 +272,8 @@ MeshSlice Studio looks for a new version when it starts; you can turn that off i
 ## When something goes wrong
 
 - **The 3D view is slow.** Without a usable graphics card, it is drawn by the processor. The rest of the app works as usual.
-- **Slicing stops with a message about the plate.** A model is outside the bed, or two overlap. Use **Auto-arrange**.
-- **Slicing stops with a message about a mesh.** Select the named model and click **Repair**.
+- **Slicing stops with a message about the plate.** A model is outside the bed, or two overlap. Click the fix button in the message, or use **Auto-arrange**. A model that is too big or too tall must be scaled down or given a larger printer.
+- **Slicing stops with a message about a mesh.** Select the named model and click **Edit ▸ Shape ▸ Repair mesh**, or click **Repair mesh** in the **Checks** panel. If that fails, try **Weld cracks** or **Rebuild surface** in the Repair mesh panel.
 - **OrcaSlicer or PrusaSlicer fails.** The message shows its own error text. Check the picked printer and the program path under **Printer and engine…**.
 - **A job is refused for a printer.** It was sliced for another model. Pick the right printer and slice again.
 - **The secure connection to a Bambu Lab printer changed.** MeshSlice Studio stops before it sends your access code or a file. Check that the printer is yours on your network. Remove the printer and add it again only if you trust the change.

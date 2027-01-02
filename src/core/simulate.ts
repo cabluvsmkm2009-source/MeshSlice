@@ -11,20 +11,8 @@ export const SIM_LAYER_OVERHEAD = 0.3;
 /** Playback speeds offered in the preview panel (print seconds per real second). */
 export const SIM_SPEEDS = [1, 5, 10, 30, 60, 120, 300, 600];
 
-/** Speed for a new simulation: the offered speed closest to playing the whole print in about 20 seconds. */
-export function pickSimSpeed(totalSec: number): number {
-  const want = Number.isFinite(totalSec) && totalSec > 0 ? totalSec / 20 : 1;
-  let best = SIM_SPEEDS[0];
-  let bestDiff = Infinity;
-  for (const sp of SIM_SPEEDS) {
-    const diff = Math.abs(Math.log(sp / want));
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      best = sp;
-    }
-  }
-  return best;
-}
+/** Speed of a new simulation until the user picks another one. */
+export const SIM_START_SPEED = 10;
 
 export interface PrintTimeline {
   /** Total print time of the time line (seconds). 0 for an empty preview. */

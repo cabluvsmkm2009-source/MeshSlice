@@ -55,10 +55,28 @@ export interface HeldObjects {
 export class ObjectMeshes {
   readonly group = new THREE.Group();
   private entries = new Map<string, MeshEntry>();
+  /** Layer view clipping plane, applied to the models and their paint only (not tools, gizmo or shadows helpers). */
+  private clipPlanes: THREE.Plane[] | null = null;
   readonly meshOf: MeshLookup = (id) => this.entries.get(id)?.mesh;
 
   mesh(id: string): THREE.Mesh | undefined {
     return this.entries.get(id)?.mesh;
+  }
+
+  /** Clip the model and paint materials at the layer view plane, or clear the clip. */
+  setClipping(planes: THREE.Plane[] | null): void {
+    this.clipPlanes = planes;
+    for (const entry of this.entries.values()) {
+      entry.material.clippingPlanes = planes;
+      entry.material.clipShadows = planes !== null;
+      entry.material.needsUpdate = true;
+      for (const child of entry.paintMeshes) {
+        const material = child.material as THREE.MeshStandardMaterial;
+        material.clippingPlanes = planes;
+        material.clipShadows = planes !== null;
+        material.needsUpdate = true;
+      }
+    }
   }
 
   /** Add, update and remove the meshes of the store objects. */
@@ -80,6 +98,8 @@ export class ObjectMeshes {
             metalness: 0.08,
             emissive: new THREE.Color(obj.color),
             emissiveIntensity: 0,
+            clippingPlanes: this.clipPlanes,
+            clipShadows: this.clipPlanes !== null,
           });
           const mesh = new THREE.Mesh(geometry, material);
           mesh.castShadow = true;
@@ -173,6 +193,8 @@ export class ObjectMeshes {
           polygonOffset: true,
           polygonOffsetFactor: -group.layer,
           polygonOffsetUnits: -group.layer,
+          clippingPlanes: this.clipPlanes,
+          clipShadows: this.clipPlanes !== null,
         });
         const mesh = new THREE.Mesh(geometry, material);
         mesh.renderOrder = group.layer === 3 ? 2 : 1;

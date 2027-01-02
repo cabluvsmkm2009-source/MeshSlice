@@ -5,10 +5,10 @@ import { filamentGrams } from '../core/printInfo';
 import { sanitizeSettings } from '../core/project';
 import type { PrintSettings } from '../core/types';
 import type { ParsedGcode } from '../core/parseGcode';
-import { getPrintTimeline, layerAtTime, layerStartTime, pickSimSpeed } from '../core/simulate';
+import { getPrintTimeline, layerAtTime, layerStartTime, SIM_START_SPEED } from '../core/simulate';
 import { readGcode } from './gcode-client';
 import { thinWalls } from './mesh-client';
-import { plateSolids, printableSolids, sliceErrorText, slicePlate } from './slice-plate';
+import { plateSolids, printableSolids, sliceErrorText, sliceFixFor, slicePlate } from './slice-plate';
 import { CANCELED_TEXT, startCancelable } from './slice-cancel';
 import { SIM_OFF, type AppState, type SceneObject } from './store-types';
 import type { StoreApi } from './store-core';
@@ -80,13 +80,17 @@ export function createPreviewActions(
               };
         set({ sliceCompare: result, busy: false, busyText: '', canCancelSlice: false });
       } catch (err) {
+        if (signal.aborted) {
+          set({ busy: false, busyText: '', canCancelSlice: false, notice: { kind: 'info', text: CANCELED_TEXT } });
+          return;
+        }
+        const text = err instanceof Error ? err.message : String(err);
+        const fix = sliceFixFor(text);
         set({
           busy: false,
           busyText: '',
           canCancelSlice: false,
-          notice: signal.aborted
-            ? { kind: 'info', text: CANCELED_TEXT }
-            : { kind: 'error', text: err instanceof Error ? err.message : String(err) },
+          notice: fix ? { kind: 'error', text, fix } : { kind: 'error', text },
         });
       }
     },
@@ -189,14 +193,13 @@ export function createPreviewActions(
       if (!st.preview || st.preview.layers.length === 0) return;
       const tl = timelineOf(st.preview, st.sliceStats);
       if (!tl || tl.totalSec <= 0) return;
-      // Pick a speed that plays the whole print in about 15 to 30 seconds; the user can change it.
-      const speed = pickSimSpeed(tl.totalSec);
       set({
         simulating: true,
         simPlaying: true,
         simTime: 0,
         simTotal: tl.totalSec,
-        simSpeed: speed,
+        // Every new simulation starts at 10×; the user can pick another speed while it runs.
+        simSpeed: SIM_START_SPEED,
         previewLayer: 0,
       });
     },
@@ -215,7 +218,7 @@ export function createPreviewActions(
       else set({ simPlaying });
     },
 
-    setSimSpeed: (simSpeed) => set({ simSpeed: Math.max(0.1, Number.isFinite(simSpeed) ? simSpeed : 60) }),
+    setSimSpeed: (simSpeed) => set({ simSpeed: Math.max(0.1, Number.isFinite(simSpeed) ? simSpeed : SIM_START_SPEED) }),
 
     seekSimulation: (timeSec) => {
       const st = get();

@@ -4,7 +4,7 @@ import { rebuildSolid } from './rebuild';
 import { manifoldFromTriangles } from './stl';
 import { analyzeMesh } from './repair-analysis';
 import { cross3, dot3, findSelfIntersections, sub3, triangulateHole, vertAt } from './repair-geometry';
-import type { RepairInfo, RepairResult, V3 } from './repair-types';
+import type { RepairInfo, RepairOptions, RepairResult, V3 } from './repair-types';
 
 /**
  * Repair a triangle soup so it can become a closed solid:
@@ -243,6 +243,34 @@ function manifoldSoup(m: Manifold): Float32Array {
   return out;
 }
 
+/** True when the solid is closed, has positive volume and passes the mesh check. */
+function cleanSolid(solid: Manifold): boolean {
+  if (solid.status() !== 'NoError' || solid.isEmpty() || solid.volume() < 0) return false;
+  return analyzeMesh(manifoldSoup(solid)).ok;
+}
+
+/** Join separate shells with a boolean union so touching faces become one clean surface. */
+function joinShells(solid: Manifold): { manifold: Manifold; shells: number } | null {
+  const parts = solid.decompose();
+  if (parts.length < 2) {
+    for (const part of parts) part.delete();
+    return null;
+  }
+  const shells = parts.length;
+  let acc = parts[0];
+  for (let i = 1; i < parts.length; i++) {
+    const next = acc.add(parts[i]);
+    acc.delete();
+    parts[i].delete();
+    acc = next;
+  }
+  if (!cleanSolid(acc)) {
+    acc.delete();
+    return null;
+  }
+  return { manifold: acc, shells };
+}
+
 interface CleanupResult {
   manifold: Manifold;
   holesFilled: number;
@@ -379,13 +407,8 @@ function cleanupSelfIntersections(positions: Float32Array): CleanupResult | null
     next.delete();
     acc = merged;
   }
-  if (acc.status() !== 'NoError' || acc.isEmpty() || acc.volume() < 0) {
-    acc.delete();
-    return null;
-  }
   // The result must be clean: no self-intersections and no open or bad triangles.
-  const check = analyzeMesh(manifoldSoup(acc));
-  if (!check.ok || check.selfIntersections > 0) {
+  if (!cleanSolid(acc)) {
     acc.delete();
     return null;
   }
@@ -475,6 +498,55 @@ export function solidFromTriangles(positions: Float32Array): RepairInfo | null {
     const welded = closeSolid(weldSoup(positions, reach));
     if (welded) return { ...welded, repaired: true };
   }
+  const rebuilt = rebuildClean(positions);
+  if (!rebuilt) return null;
+  return {
+    manifold: rebuilt.manifold,
+    repaired: true,
+    holesFilled: 0,
+    flippedTriangles: 0,
+    removedTriangles: 0,
+    selfIntersections: 0,
+    rebuiltDetail: rebuilt.detail,
+  };
+}
+
+/** Grid shifts to try: the first is the normal grid; the others move it when a surface pinches at a grid edge. */
+const REBUILD_SHIFTS = [0, 5, 3, 6, 1, 2, 4, 7];
+
+/** Build a new surface and retry with a shifted grid until the result passes the mesh check. */
+function rebuildClean(positions: Float32Array): ReturnType<typeof rebuildSolid> {
+  for (const shift of REBUILD_SHIFTS) {
+    const rebuilt = rebuildSolid(positions, shift);
+    if (!rebuilt) continue;
+    if (cleanSolid(rebuilt.manifold)) return rebuilt;
+    rebuilt.manifold.delete();
+  }
+  return null;
+}
+
+/**
+ * Close a copy of triangle soup for slicing. First try the verified repair. If no clean solid can be made,
+ * fill holes or build a new surface and keep the first solid the geometry engine accepts, even when the
+ * mesh check still finds faults. Returns null when no closed solid can be made.
+ */
+export function closeForSlice(positions: Float32Array): RepairInfo | null {
+  const attempts = [
+    { soup: positions, welded: false },
+    { soup: weldSoup(positions, 0.01), welded: true },
+    { soup: weldSoup(positions, 0.05), welded: true },
+  ];
+  // Try the quick verified repairs first. Do not run the slow grid rebuild until the roughest fallback.
+  for (const { soup, welded } of attempts) {
+    const clean = closeSolid(soup);
+    if (clean) return welded ? { ...clean, repaired: true } : clean;
+  }
+  // Then accept a closed copy the engine can slice, even with mesh faults.
+  for (const { soup, welded } of attempts) {
+    const imperfect = closeSolid(soup, true);
+    if (imperfect) return welded ? { ...imperfect, repaired: true } : imperfect;
+  }
+  // A new surface may still have mesh faults, but the engine can slice it.
   const rebuilt = rebuildSolid(positions);
   if (!rebuilt) return null;
   return {
@@ -488,41 +560,121 @@ export function solidFromTriangles(positions: Float32Array): RepairInfo | null {
   };
 }
 
-function closeSolid(positions: Float32Array): RepairInfo | null {
+/**
+ * Repair a triangle soup with options: weld fine cracks first, or build a new surface.
+ * Without options this is the same as solidFromTriangles.
+ */
+export function repairTriangles(positions: Float32Array, options: RepairOptions = {}): RepairInfo | null {
+  if (options.forSlice) return closeForSlice(positions);
+  const weld = options.weld ?? 0;
+  const soup = weld > 0 ? weldSoup(positions, weld) : positions;
+  if (options.rebuild) {
+    const rebuilt = rebuildClean(soup);
+    if (!rebuilt) return null;
+    return {
+      manifold: rebuilt.manifold,
+      repaired: true,
+      holesFilled: 0,
+      flippedTriangles: 0,
+      removedTriangles: 0,
+      selfIntersections: 0,
+      rebuiltDetail: rebuilt.detail,
+    };
+  }
+  return solidFromTriangles(soup);
+}
+
+function closeSolid(positions: Float32Array, allowImperfect = false): RepairInfo | null {
   const triCount = Math.floor(positions.length / 9);
   const report = analyzeMesh(positions);
   if (report.triangles === 0) return null;
   if (report.selfIntersections > 0) {
     const cleaned = cleanupSelfIntersections(positions);
-    if (!cleaned) return null;
-    return {
-      manifold: cleaned.manifold,
-      repaired: true,
-      holesFilled: cleaned.holesFilled,
-      flippedTriangles: cleaned.flippedTriangles,
-      removedTriangles: cleaned.removedTriangles,
-      selfIntersections: report.selfIntersections,
-    };
+    if (cleaned) {
+      return {
+        manifold: cleaned.manifold,
+        repaired: true,
+        holesFilled: cleaned.holesFilled,
+        flippedTriangles: cleaned.flippedTriangles,
+        removedTriangles: cleaned.removedTriangles,
+        selfIntersections: report.selfIntersections,
+      };
+    }
+    // A closed copy for slicing may still have crossing faces, as long as the engine accepts it.
+    if (!allowImperfect) return null;
   }
   const direct = manifoldFromTriangles(positions);
   if (direct) {
     if (direct.volume() >= 0) {
-      return { manifold: direct, repaired: false, holesFilled: 0, flippedTriangles: 0, removedTriangles: 0, selfIntersections: 0, report };
+      // The mesh check can reject a solid the engine accepts (for example two shells that touch along a face).
+      // Use the engine result only when it passes the check; join touching shells before trying rougher repairs.
+      const resultReport = report.ok ? report : analyzeMesh(manifoldSoup(direct));
+      if (resultReport.ok) {
+        // The engine can clean a closed soup while it builds the solid (for example touching shells).
+        const cleaned = !report.ok;
+        return {
+          manifold: direct,
+          repaired: cleaned,
+          holesFilled: 0,
+          flippedTriangles: 0,
+          removedTriangles: cleaned ? Math.max(0, report.triangles - resultReport.triangles) : 0,
+          selfIntersections: 0,
+          report: resultReport,
+        };
+      }
+      if (allowImperfect) {
+        return {
+          manifold: direct,
+          repaired: true,
+          holesFilled: 0,
+          flippedTriangles: 0,
+          removedTriangles: 0,
+          selfIntersections: 0,
+        };
+      }
+      const joined = joinShells(direct);
+      direct.delete();
+      if (joined) {
+        return {
+          manifold: joined.manifold,
+          repaired: true,
+          holesFilled: 0,
+          flippedTriangles: 0,
+          removedTriangles: 0,
+          selfIntersections: 0,
+          joinedShells: joined.shells,
+        };
+      }
+    } else {
+      // Inside-out mesh: turn all triangles around.
+      direct.delete();
+      const flipped = manifoldFromTriangles(reverseTriangleSoup(positions));
+      if (flipped) {
+        if (allowImperfect || cleanSolid(flipped)) {
+          return {
+            manifold: flipped,
+            repaired: true,
+            holesFilled: 0,
+            flippedTriangles: triCount,
+            removedTriangles: 0,
+            selfIntersections: 0,
+          };
+        }
+        const joined = joinShells(flipped);
+        flipped.delete();
+        if (joined) {
+          return {
+            manifold: joined.manifold,
+            repaired: true,
+            holesFilled: 0,
+            flippedTriangles: triCount,
+            removedTriangles: 0,
+            selfIntersections: 0,
+            joinedShells: joined.shells,
+          };
+        }
+      }
     }
-    // Inside-out mesh: turn all triangles around.
-    direct.delete();
-    const flipped = manifoldFromTriangles(reverseTriangleSoup(positions));
-    if (flipped && flipped.volume() >= 0) {
-      return {
-        manifold: flipped,
-        repaired: true,
-        holesFilled: 0,
-        flippedTriangles: triCount,
-        removedTriangles: 0,
-        selfIntersections: 0,
-      };
-    }
-    flipped?.delete();
   }
   const fixed = repairTriangleSoup(positions);
   if (!fixed) return null;
@@ -533,7 +685,7 @@ function closeSolid(positions: Float32Array): RepairInfo | null {
     manifold = manifoldFromTriangles(reverseTriangleSoup(fixed.positions));
     extraFlipped = Math.floor(fixed.positions.length / 9);
   }
-  if (!manifold || manifold.volume() < 0) {
+  if (!manifold || (!allowImperfect && !cleanSolid(manifold))) {
     manifold?.delete();
     return null;
   }

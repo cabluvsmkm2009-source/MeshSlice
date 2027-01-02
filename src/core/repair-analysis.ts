@@ -135,13 +135,16 @@ export function analyzeMesh(positions: Float32Array): MeshReport {
   };
 }
 
+/** End of every message about a mesh that needs repair. */
+export const MESH_REPAIR_HINT = 'Use Repair mesh to fix the mesh before slicing.';
+
 /** Slice-stopping messages for a mesh report. Empty when the mesh is good. */
 export function meshIssueText(name: string, r: MeshReport): string[] {
   if (r.triangles === 0) return [`${name} has no triangles to slice.`];
   const parts = meshProblemParts(r);
   if (parts.length === 0) return [];
   const head = r.watertight ? `${name} has surface problems` : `${name} is not watertight`;
-  return [`${head} (${parts.join(', ')}). Use Repair to fix the mesh before slicing.`];
+  return [`${head} (${parts.join(', ')}). ${MESH_REPAIR_HINT}`];
 }
 
 /** Slice-stopping messages for a mesh that is not closed or has wrong normals. Empty when the mesh is good. */

@@ -2,9 +2,11 @@ import { CombinePanel } from './CombinePanel';
 import { BedFitPanel } from './BedFitPanel';
 import { PatternPanel } from './PatternPanel';
 import { HollowPanel } from './HollowPanel';
+import { RepairPanel } from './RepairPanel';
 import { useEffect, useState } from 'react';
 import { useStore } from '../../store';
 import { ActionTile, NumField } from './controls';
+import { REPAIR_MESH_ACTION } from './repair-copy';
 import { MODEL_ACTIONS, type ModelAction } from './constants';
 
 export function EditModelSection({ active }: { active: boolean }) {
@@ -17,9 +19,9 @@ export function EditModelSection({ active }: { active: boolean }) {
   const splitParts = useStore((s) => s.splitParts);
   const smooth = useStore((s) => s.smooth);
   const simplify = useStore((s) => s.simplify);
-  const repairMesh = useStore((s) => s.repairMesh);
   const fillet = useStore((s) => s.fillet);
   const chamfer = useStore((s) => s.chamfer);
+  const repairMesh = useStore((s) => s.repairMesh);
 
   const [modelAction, setModelAction] = useState<ModelAction | null>(null);
   const [edgeStyle, setEdgeStyle] = useState<'round' | 'chamfer'>('round');
@@ -66,10 +68,19 @@ export function EditModelSection({ active }: { active: boolean }) {
         />
         <ActionTile
           icon="repair"
-          label="Repair"
-          title="Check the mesh, close holes, fix flipped normals, remove bad triangles and clean self-intersections"
+          label="Repair mesh"
+          title={modelAction === 'repair' ? 'Repair mesh is open. Click again to close it.' : REPAIR_MESH_ACTION}
           disabled={!canEdit}
-          onClick={() => selectedId && repairMesh(selectedId)}
+          active={modelAction === 'repair' && canEdit}
+          onClick={() => {
+            if (modelAction === 'repair') {
+              setModelAction(null);
+            } else {
+              setModelAction('repair');
+              // The same action as Repair mesh in the Checks panel; the panel shows the result and options.
+              if (selectedId) void repairMesh(selectedId);
+            }
+          }}
         />
         {MODEL_ACTIONS.map((a) => {
           // While a combined shape is being placed, the Combine tile stays lit and a click on it stops the tool.
@@ -142,6 +153,7 @@ export function EditModelSection({ active }: { active: boolean }) {
           <p className="muted small">For single edges, use Face &amp; edge under Tools.</p>
         </div>
       )}
+      <RepairPanel open={modelAction === 'repair' && canEdit} />
       <HollowPanel open={modelAction === 'hollow' && canEdit} />
       <CombinePanel open={modelAction === 'combine' && canEdit} setModelAction={setModelAction} toolActive={toolActive} />
       <BedFitPanel open={modelAction === 'bedfit' && canEdit} setModelAction={setModelAction} />

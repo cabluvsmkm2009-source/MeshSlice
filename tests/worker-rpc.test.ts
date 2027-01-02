@@ -88,6 +88,26 @@ describe('worker helpers', () => {
     await expect(promise).resolves.toEqual({ result: 42 });
   });
 
+  test('progress messages reach the caller and do not finish the request', async () => {
+    installWorker(FakeWorker);
+    const rpc = createWorkerRpc<number, Reply>(
+      () => new FakeWorker() as unknown as Worker,
+      (n) => ({ message: { n }, transfer: [] }),
+    );
+    const seen: { fraction: number | null; label: string }[] = [];
+    const promise = rpc(1, undefined, (p) => seen.push(p));
+    const worker = FakeWorker.instances[0];
+    const id = worker.posted[0].message.id as number;
+    worker.reply({ id, progress: { fraction: 0.5, label: 'Half' } } as unknown as Reply);
+    worker.reply({ id, progress: { fraction: null, label: 'Busy' } } as unknown as Reply);
+    expect(seen).toEqual([
+      { fraction: 0.5, label: 'Half' },
+      { fraction: null, label: 'Busy' },
+    ]);
+    worker.reply({ id, ok: true, result: 7 });
+    await expect(promise).resolves.toMatchObject({ ok: true, result: 7 });
+  });
+
   test('a worker error is thrown, and WORKER_UNAVAILABLE makes the next call return null', async () => {
     installWorker(FakeWorker);
     const run = createJobRunner<string>(() => new FakeWorker() as unknown as Worker);

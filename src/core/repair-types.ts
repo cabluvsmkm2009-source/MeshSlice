@@ -9,6 +9,8 @@ export interface RepairInfo {
   selfIntersections: number;
   /** Set when the surface had to be built again: details smaller than this many mm are lost. */
   rebuiltDetail?: number;
+  /** Number of touching shells that were joined into one clean surface. */
+  joinedShells?: number;
   /** Check of the mesh, when nothing had to be changed. */
   report?: MeshReport;
 }
@@ -18,6 +20,16 @@ export interface RepairResult {
   holesFilled: number;
   flippedTriangles: number;
   removedTriangles: number;
+}
+
+/** Options for a repair other than the standard path. */
+export interface RepairOptions {
+  /** Join corners closer than this many mm before the repair (0 = no welding). */
+  weld?: number;
+  /** Build a new surface from a grid instead of closing the mesh. */
+  rebuild?: boolean;
+  /** Close a copy for slicing even when the mesh check still finds faults. */
+  forSlice?: boolean;
 }
 
 export interface MeshReport {

@@ -2,6 +2,7 @@ import Module from 'manifold-3d';
 import { setKernel } from '../core/kernel';
 import { manifoldFromTriangles } from '../core/stl';
 import { slice, type SliceStats } from '../core/slicer';
+import type { WorkerProgress } from './worker-rpc';
 import type { HeightRange, ObjectSettings, PrintSettings } from '../core/types';
 import type { PaintTriangles, SupportPaintGroup } from '../core/paint';
 
@@ -33,10 +34,11 @@ interface SliceRequest {
 
 interface SliceReply {
   id: number;
-  ok: boolean;
+  ok?: boolean;
   gcode?: string;
   stats?: SliceStats;
   error?: string;
+  progress?: WorkerProgress;
 }
 
 let ready: Promise<void> | null = null;
@@ -54,6 +56,8 @@ self.onmessage = async (e: MessageEvent<SliceRequest>) => {
   try {
     if (!ready) ready = initKernel(req.wasmUrl);
     await ready;
+    let sent = -1;
+    const progress = (p: WorkerProgress) => reply({ progress: p });
     const objects = req.objects.map((o) => {
       const manifold = manifoldFromTriangles(o.positions, o.indices);
       if (!manifold) throw new Error(`Object "${o.name}" is not a closed solid.`);
@@ -78,7 +82,12 @@ self.onmessage = async (e: MessageEvent<SliceRequest>) => {
       if (!manifold) throw new Error('A support blocker is not a closed solid.');
       return manifold;
     });
-    const res = slice(objects, req.settings, blockers);
+    // Layer messages are small, but a thin layer height makes many of them: skip near copies.
+    const res = slice(objects, req.settings, blockers, (fraction, label) => {
+      if (fraction < 1 && fraction - sent < 0.01) return;
+      sent = fraction;
+      progress({ fraction, label });
+    });
     reply({ ok: true, gcode: res.gcode, stats: res.stats });
   } catch (err) {
     reply({ ok: false, error: err instanceof Error ? err.message : String(err) });

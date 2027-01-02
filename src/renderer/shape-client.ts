@@ -1,6 +1,8 @@
+import type { Manifold } from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
-import type { ShapeOpKind } from '../core/shapeOps';
-import { createWorkerRpc, type WorkerReply } from './worker-rpc';
+import { applyShapeOp, type HollowOptions, type ShapeOpKind } from '../core/shapeOps';
+import { manifoldFromTriangles, manifoldPositions } from '../core/stl';
+import { createWorkerRpc, WORKER_UNAVAILABLE, type WorkerReply } from './worker-rpc';
 
 interface ShapeReply extends WorkerReply {
   positions?: Float32Array;
@@ -36,4 +38,36 @@ export async function shapeOpInWorker(
   if (!m) return null;
   if (m.ok && m.positions && m.indices) return { positions: m.positions, indices: m.indices };
   throw new Error(m.error ?? 'The shape operation failed.');
+}
+
+/** Run a shape operation on a world solid, off the main thread when possible, and keep the old base height. */
+export async function shapeOpWorld(kind: ShapeOpKind, world: Manifold, amount: number, drain?: HollowOptions): Promise<Manifold> {
+  let result: Manifold | null = null;
+  try {
+    const { positions, indices } = manifoldPositions(world);
+    const res = await shapeOpInWorker(
+      kind,
+      amount,
+      positions,
+      indices,
+      drain ? { diameter: drain.drainDiameter ?? 0, count: drain.drainCount } : undefined,
+    );
+    if (res) {
+      result = manifoldFromTriangles(res.positions, res.indices);
+      if (!result) throw new Error('The result is not a closed solid.');
+    }
+  } catch (err) {
+    if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
+  }
+  if (!result) result = applyShapeOp(kind, world, amount, drain);
+  if (result.isEmpty()) throw new Error('The result is empty. Use a smaller size or wall.');
+  // Expanding shapes such as thicken grow below the old bottom: keep the model at its old base height.
+  const baseZ = world.boundingBox().min[2];
+  const grown = result.boundingBox();
+  if (Math.abs(grown.min[2] - baseZ) > 1e-9) {
+    const seated = result.translate([0, 0, baseZ - grown.min[2]]);
+    result.delete();
+    result = seated;
+  }
+  return result;
 }

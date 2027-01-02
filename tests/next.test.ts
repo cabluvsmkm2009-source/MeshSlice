@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import path from 'node:path';
 import Module from 'manifold-3d';
 import { setKernel, getKernel } from '../src/core/kernel';
-import { manifoldPositions, manifoldsToBinarySTL } from '../src/core/stl';
-import { analyzeMesh, meshIssues, solidFromTriangles } from '../src/core/repair';
+import { manifoldFromTriangles, manifoldPositions, manifoldsToBinarySTL } from '../src/core/stl';
+import { analyzeMesh, closeForSlice, meshIssues, repairTriangleSoup, repairTriangles, solidFromTriangles } from '../src/core/repair';
 import { checkPlate, type PlateSolid } from '../src/core/plate';
 import { slice } from '../src/core/slicer';
 import { deserializeProject, serializeProject, sanitizeSettings } from '../src/core/project';
@@ -25,6 +25,17 @@ function cube(size: [number, number, number], at: [number, number, number]) {
 }
 
 const S: PrintSettings = { ...DEFAULT_SETTINGS };
+const FAST: PrintSettings = {
+  ...S,
+  layerHeight: 1,
+  firstLayerHeight: 1,
+  adhesion: 'none',
+  support: false,
+  infillDensity: 0,
+  topLayers: 1,
+  bottomLayers: 1,
+  perimeters: 1,
+};
 const obj = (m: ReturnType<typeof cube>) => [{ id: 'a', name: 'part', manifold: m }];
 
 /** De-indexed triangle soup of a solid. */
@@ -38,6 +49,37 @@ function soupOf(m: ReturnType<typeof cube>): Float32Array {
     out[i * 3 + 2] = positions[v * 3 + 2];
   }
   return out;
+}
+
+/** Sphere with 25% of its faces missing, some flipped, as in a damaged mesh. */
+function damagedSphere(seed: number): Float32Array {
+  const src = soupOf(getKernel().Manifold.sphere(10, 24));
+  let state = seed * 31 + src.length / 9;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const out: number[] = [];
+  for (let o = 0; o < src.length; o += 9) {
+    if (rand() < 0.25) continue;
+    const t = [...src.slice(o, o + 9)];
+    if (rand() < 0.05) out.push(...t.slice(3, 6), ...t.slice(0, 3), ...t.slice(6));
+    else if (rand() < 0.01) out.push(t[3], t[4], t[5], t[0], t[1], t[2], t[6], t[7], t[8]);
+    else out.push(...t);
+  }
+  return new Float32Array(out);
+}
+
+/** Small cylinder with 55% of its faces missing, some flipped: open, and strict repair refuses it. */
+function damagedCylinder(): Float32Array {
+  const src = soupOf(getKernel().Manifold.cylinder(2, 0.8, 0.8, 24));
+  let state = 2 * 31 + src.length / 9;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const out: number[] = [];
+  for (let o = 0; o < src.length; o += 9) {
+    if (rand() < 0.55) continue;
+    const t = [...src.slice(o, o + 9)];
+    if (rand() < 0.08) out.push(...t.slice(3, 6), ...t.slice(0, 3), ...t.slice(6));
+    else out.push(...t);
+  }
+  return new Float32Array(out);
 }
 
 /** Extruding moves of one feature type, with their end point and Z. */
@@ -130,7 +172,7 @@ describe('mesh repair on import', () => {
     const issue = meshIssues('Holed', holed).join(' ');
     expect(issue).toContain('Holed is not watertight');
     expect(issue).toContain('1 hole');
-    expect(issue).toContain('Repair');
+    expect(issue).toContain('Use Repair mesh to fix the mesh before slicing.');
 
     const bad = soup.slice();
     for (let k = 0; k < 3; k++) {
@@ -283,6 +325,163 @@ describe('mesh repair on import', () => {
     expect(res!.removedTriangles).toBeGreaterThan(0);
     expect(analyzeMesh(soupOf(res!.manifold)).ok).toBe(true);
   });
+
+  test('repair options weld cracks first or build a new surface', () => {
+    const folded = cube([10, 10, 10], [0, 0, 0]).warp((v) => {
+      if (v[0] > 4 && v[1] > 4) {
+        v[0] = -2;
+        v[1] = -2;
+      }
+    });
+    const soup = soupOf(folded);
+    const welded = repairTriangles(soup, { weld: 0.05 });
+    expect(welded).not.toBeNull();
+    expect(analyzeMesh(soupOf(welded!.manifold)).ok).toBe(true);
+    const rebuilt = repairTriangles(soup, { rebuild: true });
+    expect(rebuilt).not.toBeNull();
+    expect(rebuilt!.repaired).toBe(true);
+    expect(rebuilt!.rebuiltDetail).toBeGreaterThan(0);
+    expect(rebuilt!.manifold.volume()).toBeGreaterThan(0);
+    expect(analyzeMesh(soupOf(rebuilt!.manifold)).ok).toBe(true);
+    // A regular model comes back clean from a rebuild.
+    const cleanBuild = repairTriangles(soupOf(cube([10, 10, 10], [0, 0, 0])), { rebuild: true });
+    expect(cleanBuild).not.toBeNull();
+    expect(cleanBuild!.rebuiltDetail).toBeGreaterThan(0);
+    expect(cleanBuild!.manifold.volume()).toBeGreaterThan(990);
+    expect(cleanBuild!.manifold.volume()).toBeLessThan(1010);
+    expect(analyzeMesh(soupOf(cleanBuild!.manifold)).ok).toBe(true);
+    // Without options it is the standard repair path.
+    const plain = repairTriangles(soup);
+    expect(plain).not.toBeNull();
+    expect(analyzeMesh(soupOf(plain!.manifold)).ok).toBe(true);
+  });
+
+  test('a folded mesh the geometry engine accepts slices though the mesh check finds problems', () => {
+    const folded = cube([10, 10, 10], [0, 0, 0]).warp((v) => {
+      if (v[0] > 4 && v[1] > 4) {
+        v[0] = -2;
+        v[1] = -2;
+      }
+    });
+    const soup = soupOf(folded);
+    expect(analyzeMesh(soup).ok).toBe(false);
+    expect(manifoldFromTriangles(soup)).not.toBeNull();
+    const placed = folded.translate([110, 110, 5]);
+    const res = slice([{ id: 'a', name: 'folded', manifold: placed }], S);
+    expect(res.stats.extrudedMm).toBeGreaterThan(0);
+    expect(res.gcode).toContain(';TYPE:');
+  });
+
+  test('touching shells accepted by the engine slice, and Repair joins them into one clean solid', () => {
+    const a = soupOf(cube([10, 10, 10], [0, 0, 0]));
+    const b = soupOf(cube([10, 10, 10], [10, 0, 0]));
+    const soup = new Float32Array([...a, ...b]);
+    const report = analyzeMesh(soup);
+    expect(report.ok).toBe(false);
+    expect(report.nonManifoldEdges).toBeGreaterThan(0);
+    const engine = manifoldFromTriangles(soup);
+    expect(engine).not.toBeNull();
+    const placed = engine!.translate([110, 110, 5]);
+    const res = slice([{ id: 'a', name: 'touching', manifold: placed }], S);
+    expect(res.stats.extrudedMm).toBeGreaterThan(0);
+    expect(res.gcode).toContain(';TYPE:');
+    // Repair checks its result: it joins the touching pieces instead of returning the unclean solid.
+    const fixed = solidFromTriangles(soup);
+    expect(fixed).not.toBeNull();
+    expect(fixed!.repaired).toBe(true);
+    expect(fixed!.joinedShells).toBe(2);
+    expect(fixed!.manifold.volume()).toBeCloseTo(2000, 1);
+    const clean = analyzeMesh(soupOf(fixed!.manifold));
+    expect(clean.ok).toBe(true);
+    expect(clean.shells).toBe(1);
+    expect(meshIssues('Touching', soupOf(fixed!.manifold))).toEqual([]);
+  });
+
+  test('Repair retries until the rebuilt surface passes the check', () => {
+    const a = soupOf(cube([10, 10, 10], [0, 0, 0]));
+    const b = soupOf(cube([10, 10, 10], [10, 10, 0]));
+    const soup = new Float32Array([...a, ...b]);
+    expect(analyzeMesh(soup).nonManifoldEdges).toBeGreaterThan(0);
+    const fixed = solidFromTriangles(soup);
+    expect(fixed).not.toBeNull();
+    expect(fixed!.rebuiltDetail).toBeGreaterThan(0);
+    expect(fixed!.manifold.volume()).toBeGreaterThan(1900);
+    expect(analyzeMesh(soupOf(fixed!.manifold)).ok).toBe(true);
+  });
+
+  test('a damaged sphere is repaired into a clean solid that slices', () => {
+    const soup = damagedSphere(3);
+    const broken = analyzeMesh(soup);
+    expect(broken.ok).toBe(false);
+    expect(broken.holes).toBeGreaterThan(0);
+    const fixed = solidFromTriangles(soup);
+    expect(fixed).not.toBeNull();
+    expect(fixed!.repaired).toBe(true);
+    const clean = analyzeMesh(soupOf(fixed!.manifold));
+    expect(clean.ok).toBe(true);
+    expect(clean.watertight).toBe(true);
+    expect(meshIssues('Sphere', soupOf(fixed!.manifold))).toEqual([]);
+    const placed = fixed!.manifold.translate([110, 110, 10]);
+    const res = slice([{ id: 'a', name: 'sphere', manifold: placed }], FAST);
+    expect(res.stats.extrudedMm).toBeGreaterThan(0);
+    expect(res.gcode).toContain(';TYPE:');
+  });
+
+  test('the imperfect repaired sphere the geometry engine accepts slices without a block', () => {
+    const soup = damagedSphere(3);
+    const closed = repairTriangleSoup(soup);
+    expect(closed).not.toBeNull();
+    const engine = manifoldFromTriangles(closed!.positions);
+    expect(engine).not.toBeNull();
+    // The old repair stopped at this closed solid: one non-manifold edge and two self-intersections.
+    const report = analyzeMesh(soupOf(engine!));
+    expect(report.ok).toBe(false);
+    expect(report.watertight).toBe(false);
+    expect(report.nonManifoldEdges).toBe(1);
+    expect(report.selfIntersections).toBe(2);
+    const placed = engine!.translate([110, 110, 10]);
+    const res = slice([{ id: 'a', name: 'sphere', manifold: placed }], FAST);
+    expect(res.stats.extrudedMm).toBeGreaterThan(0);
+    expect(res.gcode).toContain(';TYPE:');
+  });
+
+  test('an open model that strict repair refuses closes a copy for slicing', () => {
+    const soup = damagedCylinder();
+    const report = analyzeMesh(soup);
+    expect(report.ok).toBe(false);
+    expect(report.holes).toBeGreaterThan(0);
+    expect(solidFromTriangles(soup)).toBeNull();
+    const copy = closeForSlice(soup);
+    expect(copy).not.toBeNull();
+    const closed = analyzeMesh(soupOf(copy!.manifold));
+    expect(closed.ok).toBe(false);
+    expect(closed.selfIntersections).toBeGreaterThan(0);
+    const placed = copy!.manifold.translate([110, 110, 10]);
+    const res = slice([{ id: 'a', name: 'open cylinder', manifold: placed }], {
+      ...S,
+      lineWidth: 0.1,
+      layerHeight: 0.1,
+      firstLayerHeight: 0.1,
+    });
+    expect(res.stats.extrudedMm).toBeGreaterThan(0);
+    expect(res.gcode).toContain(';TYPE:');
+    // A flat sheet cannot become a closed solid.
+    const sheet = new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]);
+    expect(closeForSlice(sheet)).toBeNull();
+  });
+});
+
+test('slice reports progress from start to finish', () => {
+  const box = cube([10, 10, 10], [110, 110, 10]);
+  const seen: [number, string][] = [];
+  const res = slice([{ id: 'a', name: 'box', manifold: box }], S, [], (fraction, label) => seen.push([fraction, label]));
+  expect(res.gcode.length).toBeGreaterThan(0);
+  expect(seen.length).toBeGreaterThan(2);
+  expect(seen[0][0]).toBe(0);
+  expect(seen.at(-1)?.[0]).toBe(1);
+  expect(seen.some(([, label]) => label.startsWith('Slicing layer'))).toBe(true);
+  const fractions = seen.map(([f]) => f);
+  expect(fractions.every((f, i) => i === 0 || f >= fractions[i - 1])).toBe(true);
 });
 
 describe('support on top of the model', () => {
@@ -355,9 +554,9 @@ describe('plate fit check', () => {
     expect(issues[0].text).toContain('Box');
   });
 
-  test('an object that is too tall is reported', () => {
+  test('an object that is too tall is reported as too big, not off the bed', () => {
     const issues = check([solid('Tall', [10, 10, 0], [30, 30, 260])]);
-    expect(issues.some((i) => i.kind === 'off-bed' && i.text.includes('Tall'))).toBe(true);
+    expect(issues.some((i) => i.kind === 'too-big' && i.text.includes('Tall') && i.text.includes('Scale it down'))).toBe(true);
   });
 
   test('two overlapping objects are reported', () => {

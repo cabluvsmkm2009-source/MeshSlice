@@ -3,17 +3,17 @@ import { orcaLayerProfile, planLayers, slice, type SliceStats } from '../core/sl
 import { extraLabel } from '../core/orcaExtra';
 import { readOrcaBase } from '../core/orcaCatalog';
 import { manifoldPositions } from '../core/stl';
-import { checkPlate, filamentColors } from '../core/plate';
-import { meshIssueText } from '../core/repair';
+import { checkPlate, filamentColors, OFF_BED_HINT, OVERLAP_HINT } from '../core/plate';
 import type { ParsedGcode } from '../core/parseGcode';
 import { resinJobFileName, sliceResin, type ResinManifest, type ResinStats } from '../core/resin';
-import type { PrintSettings } from '../core/types';
+import type { PrintSettings, SliceEngine } from '../core/types';
 import type { ExternalSliceRequest, ExternalSliceResponse } from '../shared/api';
 import { readGcode } from './gcode-client';
 import { meshReports, thinWalls } from './mesh-client';
+import { meshProblemParts } from '../core/repair';
 import { sliceInWorker, WORKER_UNAVAILABLE } from './slice-client';
 import { worldFuzzyPaint, worldManifold, worldPaint, worldSeamPaint, worldSupportPaint } from './scene';
-import type { SceneObject } from './store-types';
+import type { NoticeFix, NoticeFixKind, SceneObject } from './store-types';
 
 export interface ResinJob {
   fileName: string;
@@ -33,6 +33,14 @@ export interface PlateGcode {
   /** Everything the user should know, the warnings included. */
   notes: string[];
 }
+
+/** How far a slice has got: fraction 0 to 1 (null when it cannot be measured) and what it does now. */
+export interface SliceProgressInfo {
+  fraction: number | null;
+  label: string;
+}
+
+export type SliceProgressHandler = (progress: SliceProgressInfo) => void;
 
 /** The visible models and support blockers of a plate as solids in plate coordinates. */
 export function plateSolids(objects: SceneObject[]) {
@@ -98,12 +106,28 @@ function runSlicer(req: ExternalSliceRequest, signal?: AbortSignal): Promise<Ext
  * G-code for one plate, read back for the preview. Throws with a message for the user when it fails, and with the
  * reason of the signal when that is aborted.
  */
-export async function slicePlate(plate: SceneObject[], settings: PrintSettings, signal?: AbortSignal): Promise<PlateGcode> {
+export async function slicePlate(
+  plate: SceneObject[],
+  settings: PrintSettings,
+  signal?: AbortSignal,
+  onProgress?: SliceProgressHandler,
+): Promise<PlateGcode> {
   signal?.throwIfAborted();
-  const { modelObjects, objs, blockers } = plateSolids(plate);
+  const { objs, blockers } = plateSolids(plate);
   const printable = printableSolids(objs, settings);
-  // This check runs next to the slicer. A mesh that it cannot read has its own message.
+  onProgress?.({ fraction: 0, label: 'Preparing the plate…' });
+  // These checks run next to the slicer. A mesh that it cannot read has its own message.
   const thin = thinWalls(objs, settings).catch(() => []);
+  // Mesh faults do not stop the slice, but Preview shows them as warnings.
+  const meshWarnings = meshReports(printable.map((o) => o.manifold))
+    .then((reports) =>
+      reports.flatMap((report, i) => {
+        if (report.ok) return [];
+        const parts = meshProblemParts(report);
+        return parts.length ? [`${printable[i].name} has mesh problems (${parts.join(', ')}). Sliced anyway.`] : [];
+      }),
+    )
+    .catch(() => []);
   let gcode: string;
   let stats: SliceStats | null = null;
   let source = 'Built-in';
@@ -135,24 +159,24 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings, 
       blockers: blockers.map((b) => manifoldPositions(b)),
       settings,
     };
+    // Slicing is most of the work: leave room for the steps before and after it.
+    const layerProgress = (p: { fraction: number | null; label: string }) =>
+      onProgress?.(p.fraction === null ? p : { fraction: 0.02 + 0.83 * p.fraction, label: p.label });
     let res: { gcode: string; stats: SliceStats } | null = null;
     try {
-      res = await sliceInWorker(job, signal);
+      res = await sliceInWorker(job, signal, layerProgress);
     } catch (err) {
       if (!(err instanceof Error && err.message === WORKER_UNAVAILABLE)) throw err;
     }
     if (!res) {
-      const direct = slice(objs, settings, blockers);
+      const direct = slice(objs, settings, blockers, (fraction, label) => layerProgress({ fraction, label }));
       res = { gcode: direct.gcode, stats: direct.stats };
     }
     gcode = res.gcode;
     stats = res.stats;
   } else {
-    // The built-in engine checks watertight in slice() inside the worker. External
-    // engines need the check here.
-    const reports = await untilAborted(meshReports(modelObjects.map((o) => o.manifold)), signal);
-    const meshErrors = modelObjects.flatMap((o, i) => meshIssueText(o.name, reports[i]));
-    if (meshErrors.length) throw new Error(meshErrors.join(' '));
+    // External engines receive the model as STL, not as a solid. The geometry engine already accepted
+    // the solid, so it is not blocked here. Report any error the external slicer returns as it comes.
     // Objects stay in plate coordinates (0..bed). The external profiles set a
     // bed that starts at 0,0, and the slicers are told not to rearrange them.
     const orcaLayers = settings.adaptiveLayers || (settings.variableLayerHeight && settings.layerHeightBands.length > 0);
@@ -191,6 +215,8 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings, 
       supportPaint: o.supportPaint,
       ...(settings.engine === 'orca' ? orcaExtras(o) : {}),
     }));
+    // An external program gives no layer progress: show the stage without a share.
+    onProgress?.({ fraction: null, label: `Slicing with ${settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer'}…` });
     const resp = await runSlicer(
       {
         engine: settings.engine,
@@ -212,10 +238,13 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings, 
     origin = resp.origin ?? [0, 0];
     source = settings.engine === 'orca' ? 'OrcaSlicer' : 'PrusaSlicer';
   }
+  onProgress?.({ fraction: 0.86, label: 'Reading the G-code…' });
   const read = await untilAborted(readGcode({ kind: 'finish', gcode, settings, origin }), signal);
   const parsed = read.preview;
   gcode = read.gcode ?? gcode;
   stats ??= read.stats;
+  onProgress?.({ fraction: 0.97, label: 'Finishing the slice…' });
+  warnings.push(...(await untilAborted(meshWarnings, signal)));
   const notes: string[] = [...warnings];
   const plateColorSet = new Set<string>();
   const bedCorner = readOrcaBase(settings.orcaBase)?.origin ?? [0, 0];
@@ -277,6 +306,7 @@ export async function slicePlate(plate: SceneObject[], settings: PrintSettings, 
   }
   // Thin-wall warning: never blocks the slice.
   notes.push(...(await untilAborted(thin, signal)));
+  onProgress?.({ fraction: 1, label: 'Slice ready.' });
   return { gcode, preview: parsed, stats, source, warnings, notes };
 }
 
@@ -288,5 +318,17 @@ export async function sliceErrorText(err: unknown, plate: SceneObject[], setting
     plate.filter((o) => o.visible && !o.blocker).map((o) => ({ name: o.name, manifold: worldManifold(o) })),
     settings,
   );
-  return thin.length ? `${thin.join(' ')} The slicer made no lines for this model: its walls are thinner than the line width.` : message;
+  return thin.length ? `${thin.join(' ')} ${THIN_WALL_HINT}` : message;
+}
+
+/** End of the slice-stop message when the models have only walls thinner than the line width. The UI looks for this text to offer a fix button. */
+const THIN_WALL_HINT = 'The slicer made no lines for this model: its walls are thinner than the line width.';
+
+/** One-click fix for a failed slice, when its message names a problem this app can repair. */
+export function sliceFixFor(message: string, engine?: SliceEngine): NoticeFix | undefined {
+  const make = (kind: NoticeFixKind, label: string): NoticeFix => ({ kind, label, slice: true, ...(engine ? { engine } : {}) });
+  if (message.includes(OFF_BED_HINT)) return make('place-on-bed', 'Move onto bed and slice');
+  if (message.includes(OVERLAP_HINT)) return make('arrange', 'Arrange and slice');
+  if (message.includes(THIN_WALL_HINT)) return make('thicken', 'Thicken and slice');
+  return undefined;
 }

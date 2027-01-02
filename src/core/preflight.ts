@@ -7,7 +7,7 @@ import { analyzeMesh, meshProblemParts } from './repair-analysis';
 import type { Vec3 } from './types';
 
 export type PreflightKind = 'thin-wall' | 'overhang' | 'sharp-edge' | 'self-intersection' | 'mesh' | 'shells';
-export type PreflightFix = 'repair' | 'supports' | 'orient' | 'gap-fill' | 'brim';
+export type PreflightFix = 'repair' | 'supports' | 'orient' | 'gap-fill' | 'brim' | 'thicken';
 
 export interface PreflightIssue {
   kind: PreflightKind;
@@ -318,7 +318,7 @@ function meshChecks(pos: Float32Array, objectId?: string, objectName?: string): 
       kind: 'mesh',
       label: 'Mesh problems',
       count: countIssues,
-      message: `${parts.join(', ') || 'The mesh is not closed and clean'}. Run Repair before you slice.`,
+      message: `${parts.join(', ') || 'The mesh is not closed and clean'}. Run Repair mesh to fix it.`,
       ...base,
     });
   }
@@ -351,6 +351,10 @@ export function preflightMesh(pos: Float32Array, settings: PreflightSettings, ob
     } else if (settings.adhesion !== 'brim' || settings.brimWidth < 5) {
       thin.fix = 'brim';
       thin.fixLabel = 'Add brim';
+    } else {
+      // Gap fill and a brim are already on. The remaining fix is thicker walls.
+      thin.fix = 'thicken';
+      thin.fixLabel = 'Thicken walls';
     }
     issues.push(thin);
   }

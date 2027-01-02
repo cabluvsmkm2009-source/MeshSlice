@@ -65,7 +65,7 @@ function triangleDistance2(t: Float64Array, px: number, py: number, pz: number):
 }
 
 /** Build a new closed solid from any triangles. Null when they enclose nothing, for example a single sheet. */
-export function rebuildSolid(positions: Float32Array): RebuildResult | null {
+export function rebuildSolid(positions: Float32Array, shift = 0): RebuildResult | null {
   const count = Math.floor(positions.length / 9);
   if (count < 4) return null;
   const min = [Infinity, Infinity, Infinity];
@@ -84,7 +84,8 @@ export function rebuildSolid(positions: Float32Array): RebuildResult | null {
   const n = places(cell);
   const step = [1, n[0], n[0] * n[1]];
   // A small odd shift keeps the rays off the edges and corners of models with round sizes.
-  const origin = min.map((v, k) => v - (PAD - 0.0137 * (k + 1)) * cell);
+  // Another shift retries the same grid when the first surface pinches at a grid edge.
+  const origin = min.map((v, k) => v - (PAD - ((0.0137 * (k + 1) + 0.29 * shift) % 0.97)) * cell);
 
   // 1. Send rays along each axis. Each ray votes inside or outside for its places; a ray that hits a hole
   // leaves an odd number of crossings and does not vote.

@@ -2,10 +2,10 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import type { Vec3 } from '../core/types';
 import { chooseOrientation } from '../core/preflight';
-import { cleanRotation, reflectFeature, replayFeatures, uniformScale } from './store-helpers';
+import { cleanRotation, layOutObjects, reflectFeature, replayFeatures, uniformScale } from './store-helpers';
 import { worldManifold, worldTrianglePositions } from './scene';
 import type { AppState, SceneObject } from './store-types';
-import { staleSlice, moveFeatureOrigin } from './store-helpers';
+import { staleSlice } from './store-helpers';
 import type { StoreApi } from './store-core';
 
 export function createModelActions(
@@ -139,51 +139,11 @@ export function createModelActions(
     autoArrange: () => {
       const st = get();
       if (st.objects.length === 0) return;
-      const margin = 8;
-      const gap = 8;
-      const bedX = st.settings.bedX;
-      const bedY = st.settings.bedY;
-      let cursorX = margin;
-      let cursorY = margin;
-      let rowDepth = 0;
-      let overflow = false;
-      const hostDelta = new Map<string, Vec3>();
-      const laid = st.objects.map((o) => {
-        // Negative and modifier parts stay with their host; they do not take a layout slot.
-        if (o.negative || o.modifier) return o;
-        const world = worldManifold(o);
-        const bb = world.boundingBox();
-        const w = bb.max[0] - bb.min[0];
-        const d = bb.max[1] - bb.min[1];
-        if (cursorX + w > bedX - margin + 1e-6 && cursorX > margin) {
-          cursorX = margin;
-          cursorY += rowDepth + gap;
-          rowDepth = 0;
-        }
-        if (cursorX + w > bedX - margin + 1e-6 || cursorY + d > bedY - margin + 1e-6) {
-          overflow = true;
-        }
-        const dx = cursorX - bb.min[0];
-        const dy = cursorY - bb.min[1];
-        const dz = -bb.min[2];
-        cursorX += w + gap;
-        rowDepth = Math.max(rowDepth, d);
-        hostDelta.set(o.id, [dx, dy, dz]);
-        return {
-          ...moveFeatureOrigin(o, dx, dy, dz),
-          position: [o.position[0] + dx, o.position[1] + dy, o.position[2] + dz] as Vec3,
-        };
-      });
-      const next = laid.map((o) => {
-        if (!o.negative && !o.modifier) return o;
-        const d = o.hostId ? hostDelta.get(o.hostId) : undefined;
-        if (!d) return o;
-        return { ...o, position: [o.position[0] + d[0], o.position[1] + d[1], o.position[2] + d[2]] as Vec3 };
-      });
+      const { objects, overflow } = layOutObjects(st.objects, st.settings);
       set({
         ...hist(st),
         ...staleSlice(st),
-        objects: next,
+        objects,
         notice: overflow ? { kind: 'error', text: 'Not all objects fit on the plate. Move them by hand or remove some.' } : null,
       });
     },

@@ -63,6 +63,8 @@ export interface ViewportState {
   preflightMarkers: PreflightMarker[];
   /** Colored analysis map shown over the models, or null. */
   preflightMap: PreflightMap | null;
+  /** Height of the Checks layer view in mm: the models are cut above it, or null to show the whole models. */
+  checkLayerZ: number | null;
   sketchPoints: [number, number][];
   paintColor: string;
   /** Support mode of the paint tool: null = color paint. */

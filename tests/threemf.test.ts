@@ -5,12 +5,13 @@ import path from 'node:path';
 import Module from 'manifold-3d';
 import { buildPlate3mf } from '../electron/three-mf';
 import { buildZip } from '../electron/zip';
-import { setKernel } from '../src/core/kernel';
+import { trianglesOfManifold } from '../src/core/direct';
+import { getKernel, setKernel } from '../src/core/kernel';
 import { deserializeProject, serializeProject } from '../src/core/project';
 import { trianglesToBinarySTL } from '../src/core/stl';
 import { decodePaintState, parse3mf } from '../src/core/threemf';
 import { DEFAULT_SETTINGS } from '../src/core/types';
-import { useStore } from '../src/renderer/store';
+import { useStore, worldManifold } from '../src/renderer/store';
 
 beforeAll(async () => {
   const wasm = await Module({
@@ -101,6 +102,44 @@ function plain3mf(unit = 'millimeter'): Uint8Array {
   <item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 100 0"/>
  </build>
 </model>`;
+  return zipOf({ '3D/3dmodel.model': model });
+}
+
+/** Small cylinder with 55% of its faces missing, some flipped: open, and strict repair refuses it. */
+function damagedCylinder(): Float32Array {
+  const src = trianglesOfManifold(getKernel().Manifold.cylinder(2, 0.8, 0.8, 24));
+  let state = 2 * 31 + src.length / 9;
+  const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const out: number[] = [];
+  for (let o = 0; o < src.length; o += 9) {
+    if (rand() < 0.55) continue;
+    const t = [...src.slice(o, o + 9)];
+    if (rand() < 0.08) out.push(...t.slice(3, 6), ...t.slice(0, 3), ...t.slice(6));
+    else out.push(...t);
+  }
+  return new Float32Array(out);
+}
+
+/** A plain 3MF model that holds one open triangle soup in one object. */
+function open3mf(name: string, soup: Float32Array): Uint8Array {
+  const verts: string[] = [];
+  const tris: string[] = [];
+  for (let i = 0; i + 8 < soup.length; i += 9) {
+    const base = verts.length;
+    for (let k = 0; k < 9; k += 3) {
+      verts.push(`<vertex x="${soup[i + k]}" y="${soup[i + k + 1]}" z="${soup[i + k + 2]}"/>`);
+    }
+    tris.push(`<triangle v1="${base}" v2="${base + 1}" v3="${base + 2}"/>`);
+  }
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" ${CORE_NS}><resources><object id="1" name="${name}" type="model"><mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>`;
+  return zipOf({ '3D/3dmodel.model': model });
+}
+
+/** A 3MF project with one closed box and one flat triangle that cannot become a closed solid. */
+function mixedProject3mf(): Uint8Array {
+  const flat =
+    '<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>';
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" ${CORE_NS}><resources><object id="1" name="Good" type="model">${meshXml(boxData())}</object><object id="2" name="Flat" type="model">${flat}</object></resources><build><item objectid="1"/><item objectid="2"/></build></model>`;
   return zipOf({ '3D/3dmodel.model': model });
 }
 
@@ -620,6 +659,75 @@ describe('store 3MF import', () => {
     expect(s().dirty).toBe(true);
     expect(s().notice?.kind).toBe('info');
     expect(s().notice?.text).toContain('paint color');
+  });
+
+  test('Slice anyway places two open 3MF files apart and slices them', async () => {
+    const s = () => useStore.getState();
+    s().setSettings({ engine: 'builtin', lineWidth: 0.1, layerHeight: 0.1, firstLayerHeight: 0.1 });
+    const a = open3mf('Open A', damagedCylinder());
+    const b = open3mf('Open B', damagedCylinder());
+    await s().importFiles([
+      { name: 'open-a.3mf', ext: '3mf', data: a },
+      { name: 'open-b.3mf', ext: '3mf', data: b },
+    ]);
+    expect(s().objects.length).toBe(0);
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.fix?.kind).toBe('slice-anyway');
+    expect(s().notice?.fix?.files?.length).toBe(2);
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(2);
+    expect(s().gcode).not.toBeNull();
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.text ?? '').not.toContain('overlap');
+    const boxes = s().objects.map((o) => worldManifold(o).boundingBox());
+    const overlap =
+      boxes[0].min[0] < boxes[1].max[0] - 1e-6 &&
+      boxes[0].max[0] > boxes[1].min[0] + 1e-6 &&
+      boxes[0].min[1] < boxes[1].max[1] - 1e-6 &&
+      boxes[0].max[1] > boxes[1].min[1] + 1e-6;
+    expect(overlap).toBe(false);
+  });
+
+  test('Slice anyway keeps a mixed STL and 3MF batch apart and slices both', async () => {
+    const s = () => useStore.getState();
+    s().setSettings({ engine: 'builtin', lineWidth: 0.1, layerHeight: 0.1, firstLayerHeight: 0.1 });
+    const stl = trianglesToBinarySTL(damagedCylinder());
+    const mf = open3mf('Open MF', damagedCylinder());
+    await s().importFiles([
+      { name: 'open.stl', ext: 'stl', data: stl },
+      { name: 'open.3mf', ext: '3mf', data: mf },
+    ]);
+    expect(s().objects.length).toBe(0);
+    expect(s().notice?.fix?.files?.length).toBe(2);
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(2);
+    expect(s().gcode).not.toBeNull();
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.text ?? '').not.toContain('overlap');
+    const boxes = s().objects.map((o) => worldManifold(o).boundingBox());
+    const overlap =
+      boxes[0].min[0] < boxes[1].max[0] - 1e-6 &&
+      boxes[0].max[0] > boxes[1].min[0] + 1e-6 &&
+      boxes[0].min[1] < boxes[1].max[1] - 1e-6 &&
+      boxes[0].max[1] > boxes[1].min[1] + 1e-6;
+    expect(overlap).toBe(false);
+  });
+
+  test('Slice anyway on a 3MF project slices the objects that close and warns about the rest', async () => {
+    const s = () => useStore.getState();
+    s().setSettings({ engine: 'builtin', lineWidth: 0.1, layerHeight: 0.1, firstLayerHeight: 0.1 });
+    await s().import3mfProject({ name: 'mixed.3mf', data: mixedProject3mf() });
+    expect(s().objects.length).toBe(1);
+    expect(s().notice?.kind).toBe('error');
+    expect(s().notice?.fix?.kind).toBe('slice-anyway');
+    expect(s().notice?.fix?.replaceProject).toBe(true);
+    await s().applyNoticeFix();
+    expect(s().objects.length).toBe(1);
+    expect(s().objects[0].name).toBe('Good');
+    expect(s().gcode).not.toBeNull();
+    expect(s().sliceStats?.extrudedMm ?? 0).toBeGreaterThan(0);
+    expect(s().notice?.kind).toBe('warning');
+    expect(s().notice?.text).toContain('Flat');
   });
 
   test('an inside-out mesh is repaired and keeps its paint', async () => {

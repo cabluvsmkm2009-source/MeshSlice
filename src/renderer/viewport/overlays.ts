@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { PreflightMap } from '../../core/preflight';
 import type { ViewportState } from './types';
 import { disposeChildren } from './dispose';
+import { CUT_EPSILON } from './layerCaps';
 
 const mapIds = new WeakMap<PreflightMap, number>();
 let nextMapId = 1;
@@ -13,11 +14,21 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
   const measurePts = state.tool?.kind === 'measure' ? state.measurePoints : [];
   const sketchPts = state.tool?.kind === 'sketch' ? state.sketchPoints : [];
   const direct = state.tool?.kind === 'direct' ? state.directSelection : null;
-  const preflight = state.preflightMarkers;
+  // Layer view: hide the warning dots that sit above the cut height and clip the analysis map to it.
+  const layerZ = state.checkLayerZ;
+  const layerClip = layerZ === null ? null : [new THREE.Plane(new THREE.Vector3(0, 0, -1), layerZ + CUT_EPSILON)];
+  const preflight = layerZ === null ? state.preflightMarkers : state.preflightMarkers.filter((m) => m.point[2] <= layerZ + 1e-6);
   const map = state.preflightMap;
   if (map && !mapIds.has(map)) mapIds.set(map, nextMapId++);
   const mapId = map ? mapIds.get(map) : 0;
-  const key = JSON.stringify([measurePts, sketchPts, direct ? direct.token : 0, preflight, map ? [mapId, map.positions.length] : 0]);
+  const key = JSON.stringify([
+    measurePts,
+    sketchPts,
+    direct ? direct.token : 0,
+    preflight,
+    map ? [mapId, map.positions.length] : 0,
+    layerZ,
+  ]);
   if (key === group.userData.overlayKey) return;
   group.userData.overlayKey = key;
   disposeChildren(group);
@@ -36,6 +47,7 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
+      clippingPlanes: layerClip,
     });
     const mesh = new THREE.Mesh(g, mat);
     mesh.renderOrder = 15;
@@ -106,6 +118,7 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
         polygonOffset: true,
         polygonOffsetFactor: -4,
         polygonOffsetUnits: -4,
+        clippingPlanes: layerClip,
       });
       const sheet = new THREE.Mesh(g, mat);
       sheet.renderOrder = 3;
@@ -114,7 +127,7 @@ export function syncOverlays(group: THREE.Group, state: ViewportState): void {
     }
   } else if (direct?.kind === 'edge') {
     // Orange bars along the selected edge and its whole chain (a curved rim or bent edge).
-    const mat = new THREE.MeshBasicMaterial({ color: '#ffb020', depthTest: false });
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffb020', depthTest: false, clippingPlanes: layerClip });
     for (const edge of direct.edges ?? [direct.edge]) {
       const a = new THREE.Vector3(...edge.a);
       const b = new THREE.Vector3(...edge.b);

@@ -5,13 +5,15 @@ import { holeManifold } from '../core/cad';
 import { safeExportBaseName } from '../core/exporters';
 import type { ThreeMfObject } from '../core/threemf';
 import type { PrintSettings, Vec3 } from '../core/types';
-import { objectFromWorld } from './scene';
+import { objectFromWorld, worldManifold } from './scene';
 import { SIM_OFF, type AppState, type DirectFeature, type SceneObject } from './store-types';
 
 /** Clears toolpaths when the plate or the settings change, so old output cannot be shown or exported. */
 export function staleSlice(st: AppState): Partial<AppState> {
   const hasResin = !!st.resinJob;
-  if (!st.preview && !st.gcode && !st.sliceStats && !hasResin) return {};
+  // Any plate change can alter a model, so an older mesh check no longer describes it.
+  const clearRepair = st.repairStatus ? { repairStatus: null } : {};
+  if (!st.preview && !st.gcode && !st.sliceStats && !hasResin) return clearRepair;
   return {
     preview: null,
     previewLayer: 0,
@@ -22,6 +24,7 @@ export function staleSlice(st: AppState): Partial<AppState> {
     sliceSource: null,
     sliceWarnings: [],
     mode: st.mode === 'preview' ? 'model' : st.mode,
+    ...clearRepair,
   };
 }
 
@@ -59,6 +62,52 @@ export function pickExportModels(
   return { list: models, chosen: [] };
 }
 
+/** Place the printed objects of a plate in rows with a margin, starting at the near corner. Negative and modifier parts follow their host. */
+export function layOutObjects(
+  objects: SceneObject[],
+  settings: Pick<PrintSettings, 'bedX' | 'bedY'>,
+): { objects: SceneObject[]; overflow: boolean } {
+  const margin = 8;
+  const gap = 8;
+  const { bedX, bedY } = settings;
+  let cursorX = margin;
+  let cursorY = margin;
+  let rowDepth = 0;
+  let overflow = false;
+  const hostDelta = new Map<string, Vec3>();
+  const laid = objects.map((o) => {
+    // Negative and modifier parts stay with their host; they do not take a layout slot.
+    if (o.negative || o.modifier) return o;
+    const world = worldManifold(o);
+    const bb = world.boundingBox();
+    const w = bb.max[0] - bb.min[0];
+    const d = bb.max[1] - bb.min[1];
+    if (cursorX + w > bedX - margin + 1e-6 && cursorX > margin) {
+      cursorX = margin;
+      cursorY += rowDepth + gap;
+      rowDepth = 0;
+    }
+    if (cursorX + w > bedX - margin + 1e-6 || cursorY + d > bedY - margin + 1e-6) overflow = true;
+    const dx = cursorX - bb.min[0];
+    const dy = cursorY - bb.min[1];
+    const dz = -bb.min[2];
+    cursorX += w + gap;
+    rowDepth = Math.max(rowDepth, d);
+    hostDelta.set(o.id, [dx, dy, dz]);
+    return {
+      ...moveFeatureOrigin(o, dx, dy, dz),
+      position: [o.position[0] + dx, o.position[1] + dy, o.position[2] + dz] as Vec3,
+    };
+  });
+  const next = laid.map((o) => {
+    if (!o.negative && !o.modifier) return o;
+    const d = o.hostId ? hostDelta.get(o.hostId) : undefined;
+    if (!d) return o;
+    return { ...o, position: [o.position[0] + d[0], o.position[1] + d[1], o.position[2] + d[2]] as Vec3 };
+  });
+  return { objects: next, overflow };
+}
+
 /** Short text that says what mesh repair did. Empty when the mesh needed no repair. */
 export function repairSummary(solid: {
   repaired: boolean;
@@ -67,15 +116,38 @@ export function repairSummary(solid: {
   removedTriangles: number;
   selfIntersections?: number;
   rebuiltDetail?: number;
+  joinedShells?: number;
 }): string {
   if (!solid.repaired) return '';
   if (solid.rebuiltDetail) return `surface built again, details smaller than ${solid.rebuiltDetail.toFixed(1)} mm are lost`;
   const parts: string[] = [];
+  if ((solid.joinedShells ?? 0) > 1) parts.push(`${solid.joinedShells} touching pieces joined`);
   if ((solid.selfIntersections ?? 0) > 0) parts.push('self-intersections removed');
   if (solid.holesFilled > 0) parts.push(`${solid.holesFilled} hole${solid.holesFilled === 1 ? '' : 's'} filled`);
   if (solid.flippedTriangles > 0) parts.push('surface direction fixed');
   if (solid.removedTriangles > 0) parts.push(`${solid.removedTriangles} bad triangle${solid.removedTriangles === 1 ? '' : 's'} removed`);
   return parts.join(', ') || 'mesh repaired';
+}
+
+/** Lines for the Repair panel that say what a repair changed. Empty when nothing changed. */
+export function repairFixLines(solid: {
+  repaired: boolean;
+  holesFilled: number;
+  flippedTriangles: number;
+  removedTriangles: number;
+  selfIntersections?: number;
+  rebuiltDetail?: number;
+  joinedShells?: number;
+}): string[] {
+  if (solid.rebuiltDetail) return [`Surface built again — details below ${solid.rebuiltDetail.toFixed(1)} mm are lost`];
+  const lines: string[] = [];
+  if ((solid.joinedShells ?? 0) > 1) lines.push(`Touching pieces joined: ${solid.joinedShells}`);
+  if (solid.holesFilled > 0) lines.push(`Holes filled: ${solid.holesFilled}`);
+  if (solid.flippedTriangles > 0) lines.push(`Face directions fixed: ${solid.flippedTriangles}`);
+  if (solid.removedTriangles > 0) lines.push(`Bad triangles removed: ${solid.removedTriangles}`);
+  if ((solid.selfIntersections ?? 0) > 0) lines.push(`Self-intersections removed: ${solid.selfIntersections}`);
+  if (solid.repaired && lines.length === 0) lines.push('Mesh cleaned');
+  return lines;
 }
 
 /** Build a scene object from an imported 3MF object. Paint triangles move with the geometry. */

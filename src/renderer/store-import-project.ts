@@ -52,11 +52,13 @@ export function createAddActions(c: StoreApi): Pick<AppState, 'addShape' | 'impo
       }
     },
 
-    import3mfProject: (file, parsedInput) =>
+    import3mfProject: (file, parsedInput, opts) =>
       whileReading(c, async () => {
         try {
           const st = get();
-          const { file: data, solids } = parsedInput ? await solidsOf3mf(parsedInput) : await read3mf(file);
+          const forSlice = opts?.forSlice === true;
+          const { file: data, solids } =
+            parsedInput && !forSlice ? await solidsOf3mf(parsedInput) : await read3mf(file, forSlice ? { forSlice: true } : undefined);
           if (data.objects.length === 0) throw new Error('The 3MF file has no models.');
           const base: PrintSettings = { ...DEFAULT_SETTINGS, ...data.settings };
           const plateList = data.plates.length ? data.plates : [{ name: 'Plate 1' }];
@@ -68,7 +70,11 @@ export function createAddActions(c: StoreApi): Pick<AppState, 'addShape' | 'impo
           for (const [i, o] of data.objects.entries()) {
             const solid = solids[i];
             if (!solid) {
-              errors.push(`${o.name || 'Object'}: not a closed solid`);
+              errors.push(
+                forSlice
+                  ? `${o.name || 'Object'}: could not make a closed solid to slice (the mesh has holes that cannot be closed)`
+                  : `${o.name || 'Object'}: not a closed solid`,
+              );
               continue;
             }
             const obj = sceneObjectFrom3mf(o, solid, uid());
@@ -84,10 +90,25 @@ export function createAddActions(c: StoreApi): Pick<AppState, 'addShape' | 'impo
           }
           link3mfHosts(hostEntries);
           const total = byPlate.reduce((n, list) => n + list.length, 0);
-          if (total === 0) throw new Error(errors.length ? errors.join('; ') : 'The 3MF file has no models.');
+          const fix =
+            !forSlice && errors.length > 0
+              ? {
+                  kind: 'slice-anyway' as const,
+                  label: 'Slice anyway',
+                  slice: true,
+                  replaceProject: true,
+                  files: [{ name: file.name, ext: '3mf', data: file.data }],
+                }
+              : undefined;
+          if (total === 0 && errors.length > 0) {
+            set({ notice: { kind: 'error', text: `Could not open the 3MF file: ${errors.join('; ')}`, ...(fix ? { fix } : {}) } });
+            return;
+          }
+          if (total === 0) throw new Error('The 3MF file has no models.');
           // Ask only after the file proves usable, so a bad file never offers to throw work away.
           if (
             st.dirty &&
+            !forSlice &&
             !(await ask({
               title: 'Lose the unsaved changes?',
               text: 'The 3MF project takes the place of this one. The changes since the last save cannot be restored.',
@@ -118,7 +139,13 @@ export function createAddActions(c: StoreApi): Pick<AppState, 'addShape' | 'impo
           });
           clearRecoveryCopy();
           if (errors.length) {
-            set({ notice: { kind: 'error', text: `Some objects could not be imported: ${errors.join('; ')}` } });
+            set({
+              notice: {
+                kind: forSlice ? 'warning' : 'error',
+                text: `${forSlice ? 'Some objects could not be sliced' : 'Some objects could not be imported'}: ${errors.join('; ')}`,
+                ...(fix ? { fix } : {}),
+              },
+            });
           }
         } catch (err) {
           set({

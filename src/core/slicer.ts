@@ -217,14 +217,18 @@ function layerPaths(m: SliceModel, s: PrintSettings, lw: number, li: number, onl
   return buckets;
 }
 
+/** Reports how far a slice has got: fraction 0 to 1, and what it does now. */
+export type SliceProgress = (fraction: number, label: string) => void;
+
 /**
  * Slice solid objects into toolpaths and G-code.
  * All objects are in plate coordinates (origin at front-left plate corner, Z up).
  */
-export function slice(objects: SliceObject[], settings: PrintSettings, blockers: Manifold[] = []): SliceResult {
+export function slice(objects: SliceObject[], settings: PrintSettings, blockers: Manifold[] = [], onProgress?: SliceProgress): SliceResult {
   const s = settings;
   const lw = Math.max(0.08, s.lineWidth);
   const filamentArea = Math.PI * (Math.max(0.5, s.filamentDiameter) / 2) ** 2;
+  onProgress?.(0, 'Preparing the plate…');
   const model = prepareModel(objects, s, blockers);
   const { steps, seq, fallback } = planSteps(model, s);
 
@@ -233,7 +237,9 @@ export function slice(objects: SliceObject[], settings: PrintSettings, blockers:
   steps.forEach((step, i) => {
     const newObject = seq && i > 0 && steps[i - 1].oi !== step.oi;
     out.layer(layerPaths(model, s, lw, step.li, step.oi), step, i, seq, newObject);
+    onProgress?.((i + 1) / steps.length, `Slicing layer ${step.li + 1} of ${model.totalLayers}`);
   });
+  onProgress?.(1, 'Writing the G-code…');
   out.end();
   model.free();
 

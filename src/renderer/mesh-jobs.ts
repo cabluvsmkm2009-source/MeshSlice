@@ -5,7 +5,7 @@ import { lazySolid, lazySolidAt, type SolidMesh } from '../core/lazySolid';
 import { thinWallWarnings } from '../core/plate';
 import { checkPlateModels, type AnalysisMapKind, type PlateCheck, type PlateModel, type PreflightSettings } from '../core/preflight';
 import { deserializeProject, serializeProject, type LoadedProject, type ProjectExtra, type ProjectObjectInput } from '../core/project';
-import { analyzeMesh, solidFromTriangles, type MeshReport, type RepairInfo } from '../core/repair';
+import { analyzeMesh, repairTriangles, type MeshReport, type RepairInfo, type RepairOptions } from '../core/repair';
 import { parse3mf, type ThreeMfImport } from '../core/threemf';
 import type { PrintSettings } from '../core/types';
 import { viewMesh, type ViewMesh } from '../core/viewMesh';
@@ -30,9 +30,10 @@ export interface ProjectData {
 }
 
 export type MeshJob =
-  | { kind: 'file'; name: string; ext: string; data: Uint8Array }
-  | { kind: '3mf'; name: string; data: Uint8Array }
-  | { kind: 'solids'; soups: Float32Array[] }
+  | { kind: 'file'; name: string; ext: string; data: Uint8Array; forSlice?: boolean }
+  | { kind: '3mf'; name: string; data: Uint8Array; forSlice?: boolean }
+  | { kind: 'solids'; soups: Float32Array[]; forSlice?: boolean }
+  | { kind: 'repair'; soups: Float32Array[]; options?: RepairOptions }
   | { kind: 'reports'; meshes: SolidMesh[] }
   | { kind: 'thinWalls'; models: { name: string; mesh: SolidMesh }[]; settings: PrintSettings }
   | { kind: 'preflight'; models: PlateModel[]; settings: PreflightSettings; map: AnalysisMapKind | 'none' }
@@ -43,6 +44,7 @@ export interface MeshResults {
   file: SolidData | null;
   '3mf': { file: ThreeMfImport; solids: (SolidData | null)[] };
   solids: (SolidData | null)[];
+  repair: (SolidData | null)[];
   reports: MeshReport[];
   thinWalls: string[];
   preflight: PlateCheck;
@@ -59,8 +61,8 @@ const plainMesh = (solid: Manifold): SolidMesh => {
   return { positions, indices: triVerts };
 };
 
-function solidData(soup: Float32Array): SolidData | null {
-  const made = solidFromTriangles(soup);
+function solidData(soup: Float32Array, options?: RepairOptions): SolidData | null {
+  const made = repairTriangles(soup, options);
   if (!made) return null;
   const { manifold, report, ...repair } = made;
   const { min, max } = manifold.boundingBox();
@@ -151,14 +153,16 @@ export function solidFromData(data: SolidData): Manifold {
 function run(job: MeshJob): MeshResults[MeshJob['kind']] {
   switch (job.kind) {
     case 'file':
-      return solidData(parseModelFile(job));
+      return solidData(parseModelFile(job), job.forSlice ? { forSlice: true } : undefined);
     case '3mf': {
       const file = parse3mf(job.data, job.name);
-      const solids = file.objects.map((o) => solidData(o.positions));
+      const solids = file.objects.map((o) => solidData(o.positions, job.forSlice ? { forSlice: true } : undefined));
       return { file: { ...file, objects: file.objects.map((o) => ({ ...o, positions: new Float32Array(0) })) }, solids };
     }
     case 'solids':
-      return job.soups.map(solidData);
+      return job.soups.map((soup) => solidData(soup, job.forSlice ? { forSlice: true } : undefined));
+    case 'repair':
+      return job.soups.map((soup) => solidData(soup, job.options));
     case 'reports':
       return job.meshes.map((m) => analyzeMesh(soupOf(m)));
     case 'thinWalls': {

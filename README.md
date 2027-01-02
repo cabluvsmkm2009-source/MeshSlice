@@ -28,7 +28,14 @@ The same page has `.zip` files for each system, and a `.tar.gz` file for Linux.
 
 The builds are not signed yet, so Windows and macOS warn on the first start. The user guide shows [how to open the app](docs/user-guide.md#install). The Mac app 0.6.0 cannot update itself: install a newer version once by hand.
 
-## What is new in 0.8.6
+## What is new in 0.8.7
+
+- **Repair mesh panel.** **Repair mesh** under **Edit** opens a panel with the mesh checks, the repair status and the fixes that ran. **Repair mesh** in **Checks** runs the same repair. Use **Weld cracks** or **Rebuild surface** when a simple repair is not enough. With several models on the plate, **Repair all** fixes the broken ones and keeps the clean ones. Repair checks its result and retries with a new surface when needed.
+- **Slice anyway.** An open model that cannot be repaired on import shows an error with a **Slice anyway** button. It closes a copy for slicing when the geometry engine accepts it, and Preview shows a warning about the remaining mesh faults. Slice now goes ahead when the geometry engine accepts the solid, even if the mesh check still finds faults.
+- **Plate warnings and fix buttons.** A model that is off the plate or too big shows a warning that follows the model and clears when it fits again. Messages that stop a slice can fix the problem and slice again for one plate or all plates.
+- **Progress and checks.** A progress bar shows slice progress at the bottom of the window. **Show layers** in the **Checks** panel cuts the models at a layer height in Model mode. **Simulate print** starts at 10× and lets you pick the speed. Errors and warnings stay until you close them or fix the problem; other messages close after a few seconds.
+
+## What was new in 0.8.6
 
 - **Clean release notes.** The update prompt and the Updates window show the release notes as clean text: bold section names and bullet items, with no `**` or `-` markers. Long notes scroll in a small box.
 

@@ -28,7 +28,7 @@
   "dependencies": {
     "fast-xml-parser": "5.12.2",
     "fflate": "^0.8.4",
-    "manifold-3d": "^3.0.0",
+    "manifold-3d": "^4.0.0",
     "occt-import-js": "0.0.23",
     "onnxruntime-web": "1.31.1",
     "opentype.js": "^2.0.2",

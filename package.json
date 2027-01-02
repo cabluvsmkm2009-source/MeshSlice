@@ -50,7 +50,7 @@
     "@vitejs/plugin-react": "^4.3.0",
     "electron": "45.8.3",
     "esbuild": "^0.25.0",
-    "typescript": "^5.6.0",
+    "typescript": "^7.1.2",
     "vite": "^6.4.6"
   },
   "trustedDependencies": [
